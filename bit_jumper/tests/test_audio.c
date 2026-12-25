@@ -146,6 +146,98 @@ static void test_effects(void)
     }
 }
 
+/* The theme: 128 steps of 7 frames, with its two dropouts and two fills. */
+static void test_theme(void)
+{
+    int step, f, hit, wave;
+    int lowest = 255, highest = 0;
+
+    sid_audio_init(SID_TRACK_COBALT);
+    CHECK(SID_TRACK_COBALT >= BJ_SID_COUNT, "a save could hold the theme");
+    CHECK(sid_regs[SID_REG_RESFILT] == 0xD3 &&
+          sid_regs[SID_REG_VOLUME] == 0x1F, "filter not set up");
+
+    for (step = 0; step < 2 * SID_COBALT_LOOP; ++step) {
+        int at = step % SID_COBALT_LOOP;
+        int fill = (at >= 60 && at <= 63) || at >= 124;
+        int quiet = !fill && ((at >= 32 && at < 60) || at >= 112);
+
+        CHECK(sid_audio.step == at, "step %d is %d", step, sid_audio.step);
+        sid_audio_tick(0);
+        wave = V(2, SID_REG_CTRL);
+        hit = wave & SID_CTRL_GATE;
+        if (fill) {
+            CHECK(hit && (wave & SID_CTRL_NOISE) && freq(2) == 0x3000,
+                  "no snare in the fill at %d", at);
+        }
+        if (quiet) {
+            /* Only hats are left: no kick, no snare. */
+            CHECK(!hit || freq(2) == 0xD000, "beat in the dropout at %d", at);
+        }
+        if (at == 0) {
+            CHECK(hit && (wave & SID_CTRL_TRIANGLE) &&
+                  freq(0) == SID_PAL_FREQ[NOTE_E2], "no downbeat");
+        }
+        if (at == 63) {
+            CHECK(freq(0) == SID_PAL_FREQ[NOTE_B1], "no B1 at the turn");
+        }
+        for (f = 1; f < 7; ++f) {
+            sid_audio_tick(0);
+        }
+        CHECK(sid_audio.frame == 0, "step %d is not 7 frames", at);
+        if (sid_regs[SID_REG_CUTOFF_HI] < lowest) {
+            lowest = sid_regs[SID_REG_CUTOFF_HI];
+        }
+        if (sid_regs[SID_REG_CUTOFF_HI] > highest) {
+            highest = sid_regs[SID_REG_CUTOFF_HI];
+        }
+    }
+    CHECK(lowest == 0x22 && highest >= 0x50 && highest <= 0x68,
+          "cutoff ran %02x..%02x", lowest, highest);
+
+    /* A deck tune afterwards gets the filter out of its way again. */
+    sid_audio_set_track(BJ_SID_NEON_DRIFT);
+    CHECK(!sid_regs[SID_REG_RESFILT] && sid_regs[SID_REG_VOLUME] == 0x0F &&
+          V(1, SID_REG_SR) == 0x50, "theme settings left behind");
+    CHECK(!strcmp(sid_audio_track_name(SID_TRACK_COBALT), "COBALT_WALK.SID"),
+          "theme name");
+}
+
+/* Loudest sample of a saw note sent through the lowpass at this cutoff. */
+static int filtered_peak(uint8_t note, uint8_t cutoff_hi)
+{
+    static int16_t out[SID_SYNTH_RATE];
+    SidSynth synth;
+    int i, peak = 0;
+
+    sid_audio_init(BJ_SID_SFX_ONLY);
+    V(0, SID_REG_FREQ_LO) = SID_PAL_FREQ[note] & 0xFF;
+    V(0, SID_REG_FREQ_HI) = SID_PAL_FREQ[note] >> 8;
+    V(0, SID_REG_SR) = 0xF0;
+    V(0, SID_REG_CTRL) = SID_CTRL_SAW | SID_CTRL_GATE;
+    sid_regs[SID_REG_CUTOFF_HI] = cutoff_hi;
+    sid_regs[SID_REG_RESFILT] = 0x01;              /* voice 1, no resonance */
+    sid_regs[SID_REG_VOLUME] = 0x1F;
+    sid_synth_init(&synth, SID_SYNTH_RATE);
+    sid_synth_render(&synth, out, SID_SYNTH_RATE, 0);
+    for (i = SID_SYNTH_RATE / 2; i < SID_SYNTH_RATE; ++i) {
+        if (out[i] > peak) {
+            peak = out[i];
+        }
+    }
+    return peak;
+}
+
+static void test_filter(void)
+{
+    int closed = filtered_peak(NOTE_A5, 0x04);
+    int open = filtered_peak(NOTE_A5, 0xFF);
+
+    CHECK(open > 5000 && closed * 4 < open, "lowpass: %d shut, %d open",
+          closed, open);
+    CHECK(filtered_peak(NOTE_C2, 0xFF) < 32767, "clipped");
+}
+
 /* One saw note must come out of the synth at the pitch asked for. */
 static void test_synth(void)
 {
@@ -178,6 +270,8 @@ int test_audio(void)
 {
     test_tracks();
     test_effects();
+    test_theme();
     test_synth();
+    test_filter();
     return failures;
 }

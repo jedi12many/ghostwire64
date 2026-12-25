@@ -119,6 +119,19 @@ int main(void)
                (unsigned)bj_result.trace_delta,
                (unsigned)bj_result.junk_glitched);
     }
+    /* Twice round the theme, with effects cutting across its drums. */
+    hash = 0;
+    sid_audio_init(SID_TRACK_COBALT);
+    for (t = 0; t < 2 * SID_COBALT_LOOP * 7; ++t) {
+        if (t % 97 == 0) {
+            sid_audio_sfx((uint8_t)(t % (SID_SFX_COUNT - 1) + 1));
+        }
+        sid_audio_tick(0);
+        for (i = 0; i < SID_REG_COUNT; ++i) {
+            mix(sid_regs[i]);
+        }
+    }
+    printf("theme x2: hash %u\n", (unsigned)hash);
     /* AUTORUN and the dice over many seeds. */
     hash = 0;
     cfg.deck_condition = BJ_COND_JUNK;

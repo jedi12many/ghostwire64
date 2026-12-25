@@ -11,7 +11,9 @@ const uint16_t SID_PAL_FREQ[NOTE_COUNT] = {
     /* Octave 4 (Lead) */
     0x115C, 0x1264, 0x137C, 0x14A5, 0x15E0, 0x172D, 0x188E, 0x1A03, 0x1B8F, 0x1D32, 0x1EEE, 0x20C5,
     /* Octave 5 (High Arpeggio) */
-    0x22B8, 0x24C9, 0x26F8, 0x294B, 0x2BC0, 0x2E5A, 0x311C, 0x3406, 0x371E, 0x3A64, 0x3DDD, 0x418A
+    0x22B8, 0x24C9, 0x26F8, 0x294B, 0x2BC0, 0x2E5A, 0x311C, 0x3406, 0x371E, 0x3A64, 0x3DDD, 0x418A,
+    /* NOTE_B1 */
+    0x0418
 };
 
 const SidTrackDef CYBERDECK_SID_TRACKS[BJ_SID_SFX_ONLY] = {
@@ -55,6 +57,64 @@ const SidTrackDef CYBERDECK_SID_TRACKS[BJ_SID_SFX_ONLY] = {
         { 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2, 1 }
     }
 };
+
+/* COBALT_WALK.SID, from cobalt_city_walk_..._specification.md: 8 bars of 16ths
+ * at 7 frames a step. Notes and hits are the document's, but for bar 2's F3s:
+ * F2 in the bass and F4 in the lead. The pitches come from the table above. */
+#define COBALT_FRAMES      7
+#define COBALT_BASS_WAVE   (SID_CTRL_SAW | SID_CTRL_GATE)
+#define COBALT_LEAD_WAVE   (SID_CTRL_PULSE | SID_CTRL_GATE)
+#define COBALT_RESFILT     0xD3      /* resonance 13, bass and lead in      */
+#define COBALT_LOWPASS     0x1F      /* lowpass, full volume                */
+#define CUT_BREAK          0x22      /* the filter closed down              */
+#define CUT_GROOVE         0x40
+#define CUT_BRIGHT         0x50      /* the second half                     */
+#define CUT_ATTACK         0x68      /* a lead note pops it open            */
+#define CUT_ATTACK_BREAK   0x48
+#define CUT_FALL           3         /* per frame                           */
+
+#define DRUM_KICK  1
+#define DRUM_SNARE 2
+#define DRUM_HAT   3
+
+#define R  NOTE_REST
+static const uint8_t cobalt_bass[SID_COBALT_PATTERN] = {
+    NOTE_E2, R, NOTE_E2, NOTE_E3, NOTE_E2, R, NOTE_G2, NOTE_E2,
+    NOTE_E2, R, NOTE_E2, NOTE_E3, NOTE_A2, NOTE_G2, NOTE_E2, NOTE_D2,
+    NOTE_D2, R, NOTE_D2, NOTE_D3, NOTE_D2, R, NOTE_F2, NOTE_D2,
+    NOTE_D2, R, NOTE_D2, NOTE_D3, NOTE_G2, NOTE_F2, NOTE_D2, NOTE_C2,
+    NOTE_C2, R, NOTE_C2, NOTE_C3, NOTE_C2, R, NOTE_D2, NOTE_E2,
+    NOTE_C2, R, NOTE_C2, NOTE_C3, NOTE_E2, NOTE_D2, NOTE_C2, NOTE_B1,
+    NOTE_B1, R, NOTE_B1, NOTE_B2, NOTE_D2, R, NOTE_E2, NOTE_G2,
+    NOTE_A2, R, NOTE_G2, R, NOTE_E2, NOTE_D2, NOTE_C2, NOTE_B1
+};
+static const uint8_t cobalt_lead[SID_COBALT_PATTERN] = {
+    NOTE_E4, R, R, R, NOTE_G4, R, NOTE_B4, R,
+    NOTE_E5, R, R, NOTE_D5, NOTE_B4, R, R, R,
+    NOTE_D4, R, R, R, NOTE_F4, R, NOTE_A4, R,
+    NOTE_D5, R, R, NOTE_C5, NOTE_A4, R, R, R,
+    NOTE_C4, R, R, R, NOTE_E4, R, NOTE_G4, R,
+    NOTE_B4, R, R, R, NOTE_G4, R, NOTE_E4, R,
+    NOTE_B3, R, R, NOTE_D4, NOTE_FS4, R, NOTE_B4, R,
+    NOTE_D5, R, NOTE_B4, R, NOTE_G4, R, R, R
+};
+#undef R
+static const uint8_t cobalt_drums[SID_COBALT_PATTERN] = {
+    1, 0, 3, 0, 2, 0, 3, 0, 1, 0, 3, 1, 2, 0, 3, 3,
+    1, 0, 3, 0, 2, 0, 3, 0, 1, 0, 3, 1, 2, 0, 3, 3,
+    1, 0, 3, 0, 2, 0, 3, 0, 1, 0, 3, 1, 2, 0, 3, 3,
+    1, 0, 3, 0, 2, 0, 3, 0, 1, 3, 2, 0, 2, 2, 3, 3
+};
+
+/* Kick, snare, hat. */
+static const uint16_t kit_freq[3] = { 0x0E00, 0x3000, 0xD000 };
+static const uint8_t kit_ad[3] = { 0x09, 0x06, 0x02 };
+static const uint8_t kit_ctrl[3] = {
+    SID_CTRL_TRIANGLE | SID_CTRL_GATE, SID_CTRL_NOISE | SID_CTRL_GATE,
+    SID_CTRL_NOISE | SID_CTRL_GATE
+};
+static const uint8_t kit_frames[3] = { 5, 3, 1 };
+#define KICK_DROP 0x0200             /* the kick falls this much a frame    */
 
 /* An effect is one swept note on voice 3. */
 typedef struct {
@@ -105,17 +165,37 @@ static void gate_off(uint8_t n)
 
 const char *sid_audio_track_name(uint8_t track_id)
 {
+    if (track_id == SID_TRACK_COBALT) {
+        return "COBALT_WALK.SID";
+    }
     return track_id < BJ_SID_SFX_ONLY
                ? CYBERDECK_SID_TRACKS[track_id].filename : "SFX_ONLY";
 }
 
+/* The envelopes and filter a track starts from. The theme has its own. */
+static void patch(uint8_t theme)
+{
+    voice(1)[SID_REG_AD] = 0x18;
+    voice(1)[SID_REG_SR] = theme ? 0xA8 : 0x50;
+    voice(1)[SID_REG_PW_LO] = theme ? 0x80 : 0x00;
+    sid_regs[SID_REG_CUTOFF_LO] = 0;
+    sid_regs[SID_REG_CUTOFF_HI] = theme ? CUT_GROOVE : 0;
+    sid_regs[SID_REG_RESFILT] = theme ? COBALT_RESFILT : 0;
+    sid_regs[SID_REG_VOLUME] = theme ? COBALT_LOWPASS : 0x0F;
+    sid_audio.cutoff = theme ? CUT_GROOVE : 0;
+    sid_audio.wobble = 0;
+    sid_audio.drum_frames = 0;
+    sid_audio.lead_freq = 0;
+}
+
 void sid_audio_set_track(uint8_t track_id)
 {
-    sid_audio.track = track_id < BJ_SID_COUNT ? track_id : BJ_SID_SFX_ONLY;
+    sid_audio.track = track_id < SID_TRACK_ALL ? track_id : BJ_SID_SFX_ONLY;
     sid_audio.step = 0;
     sid_audio.frame = 0;
     gate_off(0);
     gate_off(1);
+    patch((uint8_t)(sid_audio.track == SID_TRACK_COBALT));
 }
 
 void sid_audio_init(uint8_t track_id)
@@ -127,10 +207,7 @@ void sid_audio_init(uint8_t track_id)
     }
     voice(0)[SID_REG_AD] = 0x09;
     voice(0)[SID_REG_SR] = 0x60;
-    voice(1)[SID_REG_AD] = 0x18;
-    voice(1)[SID_REG_SR] = 0x50;
     voice(2)[SID_REG_PW_HI] = 0x08;          /* square, for pulse effects */
-    sid_regs[SID_REG_VOLUME] = 0x0F;
     sid_audio.frames_step = 0;
     sid_audio.sfx = SID_SFX_NONE;
     sid_audio.sfx_pending = SID_SFX_NONE;
@@ -196,13 +273,105 @@ static void play_note(uint8_t n, uint8_t note, uint8_t wave,
     v[SID_REG_CTRL] = wave;
 }
 
+/* The tempo, fixed for the length of a step. */
+static uint8_t step_frames(uint8_t base, uint8_t flags)
+{
+    if (flags & SID_FLAG_SURGE) {
+        base = (uint8_t)(base - 2 < SID_MIN_FRAMES ? SID_MIN_FRAMES
+                                                   : base - 2);
+    }
+    if (flags & SID_FLAG_SLIP) {
+        base = (uint8_t)(base + 3);
+    }
+    return base;
+}
+
+/* One frame of COBALT_WALK.SID. Bars 3-4 and the start of bar 8 drop the kick
+ * and snare and close the filter; four snares lead back in. */
+static void theme(uint8_t flags)
+{
+    uint8_t step = sid_audio.step;
+    uint8_t at = (uint8_t)(step & (SID_COBALT_PATTERN - 1));
+    uint8_t fill = (step >= 60 && step <= 63) || step >= 124;
+    uint8_t quiet = !fill && ((step >= 32 && step < 60) || step >= 112);
+    uint8_t base = quiet ? CUT_BREAK : step < 64 ? CUT_GROOVE : CUT_BRIGHT;
+    uint8_t *v = voice(2);
+    uint8_t note, drum, phase;
+    uint16_t lean;
+
+    if (sid_audio.frame == 0) {
+        sid_audio.frames_step = step_frames(COBALT_FRAMES, flags);
+        sid_audio.drum_frames = 0;
+        play_note(0, cobalt_bass[at], COBALT_BASS_WAVE, 0);
+        note = cobalt_lead[at];
+        play_note(1, note, COBALT_LEAD_WAVE, 0x06);
+        if (note != NOTE_REST) {
+            sid_audio.lead_freq = SID_PAL_FREQ[note];
+            sid_audio.wobble = 0;
+            sid_audio.cutoff = quiet ? CUT_ATTACK_BREAK : CUT_ATTACK;
+        }
+
+        drum = fill ? DRUM_SNARE : cobalt_drums[at];
+        if (quiet && drum != DRUM_HAT) {
+            drum = 0;
+        }
+        if (drum && !sid_audio.sfx_ticks) {
+            --drum;
+            set_freq(v, kit_freq[drum]);
+            v[SID_REG_AD] = kit_ad[drum];
+            v[SID_REG_SR] = 0x00;
+            v[SID_REG_CTRL] = kit_ctrl[drum];
+            sid_audio.drum_frames = kit_frames[drum];
+        }
+    } else {
+        if (sid_audio.frame + 1 >= sid_audio.frames_step) {
+            gate_off(0);
+            gate_off(1);
+        }
+        if (!sid_audio.sfx_ticks) {
+            if (sid_audio.frame >= sid_audio.drum_frames) {
+                gate_off(2);
+            } else if (v[SID_REG_CTRL] & SID_CTRL_TRIANGLE) {
+                set_freq(v, (uint16_t)(kit_freq[0] -
+                                       sid_audio.frame * KICK_DROP));
+            }
+        }
+    }
+
+    /* A slow lean either side of the lead note, ringing tail and all. */
+    if (sid_audio.lead_freq) {
+        phase = (uint8_t)(sid_audio.wobble++ & 7u);
+        lean = (uint16_t)(sid_audio.lead_freq >> 9);
+        lean = (uint16_t)(lean * ((phase & 3u) == 2 ? 2u : phase & 1u));
+        set_freq(voice(1), phase < 4
+                 ? (uint16_t)(sid_audio.lead_freq + lean)
+                 : (uint16_t)(sid_audio.lead_freq - lean));
+    }
+
+    /* The cutoff jumps up at once and slides back down. */
+    if (sid_audio.cutoff > base + CUT_FALL) {
+        sid_audio.cutoff = (uint8_t)(sid_audio.cutoff - CUT_FALL);
+    } else {
+        sid_audio.cutoff = base;
+    }
+    sid_regs[SID_REG_CUTOFF_HI] = sid_audio.cutoff;
+
+    if (++sid_audio.frame >= sid_audio.frames_step) {
+        sid_audio.frame = 0;
+        sid_audio.step = (uint8_t)((step + 1) & (SID_COBALT_LOOP - 1));
+    }
+}
+
 static void music(uint8_t flags)
 {
     const SidTrackDef *t;
-    uint8_t n;
     uint8_t drum;
     uint8_t *v;
 
+    if (sid_audio.track == SID_TRACK_COBALT) {
+        theme(flags);
+        return;
+    }
     if (sid_audio.track >= BJ_SID_SFX_ONLY) {
         return;
     }
@@ -210,15 +379,7 @@ static void music(uint8_t flags)
     v = voice(2);
 
     if (sid_audio.frame == 0) {
-        /* Tempo is fixed for the length of a step. */
-        n = t->base_frames_step;
-        if (flags & SID_FLAG_SURGE) {
-            n = (uint8_t)(n - 2 < SID_MIN_FRAMES ? SID_MIN_FRAMES : n - 2);
-        }
-        if (flags & SID_FLAG_SLIP) {
-            n = (uint8_t)(n + 3);
-        }
-        sid_audio.frames_step = n;
+        sid_audio.frames_step = step_frames(t->base_frames_step, flags);
 
         play_note(0, t->bass_seq[sid_audio.step], t->voice1_wave,
                   t->pulse_width_hi);

@@ -34,15 +34,16 @@ static void audio_frame(void)
     sid_audio_tick(0);
 }
 
-/* The title tune plays on the title and options screens, and the deck's own
- * tune while a hack is on. */
+/* The theme (or what Options put in its place) plays on the title screens and
+ * around the Dead Drop. On a job there is only the deck's own tune, while a
+ * hack is on. */
 static uint8_t wanted_track(void)
 {
-    if (app.screen == SCR_MISSION && mission_ui_hacking(&app.mission)) {
-        return app.c.deck.sid_track;
+    if (app.screen != SCR_MISSION) {
+        return app.title_track;
     }
-    return app.screen == SCR_TITLE || app.screen == SCR_OPTIONS
-        ? app.title_track : BJ_SID_SFX_ONLY;
+    return mission_ui_hacking(&app.mission) ? app.c.deck.sid_track
+                                            : BJ_SID_SFX_ONLY;
 }
 
 static void to_rgba(Color *out)

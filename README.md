@@ -29,10 +29,14 @@ changes the window size. Mouse and gamepad also work. The game saves itself to
 Both screens in `ghostwire_64_pc_c64_title_screens.html` are drawn natively at
 320x200: the PC shell one by default, the C64 one if you pick it under Options.
 On either, 1, 2, 3 (or F1, F3, F5) pick New, Load and Options; W, S and Space
-also work. `NEON_DRIFT.SID` plays there. Options sets the difficulty a new game
-starts with, the title tune, scanlines and which title screen to show, and holds
-Quit. They are kept in `savegame.dat.cfg`. Run the program with `--mute` for no
-sound.
+also work. Options sets the difficulty a new game starts with, the title tune,
+scanlines and which title screen to show, and holds Quit. They are kept in
+`savegame.dat.cfg`. Run the program with `--mute` for no sound.
+
+The theme, `COBALT_WALK.SID`, plays there and around the Dead Drop. It follows
+`cobalt_city_walk_sid_main_title_hub_theme_specification.md`: eight bars at 104
+BPM through the SID filter, with the beat dropping out in bars 3-4 and again in
+bar 8. The PC filter is an approximation, not a particular chip.
 
 Some of the design's longer lines are shortened or split to fit 40 columns.
 

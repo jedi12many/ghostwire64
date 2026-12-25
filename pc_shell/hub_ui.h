@@ -43,7 +43,7 @@ typedef struct {
 
     /* options, kept beside the save */
     uint8_t title_style;     /* TITLE_*                                     */
-    uint8_t title_track;     /* BJ_SID_*; SFX_ONLY is off                   */
+    uint8_t title_track;     /* title and hub tune; SFX_ONLY is off         */
     uint8_t scanlines;
 
     /* what the title screen shows about the saved game */

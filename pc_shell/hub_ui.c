@@ -13,6 +13,7 @@
 
 #include "gfx.h"
 #include "savefile.h"
+#include "sid_audio.h"
 #include "title.h"
 
 #define COLS       40
@@ -90,9 +91,9 @@ static const char *daemon_name[BJ_DMN_COUNT] = {
 static const char *program_name[BJ_ATK_COUNT] = {
     "PULSE_SHOT", "PIERCE_BEAM", "ARC_WAVE"
 };
-static const char *track_name[BJ_SID_COUNT] = {
+static const char *track_name[SID_TRACK_ALL] = {
     "NEON_DRIFT.SID", "BLACK_ICE.SID", "ZERO_COOL.SID", "GHOST_DUB.SID",
-    "SFX ONLY"
+    "SFX ONLY", "COBALT_WALK.SID"
 };
 static const char *mod_what[4] = {
     "+2 SCOUT ROLL", "+6 MU REMOTE RAM, -10% TRACE",
@@ -902,7 +903,7 @@ static void load_options(HubApp *app)
         return;
     }
     if (fscanf(f, "%u %u %u %u", &diff, &track, &scan, &style) == 4 &&
-        diff < DIFF_COUNT && track < BJ_SID_COUNT && scan < 2 &&
+        diff < DIFF_COUNT && track < SID_TRACK_ALL && scan < 2 &&
         style < TITLE_STYLES) {
         app->difficulty = (uint8_t)diff;
         app->title_track = (uint8_t)track;
@@ -1003,8 +1004,8 @@ static int adjust(HubApp *app, int act, int step)
 {
     switch (act) {
     case A_TITLE_TRACK:
-        app->title_track = (uint8_t)((app->title_track + BJ_SID_COUNT + step) %
-                                     BJ_SID_COUNT);
+        app->title_track = (uint8_t)((app->title_track + SID_TRACK_ALL +
+                                      step) % SID_TRACK_ALL);
         save_options(app);
         return 1;
     case A_SCANLINES:
@@ -1260,7 +1261,7 @@ void hub_ui_init(HubApp *app, const char *save_path, uint16_t new_seed)
     app->new_seed = new_seed;
     app->skill = BJ_SKILL_CARRIER_STAB;
     app->difficulty = DIFF_NORMAL;
-    app->title_track = BJ_SID_NEON_DRIFT;
+    app->title_track = SID_TRACK_COBALT;
     app->scanlines = 1;
     load_options(app);
     if (savefile_read(save_path, &probe) == CAM_LOAD_OK) {

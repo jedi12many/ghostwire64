@@ -1,7 +1,8 @@
 /*
  * Just enough of a SID to hear core/sid_audio.c on a PC: three voices with
- * triangle, saw, pulse or noise, and ADSR envelopes. No filter, no ring
- * modulation. Integer maths only and no Raylib, so the tests can run it.
+ * triangle, saw, pulse or noise, ADSR envelopes and the multimode filter (an
+ * approximation: no chip's exact curve). No ring modulation. Integer maths
+ * only and no Raylib, so the tests can run it.
  */
 #ifndef SID_SYNTH_H
 #define SID_SYNTH_H
@@ -23,6 +24,7 @@ typedef struct {
     SidVoice voice[3];
     uint32_t rate;
     uint32_t until_frame;    /* samples left before the next 50 Hz frame    */
+    int32_t low, band;       /* the filter's two integrators                */
 } SidSynth;
 
 void sid_synth_init(SidSynth *s, uint32_t rate);

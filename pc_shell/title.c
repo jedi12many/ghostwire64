@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "gfx.h"
+#include "sid_audio.h"
 
 #define BUILD_VERSION "0.3.1"
 
@@ -29,9 +30,9 @@ static const char *roman[] = { "", "I", "II", "III", "IV", "V" };
 static const char *difficulty_name[DIFF_COUNT] = {
     "EASY", "NORMAL", "HARD", "CYBERPSYCHOSIS"
 };
-static const char *track_name[BJ_SID_COUNT] = {
+static const char *track_name[SID_TRACK_ALL] = {
     "NEON_DRIFT.SID", "BLACK_ICE.SID", "ZERO_COOL.SID", "GHOST_DUB.SID",
-    "OFF"
+    "OFF", "COBALT_WALK.SID"
 };
 
 static void text_centered(int y, const char *s, int color)

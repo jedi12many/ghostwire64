@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "sid_audio.h"
 #include "gfx.h"
 #include "hub.h"
 #include "hub_ui.h"
@@ -359,6 +360,8 @@ static void test_title(void)
 
     /* Options stick. */
     CHECK(choose("DIFFICULTY"));
+    CHECK(choose("SID TRACK"));              /* past the theme: NEON_DRIFT */
+    CHECK(app.title_track == BJ_SID_NEON_DRIFT);
     CHECK(choose("SID TRACK"));
     CHECK(choose("SCANLINES"));
     CHECK(app.difficulty == DIFF_HARD && !app.scanlines);
@@ -378,7 +381,7 @@ static void test_screens(void)
     remove(SAVE ".cfg");
     hub_ui_init(&app, SAVE, 99);
     CHECK(app.screen == SCR_TITLE && !app.has_save);
-    CHECK(app.scanlines && app.title_track == BJ_SID_NEON_DRIFT);
+    CHECK(app.scanlines && app.title_track == SID_TRACK_COBALT);
     test_title();
 
     CHECK(choose("NEW GAME"));

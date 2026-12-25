@@ -92,10 +92,43 @@ static int oscillator(SidVoice *v, const uint8_t *r, uint32_t rate)
     return (int)out - 2048;
 }
 
+/* One sample through a state variable filter. The cutoff runs roughly evenly
+ * from 30 Hz to 6.5 kHz; more resonance means less damping. */
+static int filter(SidSynth *s, int in)
+{
+    uint32_t cut = (uint32_t)sid_regs[SID_REG_CUTOFF_HI] << 3 |
+                   (sid_regs[SID_REG_CUTOFF_LO] & 7u);
+    uint32_t hz = 30u + cut * 58u / 10u;
+    int64_t f, q, high;
+    uint8_t mode = sid_regs[SID_REG_VOLUME];
+    int out = 0;
+
+    if (hz > 6500u) {
+        hz = 6500u;
+    }
+    f = (int64_t)hz * 411775 / s->rate;                  /* 2 pi hz / rate */
+    q = 92682 - (sid_regs[SID_REG_RESFILT] >> 4) * 4588; /* 1.4 down to 0.36 */
+
+    s->low += (int32_t)(f * s->band / 65536);
+    high = in - s->low - q * s->band / 65536;
+    s->band += (int32_t)(f * high / 65536);
+
+    if (mode & 0x10) {
+        out += s->low;
+    }
+    if (mode & 0x20) {
+        out += s->band;
+    }
+    if (mode & 0x40) {
+        out += (int)high;
+    }
+    return out;
+}
+
 void sid_synth_render(SidSynth *s, int16_t *out, int count,
                       void (*frame)(void))
 {
-    int i, n, wave, mix;
+    int i, n, wave, mix, routed, filtered;
 
     for (i = 0; i < count; ++i) {
         if (!s->until_frame) {
@@ -107,14 +140,25 @@ void sid_synth_render(SidSynth *s, int16_t *out, int count,
         --s->until_frame;
 
         mix = 0;
+        routed = 0;
         for (n = 0; n < 3; ++n) {
             const uint8_t *r = &sid_regs[n * SID_VOICE_REGS];
 
             wave = oscillator(&s->voice[n], r, s->rate);
             envelope(&s->voice[n], r, s->rate);
-            mix += wave * (int)(s->voice[n].level >> 16) / 256;
+            wave = wave * (int)(s->voice[n].level >> 16) / 256;
+            if (sid_regs[SID_REG_RESFILT] & (1u << n)) {
+                routed += wave;
+            } else {
+                mix += wave;
+            }
         }
-        /* Three voices at full swing stay inside 16 bits. */
-        out[i] = (int16_t)(mix * 4 * (sid_regs[SID_REG_VOLUME] & 15) / 15);
+        filtered = filter(s, routed);
+        /* Three voices at full swing stay inside 16 bits; a resonant peak
+         * can go over, and is clipped. */
+        mix = (mix + filtered) * 4 *
+              (sid_regs[SID_REG_VOLUME] & 15) / 15;
+        out[i] = (int16_t)(mix > 32767 ? 32767
+                           : mix < -32768 ? -32768 : mix);
     }
 }
