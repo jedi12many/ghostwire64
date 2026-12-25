@@ -61,12 +61,21 @@
 #define BJ_BOLT_W       4            /* pulse and arc; the beam is longer   */
 #define BJ_BEAM_W       10
 #define BJ_BOLT_SPD     5
+#define BJ_NO_CELL      0xFF         /* past the longest track              */
 
 /* --- counter-daemons ----------------------------------------------------- */
 #define BJ_DMN_SLAM     0            /* slot 1: T1 and up                   */
 #define BJ_DMN_SLIP     1            /* slot 2: T2 and up                   */
 #define BJ_DMN_DASH     2            /* slot 3: T4 and up                   */
 #define BJ_DMN_COUNT    3
+
+/* --- soundtrack chips (sid_audio.h) -------------------------------------- */
+#define BJ_SID_NEON_DRIFT 0
+#define BJ_SID_BLACK_ICE  1
+#define BJ_SID_ZERO_COOL  2
+#define BJ_SID_GHOST_DUB  3
+#define BJ_SID_SFX_ONLY   4
+#define BJ_SID_COUNT      5
 #define BJ_SLAM_COOLDOWN  200
 #define BJ_SLIP_COOLDOWN  300
 #define BJ_DASH_COOLDOWN  250
@@ -112,6 +121,25 @@
 #define BJ_SKILL_CARRIER_STAB  0x01
 #define BJ_SKILL_RIG_JOCKEY    0x02  /* +40 thrust fuel                     */
 
+/* Gear condition never lowers hardware stats. It costs on the d20 check, and
+ * JUNK can glitch: a daemon jams, or resolving leaves extra trace. */
+#define BJ_WORN_ROLL_MOD   (-1)
+#define BJ_JUNK_ROLL_MOD   (-3)
+#define BJ_GLITCH_ODDS     32        /* in 256: 1 in 8                      */
+#define BJ_GLITCH_TICKS    40        /* daemon stall and HUD flicker        */
+
+/* --- resolution ---------------------------------------------------------- */
+#define BJ_OUT_FEEDBACK    0         /* natural 1: Black ICE                */
+#define BJ_OUT_FAIL        1         /* denied: blind entry                 */
+#define BJ_OUT_SUCCESS     2         /* breach: RAM discount cached         */
+#define BJ_OUT_CRIT_ROOT   3         /* natural 20                          */
+#define BJ_NUYEN_PER_SEC   100       /* paydata siphoned on a natural 20    */
+#define BJ_RAM_DISCOUNT    50        /* percent                             */
+#define BJ_TRACE_WIPEOUT   14        /* percent                             */
+#define BJ_TRACE_SAFE      8         /* wipeout cap with SAFE_TRACE         */
+#define BJ_TRACE_GLITCH    8
+#define BJ_SAFE_FLOOR      (-1)      /* worst wave bonus with SAFE_TRACE    */
+
 /* --- fail reasons -------------------------------------------------------- */
 #define BJ_FAIL_NONE        0
 #define BJ_FAIL_DROPPED_0V  1
@@ -132,28 +160,57 @@
 #define BJ_EV_SLIP       0x0200
 #define BJ_EV_DASH       0x0400
 #define BJ_EV_SHOCKWAVE  0x0800
+#define BJ_EV_GLITCH     0x1000      /* JUNK deck: see glitch_daemon        */
 
 typedef struct {
     uint8_t context;        /* BJ_CTX_*                                     */
     uint8_t sec_level;      /* 1..10                                        */
     uint8_t deck_tier;      /* 1..5                                         */
-    uint8_t deck_cpu;       /* 0..4                                         */
-    uint8_t deck_cond;      /* BJ_COND_*                                    */
+    uint8_t deck_cpu;       /* 0..4: scroll speed and roll bonus            */
+    uint8_t deck_condition; /* BJ_COND_*                                    */
     uint8_t runner_ref;     /* 1..6                                         */
     uint8_t skill_flags;    /* BJ_SKILL_*                                   */
     uint8_t heat_pct;       /* 0..100, only matters in a live hack          */
     uint8_t attack_program; /* BJ_ATK_*                                     */
-    uint16_t prng_seed;
+    uint8_t prog_tier;      /* 0..5: roll bonus                             */
+    uint8_t node_dc;        /* 1..40, 0 = 10 + sec_level; live adds 1       */
+    int8_t van_scout_mod;   /* -10..10: Wheelman perks and van              */
+    uint8_t has_no_entanglements;   /* blocks one natural 1                 */
+    uint8_t safe_trace_installed;   /* SAFE_TRACE.SYS v1.0                  */
+    uint8_t autorun_tier;   /* 0 = none, 1..3: AUTORUN.SH version           */
+    uint8_t daemon_slots[BJ_DMN_COUNT];   /* loaded on DOWN, LEFT, RIGHT;
+                             * the deck tier caps how many count            */
+    uint8_t sid_track_id;   /* BJ_SID_*                                     */
+    uint16_t prng_seed;     /* track, Sys-Op and dice                       */
 } BitJumperConfig;
 
 typedef struct {
-    uint8_t done;
-    uint8_t reached_bin;
+    uint8_t completed;         /* 1 once resolved                           */
+    uint8_t reached_bin;       /* .BIN captured by playing                  */
     uint16_t pulses_crossed;
     uint16_t total_pulses;
-    uint8_t ice_purged;
+    uint8_t ice_kills;
     int8_t wave_skill_bonus;   /* -3..+5                                    */
     uint8_t fail_reason;       /* BJ_FAIL_*                                 */
+
+    /* The 1d20 check, filled in the moment the hack ends. */
+    uint8_t used_autorun;      /* resolved by AUTORUN.SH, not played        */
+    uint8_t raw_d20;           /* 1..20                                     */
+    uint8_t cpu_bonus;
+    uint8_t prog_tier;
+    int8_t condition_roll_mod; /* 0, -1 or -3                               */
+    int8_t van_scout_mod;
+    int16_t total_roll;
+    uint8_t target_dc;
+    uint8_t outcome_tier;      /* BJ_OUT_*                                  */
+
+    /* What the caller should apply to the campaign. */
+    uint8_t ram_discount_pct;  /* 50 after a breach                         */
+    uint8_t blind_entry;       /* 1 after a fail or feedback                */
+    uint8_t trace_delta;       /* percent to add to TRACE                   */
+    uint16_t bonus_nuyen;      /* natural 20 only                           */
+    uint8_t entanglement_used; /* clear has_no_entanglements                */
+    uint8_t junk_glitched;     /* JUNK glitch added trace                   */
 } BitJumperResult;
 
 /* Physics knobs the debug HUD can change mid-run. 8.8 fixed point. */
@@ -169,6 +226,7 @@ typedef struct {
     uint8_t x;                 /* left edge, pane px                        */
     uint8_t y;                 /* pane px                                   */
     uint8_t hit_mask;          /* ICE already hit by this piercing beam     */
+    uint8_t wall_hit;          /* last firewall cell hit, BJ_NO_CELL if none */
 } BitJumperBolt;
 
 typedef struct {
@@ -224,7 +282,7 @@ typedef struct {
     uint8_t fuel_max;
     uint8_t recharge;          /* fuel per grounded tick                    */
 
-    uint8_t daemon_slots;      /* 1..3                                      */
+    uint8_t daemon_mask;       /* bit n set: BJ_DMN_n is loaded             */
     uint16_t daemon_cool[BJ_DMN_COUNT];
     uint8_t slip_ticks;
     uint8_t dash_ticks;
@@ -233,7 +291,10 @@ typedef struct {
     uint8_t shield;
     uint8_t cooldown;          /* attack program                            */
     uint8_t cooldown_max;
-    uint8_t eff_cpu;
+
+    uint16_t dice;             /* LCG, apart from the track's LFSR          */
+    uint8_t glitch_ticks;      /* > 0: the HUD is flickering                */
+    uint8_t glitch_daemon;     /* BJ_DMN_* that jammed                      */
 
     uint8_t prev_input;
     uint16_t events;           /* BJ_EV_* raised by the last update         */
@@ -244,8 +305,14 @@ extern BitJumperResult bj_result;
 extern BitJumperTuning bj_tuning;
 
 void bit_jumper_reset_tuning(void);
+/* A weakest-build config with SAFE_TRACE and AUTORUN v1.0 installed. */
+void bit_jumper_default_config(BitJumperConfig *cfg);
 void bit_jumper_init(const BitJumperConfig *cfg);
 void bit_jumper_update(uint8_t input);
+
+/* AUTORUN.SH: resolve without playing. Only before the first tick of a run;
+ * returns 1 if it ran. */
+uint8_t bit_jumper_autorun(void);
 
 /* Put a firewall of 1 or 2 blocks on a high cell. Returns 1 if it was placed.
  * This is the raw primitive; the Sys-Op applies its own fairness rules. */

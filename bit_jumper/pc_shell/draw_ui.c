@@ -67,10 +67,10 @@ static void draw_slot(const Shell *sh, int slot, int row)
     if (slot == UI_SLOT_DECK) {
         snprintf(buf, sizeof buf, "0 DECK   T%d ", sh->cfg.deck_tier);
         gfx_cells(28, row, buf, fg, bg);
-        snprintf(buf, sizeof buf, "  %s CPU%d", cond[sh->cfg.deck_cond],
+        snprintf(buf, sizeof buf, "  %s CPU%d", cond[sh->cfg.deck_condition],
                  sh->cfg.deck_cpu);
         gfx_cells(28, row + 1, buf,
-                  sh->cfg.deck_cond == BJ_COND_JUNK ? C_LRED : C_MGREY,
+                  sh->cfg.deck_condition == BJ_COND_JUNK ? C_LRED : C_MGREY,
                   C_BLACK);
     } else {
         const UiRunner *r = &sh->ui.crew[slot - 1];

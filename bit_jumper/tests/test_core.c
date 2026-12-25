@@ -10,6 +10,8 @@
 
 static int failures;
 
+int test_audio(void);         /* test_audio.c: returns failed checks */
+
 #define CHECK(cond, ...)                                          \
     do {                                                          \
         if (!(cond)) {                                            \
@@ -31,6 +33,7 @@ static BitJumperConfig base_config(void)
     c.deck_tier = 1;
     c.runner_ref = 1;
     c.prng_seed = 0x1234;
+    c.daemon_slots[0] = c.daemon_slots[1] = c.daemon_slots[2] = 1;
     return c;
 }
 
@@ -60,14 +63,14 @@ static void start_flat(const BitJumperConfig *c)
 
 static void idle(int ticks)
 {
-    while (ticks-- > 0 && !bj_result.done) {
+    while (ticks-- > 0 && !bj_result.completed) {
         bit_jumper_update(0);
     }
 }
 
 static void hold(uint8_t input, int ticks)
 {
-    while (ticks-- > 0 && !bj_result.done) {
+    while (ticks-- > 0 && !bj_result.completed) {
         bit_jumper_update(input);
     }
 }
@@ -75,7 +78,7 @@ static void hold(uint8_t input, int ticks)
 static void test_scaling(void)
 {
     static const int cooldown[5] = { 21, 17, 13, 10, 7 };
-    static const int slots[5] = { 1, 2, 2, 3, 3 };
+    static const int slots[5] = { 1, 3, 3, 7, 7 };
     BitJumperConfig c = base_config();
     int t;
 
@@ -87,23 +90,27 @@ static void test_scaling(void)
         CHECK(bj.shield == (t >= 3), "T%d shield", t);
         CHECK(bj.fuel_max == 40 + t * 20 + 8, "T%d fuel %d", t, bj.fuel_max);
         CHECK(bj.recharge == (t >= 3 ? 2 : 1), "T%d recharge", t);
-        CHECK(bj.daemon_slots == slots[t - 1], "T%d slots %d", t,
-              bj.daemon_slots);
+        CHECK(bj.daemon_mask == slots[t - 1], "T%d daemons %d", t,
+              bj.daemon_mask);
     }
     c.runner_ref = 6;
     c.skill_flags = BJ_SKILL_RIG_JOCKEY;
     bit_jumper_init(&c);
     CHECK(bj.fuel_max == 228, "max fuel %d", bj.fuel_max);
 
+    /* Condition never touches the hardware. */
     c = base_config();
     c.deck_tier = 3;
-    c.deck_cpu = 3;
-    c.deck_cond = BJ_COND_WORN;
-    bit_jumper_init(&c);
-    CHECK(bj.eff_cpu == 2, "worn cpu %d", bj.eff_cpu);
-    c.deck_cond = BJ_COND_JUNK;
-    bit_jumper_init(&c);
-    CHECK(bj.eff_cpu == 1 && !bj.shield, "junk cpu %d", bj.eff_cpu);
+    c.deck_cpu = 2;
+    for (t = BJ_COND_MINT; t <= BJ_COND_JUNK; ++t) {
+        c.deck_condition = (uint8_t)t;
+        bit_jumper_init(&c);
+        CHECK(bj.scroll_spd == 384 + 24 - 24 && bj.shield &&
+              bj.fuel_max == 108 && bj.cooldown_max == 13 &&
+              bj.daemon_mask == 3,
+              "condition %d changed the deck: speed %d fuel %d cd %d", t,
+              bj.scroll_spd, bj.fuel_max, bj.cooldown_max);
+    }
 
     c = base_config();
     c.sec_level = 10;
@@ -226,9 +233,9 @@ static void test_no_flying_under_plateaus(void)
         }
         idle(delay);
         under = 0;
-        for (i = 0; i < 300 && !bj_result.done; ++i) {
+        for (i = 0; i < 300 && !bj_result.completed; ++i) {
             bit_jumper_update(BJ_IN_UP);
-            if (!bj_result.done && (bj.y >> 8) > BJ_Y_HIGH + 4 &&
+            if (!bj_result.completed && (bj.y >> 8) > BJ_Y_HIGH + 4 &&
                 cell_high((bj.scroll_px + BJ_FOOT_X1 - 1) >> 4)) {
                 ++under;
             }
@@ -277,7 +284,7 @@ static void test_moats_and_shield(void)
             idle(t);
             hold(BJ_IN_UP, 90);
             idle(60);
-            crossed = !bj_result.done &&
+            crossed = !bj_result.completed &&
                       bj.scroll_px > 21 * BJ_CELL_W;
         }
         CHECK(crossed, "sec %d: 4-cell moat impossible on T1", sec);
@@ -288,7 +295,7 @@ static void test_moats_and_shield(void)
     start_flat(&c);
     bj.segments[6] &= (uint8_t)~BJ_CELL_HIGH;
     idle(120);
-    CHECK(!bj_result.done && !bj.shield && bj.grounded,
+    CHECK(!bj_result.completed && !bj.shield && bj.grounded,
           "shield should bounce out");
     for (i = bj.next_cell + 6; i < bj.next_cell + 8; ++i) {
         bj.segments[i] &= (uint8_t)~BJ_CELL_HIGH;
@@ -325,6 +332,7 @@ static void shoot_at_held_ice(int base, int ticks)
 static void test_attack_programs(void)
 {
     BitJumperConfig c = base_config();
+    int i;
 
     /* A two-block wall takes two pulses. */
     start_flat(&c);
@@ -340,6 +348,24 @@ static void test_attack_programs(void)
 
     /* The beam goes through a wall and into ICE behind it. */
     c.attack_program = BJ_ATK_PIERCE;
+
+    /* One beam takes one block, wherever the wall is when it arrives, and
+     * one block off each wall it passes through. */
+    for (i = 9; i < 16; ++i) {
+        start_flat(&c);
+        bit_jumper_erect_firewall((uint8_t)i, 2);
+        bit_jumper_erect_firewall((uint8_t)(i + 1), 2);
+        bit_jumper_update(BJ_IN_FIRE);
+        hold(0, 30);
+        CHECK(bit_jumper_wall_height((uint8_t)i) == 1 &&
+                  bit_jumper_wall_height((uint8_t)(i + 1)) == 1,
+              "pierce at cell %d: heights %d %d", i,
+              bit_jumper_wall_height((uint8_t)i),
+              bit_jumper_wall_height((uint8_t)(i + 1)));
+        bit_jumper_update(BJ_IN_FIRE);
+        hold(0, 30);
+        CHECK(!bit_jumper_wall_height((uint8_t)i), "second beam at %d", i);
+    }
     start_flat(&c);
     bit_jumper_erect_firewall(8, 1);
     place_ice(170, BJ_ICE_LOW_Y, 31, 1);
@@ -366,7 +392,7 @@ static void test_attack_programs(void)
     start_flat(&c);
     place_ice(150, 36, 31, 1);
     shoot_at_held_ice(36, 30);
-    CHECK(!bj.ice[0].active && bj_result.ice_purged == 1, "arc should hit");
+    CHECK(!bj.ice[0].active && bj_result.ice_kills == 1, "arc should hit");
 }
 
 static void test_daemons(void)
@@ -438,7 +464,7 @@ static void test_daemons(void)
     CHECK(bj.scroll_px - x0 >= plain + 31 && bj.scroll_px - x0 <= plain + 33,
           "dash moved %d vs %d", bj.scroll_px - x0, plain);
     hold(0, 30);
-    CHECK(!bj_result.done && bit_jumper_wall_height(5) == 2,
+    CHECK(!bj_result.completed && bit_jumper_wall_height(5) == 2,
           "dash should pass through: fail %d", bj_result.fail_reason);
 }
 
@@ -466,7 +492,7 @@ static void test_ice(void)
     start_flat(&c);
     place_ice(90, BJ_ICE_HIGH_Y, 0, 1);
     idle(60);
-    CHECK(!bj_result.done, "high ICE hit a grounded runner");
+    CHECK(!bj_result.completed, "high ICE hit a grounded runner");
 
     /* ... but catches one hovering up there. */
     start_flat(&c);
@@ -480,8 +506,8 @@ static void test_ice(void)
     start_flat(&c);
     place_ice(60, BJ_ICE_LOW_Y, 4, 1);
     bit_jumper_update(0);
-    CHECK(!bj_result.done && !bj.shield && !bj.ice[0].active &&
-          bj_result.ice_purged == 0, "shield should vaporise ICE");
+    CHECK(!bj_result.completed && !bj.shield && !bj.ice[0].active &&
+          bj_result.ice_kills == 0, "shield should vaporise ICE");
 
     bit_jumper_init(&c);
     bit_jumper_update(0);
@@ -496,7 +522,7 @@ static void test_ice(void)
 
     bit_jumper_init(&c);
     bit_jumper_update(0);
-    bj_result.ice_purged = 2;
+    bj_result.ice_kills = 2;
     bit_jumper_update(BJ_IN_ABORT);
     CHECK(bj_result.wave_skill_bonus == -2, "ICE bonus: %d",
           bj_result.wave_skill_bonus);
@@ -532,11 +558,11 @@ static void test_sysop(void)
         bit_jumper_init(&c);
         CHECK(bj.sys_period == (sec < 3 ? 0 : 240 - (sec - 3) * 20),
               "period at sec %d", sec);
-        while (!bj_result.done) {
+        while (!bj_result.completed) {
             bj.shield = 1;          /* keeps the runner alive */
             bit_jumper_update(0);
 
-            CHECK(bj_result.done || bj_result.total_pulses ==
+            CHECK(bj_result.completed || bj_result.total_pulses ==
                       bj_result.pulses_crossed + high_ahead(),
                   "pulse count drifted: sec %d seed %d", sec, seed);
             for (i = bj.next_cell, run = 0; i < bj.cell_count; ++i) {
@@ -640,7 +666,7 @@ static void test_scoring(void)
         bj_result.pulses_crossed = (uint16_t)((total * pct + 99) / 100);
         bit_jumper_update(BJ_IN_ABORT);
         want = pct >= 75 ? 4 : pct >= 50 ? 2 : pct >= 25 ? 0 : -3;
-        CHECK(bj_result.done && bj_result.fail_reason == BJ_FAIL_JACKED_OUT,
+        CHECK(bj_result.completed && bj_result.fail_reason == BJ_FAIL_JACKED_OUT,
               "jack out");
         CHECK(bj_result.wave_skill_bonus == want, "bonus at %d%%: %d", pct,
               bj_result.wave_skill_bonus);
@@ -650,6 +676,276 @@ static void test_scoring(void)
     idle(5000);
     CHECK(bj_result.reached_bin && bj_result.wave_skill_bonus == 5 &&
           bj_result.pulses_crossed == bj_result.total_pulses, "capture");
+}
+
+/* --- resolution ----------------------------------------------------------- */
+
+/* Jack out at once and see what the dice did. */
+static void resolve_now(const BitJumperConfig *c)
+{
+    bit_jumper_init(c);
+    bit_jumper_update(0);
+    bit_jumper_update(BJ_IN_ABORT);
+}
+
+/* The first seed whose opening d20 is the wanted face. */
+static uint16_t seed_rolling(BitJumperConfig *c, int face)
+{
+    uint32_t seed;
+
+    for (seed = 1; seed < 0x10000u; ++seed) {
+        c->prng_seed = (uint16_t)seed;
+        resolve_now(c);
+        if (bj_result.raw_d20 == face) {
+            return (uint16_t)seed;
+        }
+    }
+    CHECK(0, "no seed rolls %d", face);
+    return 0;
+}
+
+static void test_dice(void)
+{
+    BitJumperConfig c = base_config();
+    long face[21] = { 0 }, junk = 0, same = 0;
+    uint32_t seed;
+    int i, last = 0;
+
+    c.deck_condition = BJ_COND_JUNK;
+    for (seed = 0; seed < 0x10000u; ++seed) {
+        c.prng_seed = (uint16_t)seed;
+        resolve_now(&c);
+        CHECK(bj_result.raw_d20 >= 1 && bj_result.raw_d20 <= 20, "die %d",
+              bj_result.raw_d20);
+        ++face[bj_result.raw_d20];
+        junk += bj_result.junk_glitched;
+        same += bj_result.raw_d20 == last;
+        last = bj_result.raw_d20;
+    }
+    for (i = 1; i <= 20; ++i) {
+        CHECK(face[i] > 3000 && face[i] < 3560, "face %d came up %ld", i,
+              face[i]);
+    }
+    CHECK(junk > 7700 && junk < 8700, "glitch rate %ld in 65536", junk);
+    CHECK(same > 2800 && same < 3800, "neighbouring seeds repeat: %ld", same);
+}
+
+static void test_resolution(void)
+{
+    BitJumperConfig c = base_config();
+    uint16_t mid, one, twenty;
+    int raw;
+
+    c.sec_level = 4;
+    c.deck_cpu = 2;
+    c.prog_tier = 3;
+    c.van_scout_mod = 4;
+    c.node_dc = 0;                       /* 10 + SEC */
+    mid = seed_rolling(&c, 10);
+    one = seed_rolling(&c, 1);
+    twenty = seed_rolling(&c, 20);
+
+    /* total = d20 + cpu + prog + wave + condition + van */
+    c.prng_seed = mid;
+    resolve_now(&c);
+    raw = bj_result.raw_d20;
+    CHECK(bj_result.wave_skill_bonus == -3, "wave %d",
+          bj_result.wave_skill_bonus);
+    CHECK(bj_result.total_roll == raw + 2 + 3 - 3 + 0 + 4 && bj_result.target_dc == 14 &&
+          bj_result.cpu_bonus == 2 && bj_result.prog_tier == 3 &&
+          bj_result.van_scout_mod == 4, "breakdown: %d vs %d",
+          bj_result.total_roll, bj_result.target_dc);
+    CHECK(raw == 10 && bj_result.total_roll == 16 &&
+          bj_result.outcome_tier == BJ_OUT_SUCCESS &&
+          bj_result.ram_discount_pct == 50 && !bj_result.blind_entry,
+          "success: %d vs %d", bj_result.total_roll, bj_result.target_dc);
+
+    c.node_dc = 16;                      /* meeting the DC is enough */
+    resolve_now(&c);
+    CHECK(bj_result.outcome_tier == BJ_OUT_SUCCESS, "16 vs 16");
+    c.node_dc = 17;
+    resolve_now(&c);
+    CHECK(bj_result.outcome_tier == BJ_OUT_FAIL && bj_result.blind_entry &&
+          !bj_result.ram_discount_pct, "16 vs 17: %d", bj_result.outcome_tier);
+    c.node_dc = 16;
+    c.deck_condition = BJ_COND_WORN;
+    resolve_now(&c);
+    CHECK(bj_result.condition_roll_mod == -1 && bj_result.total_roll == 15,
+          "worn %d", bj_result.total_roll);
+    c.deck_condition = BJ_COND_JUNK;
+    resolve_now(&c);
+    CHECK(bj_result.condition_roll_mod == -3 && bj_result.total_roll == 13,
+          "junk %d", bj_result.total_roll);
+    c.deck_condition = BJ_COND_MINT;
+
+    c.context = BJ_CTX_LIVE_HACK;
+    resolve_now(&c);
+    CHECK(bj_result.target_dc == 17, "live DC %d", bj_result.target_dc);
+    c.context = BJ_CTX_PRE_SCOUT;
+
+    /* Natural 20 wins whatever the DC; natural 1 loses whatever the bonus. */
+    c.prng_seed = twenty;
+    c.node_dc = 40;
+    resolve_now(&c);
+    CHECK(bj_result.outcome_tier == BJ_OUT_CRIT_ROOT &&
+          bj_result.ram_discount_pct == 50, "nat 20");
+    c.prng_seed = one;
+    c.node_dc = 1;
+    resolve_now(&c);
+    CHECK(bj_result.outcome_tier == BJ_OUT_FEEDBACK && bj_result.blind_entry &&
+          !bj_result.entanglement_used, "nat 1: %d", bj_result.outcome_tier);
+
+    /* No Entanglements turns a natural 1 back into an ordinary roll. */
+    c.has_no_entanglements = 1;
+    resolve_now(&c);
+    CHECK(bj_result.outcome_tier == BJ_OUT_SUCCESS && bj_result.entanglement_used &&
+          !bj.cfg.has_no_entanglements, "intercept: %d", bj_result.outcome_tier);
+    c.node_dc = 30;
+    resolve_now(&c);
+    CHECK(bj_result.outcome_tier == BJ_OUT_FAIL && bj_result.entanglement_used,
+          "intercepted 1 can still miss");
+    c.prng_seed = mid;
+    resolve_now(&c);
+    CHECK(!bj_result.entanglement_used && bj.cfg.has_no_entanglements,
+          "perk spent without a 1");
+}
+
+/* Run off the first pit so that the run is a wipeout. */
+static void wipe_out(const BitJumperConfig *c)
+{
+    start_flat(c);
+    bj.shield = 0;
+    bj.segments[8] &= (uint8_t)~BJ_CELL_HIGH;
+    idle(400);
+    CHECK(bj_result.fail_reason == BJ_FAIL_DROPPED_0V, "no wipeout");
+}
+
+static void test_safe_trace(void)
+{
+    BitJumperConfig c, d;
+
+    bit_jumper_default_config(&d);
+    CHECK(d.safe_trace_installed == 1 && d.autorun_tier == 1, "defaults");
+
+    c = base_config();
+    wipe_out(&c);
+    CHECK(bj_result.wave_skill_bonus == -3 && bj_result.trace_delta == 14,
+          "bare wipeout: wave %d trace %d", bj_result.wave_skill_bonus,
+          bj_result.trace_delta);
+    c.safe_trace_installed = 1;
+    wipe_out(&c);
+    CHECK(bj_result.wave_skill_bonus == -1 && bj_result.trace_delta == 8,
+          "SAFE_TRACE wipeout: wave %d trace %d", bj_result.wave_skill_bonus,
+          bj_result.trace_delta);
+
+    /* Jacking out is not a wipeout. */
+    resolve_now(&c);
+    CHECK(bj_result.wave_skill_bonus == -1 && bj_result.trace_delta == 0,
+          "jack out trace %d", bj_result.trace_delta);
+}
+
+static void test_loadout(void)
+{
+    BitJumperConfig c = base_config();
+
+    /* A T1 deck with only the dash loaded runs the dash. */
+    c.daemon_slots[BJ_DMN_SLAM] = 0;
+    c.daemon_slots[BJ_DMN_SLIP] = 0;
+    start_flat(&c);
+    CHECK(bj.daemon_mask == 4, "mask %d", bj.daemon_mask);
+    bit_jumper_update(BJ_IN_DOWN);
+    CHECK(!(bj.events & BJ_EV_SLAM), "unloaded daemon fired");
+    bit_jumper_update(BJ_IN_RIGHT);
+    CHECK(bj.events & BJ_EV_DASH, "loaded daemon did not fire");
+
+    c.autorun_tier = 0;
+    bit_jumper_init(&c);
+    CHECK(!bit_jumper_autorun() && !bj_result.completed, "no macro installed");
+}
+
+static void test_paydata(void)
+{
+    BitJumperConfig c = base_config();
+
+    c.sec_level = 7;
+    c.node_dc = 40;
+    c.prng_seed = seed_rolling(&c, 20);
+    resolve_now(&c);
+    CHECK(bj_result.bonus_nuyen == 700, "nuyen %d", bj_result.bonus_nuyen);
+    c.node_dc = 1;
+    c.prng_seed = seed_rolling(&c, 12);
+    resolve_now(&c);
+    CHECK(!bj_result.bonus_nuyen, "paydata without a natural 20");
+}
+
+static void test_autorun(void)
+{
+    static const int cost[3] = { 8, 5, 2 };
+    BitJumperConfig c = base_config();
+    int t;
+
+    for (t = 1; t <= 3; ++t) {
+        c.autorun_tier = (uint8_t)t;
+        bit_jumper_init(&c);
+        CHECK(bit_jumper_autorun() == 1, "autorun refused");
+        CHECK(bj_result.completed && bj_result.used_autorun && !bj_result.reached_bin &&
+              bj_result.wave_skill_bonus == t &&
+              bj_result.trace_delta == cost[t - 1] &&
+              bj_result.total_roll == bj_result.raw_d20 + t &&
+              (bj.events & BJ_EV_DONE),
+              "v%d.0: wave %d trace %d", t, bj_result.wave_skill_bonus,
+              bj_result.trace_delta);
+        CHECK(!bit_jumper_autorun(), "ran twice");
+    }
+    bit_jumper_init(&c);
+    bit_jumper_update(0);
+    CHECK(!bit_jumper_autorun() && !bj_result.completed, "ran mid-run");
+
+    /* A JUNK deck can still glitch on the way out. */
+    c.deck_condition = BJ_COND_JUNK;
+    for (t = 1; t < 2000; ++t) {
+        c.prng_seed = (uint16_t)t;
+        bit_jumper_init(&c);
+        bit_jumper_autorun();
+        CHECK(bj_result.trace_delta == 2 + 8 * bj_result.junk_glitched,
+              "junk autorun trace %d", bj_result.trace_delta);
+    }
+}
+
+/* A JUNK deck jams about one daemon press in eight, for 40 ticks. */
+static void test_junk_jam(void)
+{
+    BitJumperConfig c = base_config();
+    int t, i, jams = 0, fired = 0;
+
+    for (t = 1; t <= 4000; ++t) {
+        c.prng_seed = (uint16_t)t;
+        c.deck_condition = BJ_COND_JUNK;
+        start_flat(&c);
+        bit_jumper_update(BJ_IN_DOWN);
+        if (bj.events & BJ_EV_GLITCH) {
+            ++jams;
+            CHECK(!(bj.events & BJ_EV_SLAM) && bj.glitch_ticks == 40 &&
+                  bj.daemon_cool[BJ_DMN_SLAM] == 40, "jam state");
+            if (jams == 1) {
+                for (i = 0; i < 39; ++i) {
+                    bit_jumper_update(0);
+                }
+                CHECK(bj.daemon_cool[BJ_DMN_SLAM] == 1, "stall too short");
+                bit_jumper_update(0);
+                CHECK(!bj.daemon_cool[BJ_DMN_SLAM] && !bj.glitch_ticks,
+                      "stall too long");
+            }
+        } else {
+            fired += (bj.events & BJ_EV_SLAM) != 0;
+        }
+        c.deck_condition = BJ_COND_WORN;
+        start_flat(&c);
+        bit_jumper_update(BJ_IN_DOWN);
+        CHECK(bj.events & BJ_EV_SLAM, "only JUNK jams");
+    }
+    CHECK(jams > 400 && jams < 600 && jams + fired == 4000, "jams %d of 4000",
+          jams);
 }
 
 /* --- solvability: breadth-first search over the joystick ---------------- */
@@ -759,14 +1055,14 @@ static int search(int n_inputs, int limit)
                         : inputs[k] == BJ_IN_LEFT ? BJ_DMN_SLIP
                         : inputs[k] == BJ_IN_RIGHT ? BJ_DMN_DASH : -1;
 
-            if (which >= 0 && (which >= now[i].s.daemon_slots ||
+            if (which >= 0 && (!(now[i].s.daemon_mask & (1 << which)) ||
                                now[i].s.daemon_cool[which] > 1)) {
                 continue;
             }
             bj = now[i].s;
             bj_result = now[i].r;
             bit_jumper_update(inputs[k]);
-            if (bj_result.done) {
+            if (bj_result.completed) {
                 if (bj_result.reached_bin) {
                     return 1;
                 }
@@ -861,6 +1157,14 @@ int main(void)
     test_surge();
     test_sysop();
     test_scoring();
+    test_dice();
+    test_resolution();
+    test_safe_trace();
+    test_autorun();
+    test_loadout();
+    test_paydata();
+    failures += test_audio();
+    test_junk_jam();
     test_solvable();
     if (failures) {
         printf("%d check(s) failed\n", failures);

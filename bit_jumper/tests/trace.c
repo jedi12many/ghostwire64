@@ -5,6 +5,7 @@
 #include <stdio.h>
 
 #include "bit_jumper_core.h"
+#include "sid_audio.h"
 
 static BitJumperConfig cfg;
 static uint16_t hash;
@@ -27,13 +28,24 @@ int main(void)
         cfg.sec_level = (uint8_t)(run + 1);
         cfg.deck_tier = (uint8_t)(run % 5 + 1);
         cfg.deck_cpu = (uint8_t)(run % 5);
-        cfg.deck_cond = (uint8_t)(run % 3);
+        cfg.deck_condition = (uint8_t)(run % 3);
+        cfg.prog_tier = (uint8_t)(run % 6);
+        cfg.node_dc = (uint8_t)(run % 2 ? 0 : 12);
+        cfg.van_scout_mod = (int8_t)(run % 5 - 2);
+        cfg.has_no_entanglements = run & 1;
+        cfg.safe_trace_installed = (run >> 1) & 1;
+        cfg.autorun_tier = (uint8_t)(run % 3 + 1);
+        cfg.daemon_slots[0] = 1;
+        cfg.daemon_slots[1] = run != 4;
+        cfg.daemon_slots[2] = 1;
+        cfg.sid_track_id = (uint8_t)(run % BJ_SID_COUNT);
         cfg.runner_ref = (uint8_t)(run % 6 + 1);
         cfg.skill_flags = (uint8_t)(run % 4);
         cfg.heat_pct = (uint8_t)(run * 11);
         cfg.attack_program = (uint8_t)(run % 3);
         cfg.prng_seed = (uint16_t)(0x1111u * run);
         bit_jumper_init(&cfg);
+        sid_audio_init(cfg.sid_track_id);
 
         hash = 0;
         casts = 0;
@@ -43,7 +55,7 @@ int main(void)
         bit_jumper_erect_firewall(14, 2);
         bit_jumper_erect_firewall(20, 1);
 
-        for (t = 0; t < 1500 && !bj_result.done; ++t) {
+        for (t = 0; t < 1500 && !bj_result.completed; ++t) {
             /* A shield that never runs out keeps alternate runs going the
              * distance, so every Sys-Op program gets exercised. */
             if (run & 1) {
@@ -66,6 +78,13 @@ int main(void)
                 in |= BJ_IN_RIGHT;
             }
             bit_jumper_update(in);
+            sid_audio_events(bj.events);
+            sid_audio_tick((uint8_t)((bj.surge_ticks ? SID_FLAG_SURGE : 0) |
+                                     (bj.slip_ticks ? SID_FLAG_SLIP : 0) |
+                                     (bj.thrusting ? SID_FLAG_THRUST : 0)));
+            for (i = 0; i < SID_REG_COUNT; ++i) {
+                mix(sid_regs[i]);
+            }
             mix((uint16_t)bj.y);
             mix((uint16_t)bj.vy);
             mix(bj.scroll_px);
@@ -93,7 +112,24 @@ int main(void)
                (int)bj_result.wave_skill_bonus,
                (unsigned)bj_result.pulses_crossed,
                (unsigned)bj_result.total_pulses, (unsigned)casts,
-               (unsigned)bj_result.ice_purged, (unsigned)hash);
+               (unsigned)bj_result.ice_kills, (unsigned)hash);
+        printf("  d20 %u total %d vs %u outcome %u trace %u glitch %u\n",
+               (unsigned)bj_result.raw_d20, (int)bj_result.total_roll,
+               (unsigned)bj_result.target_dc, (unsigned)bj_result.outcome_tier,
+               (unsigned)bj_result.trace_delta,
+               (unsigned)bj_result.junk_glitched);
     }
+    /* AUTORUN and the dice over many seeds. */
+    hash = 0;
+    cfg.deck_condition = BJ_COND_JUNK;
+    for (t = 0; t < 200; ++t) {
+        cfg.prng_seed = t;
+        bit_jumper_init(&cfg);
+        bit_jumper_autorun();
+        mix((uint16_t)(bj_result.raw_d20 + (bj_result.outcome_tier << 8)));
+        mix((uint16_t)((uint8_t)bj_result.total_roll +
+                       (bj_result.trace_delta << 8)));
+    }
+    printf("autorun x200: hash %u\n", (unsigned)hash);
     return 0;
 }

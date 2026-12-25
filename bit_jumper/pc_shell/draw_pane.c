@@ -4,6 +4,7 @@
 
 #include "gfx.h"
 #include "shell.h"
+#include "sid_audio.h"
 
 /* Netrunner, multicolour style: 12x21 double-wide pixels.
  * c = cyan, b = light blue, w = white. */
@@ -417,15 +418,17 @@ static void draw_daemons(uint16_t clock)
         x = 132 + i * 25;
         active = i == BJ_DMN_SLAM ? bj.slamming
                  : i == BJ_DMN_SLIP ? bj.slip_ticks > 0 : bj.dash_ticks > 0;
-        if (i >= bj.daemon_slots) {
+        if (!(bj.daemon_mask & (1u << i))) {
             color = C_DGREY;
+        } else if (bj.glitch_ticks && i == bj.glitch_daemon) {
+            color = C_LRED;
         } else if (active) {
             color = (clock / 4) & 1 ? C_YELLOW : C_WHITE;
         } else {
             color = bj.daemon_cool[i] ? C_MGREY : C_LGREEN;
         }
         ptext(x, 141, name[i], color);
-        if (i < bj.daemon_slots && bj.daemon_cool[i]) {
+        if ((bj.daemon_mask & (1u << i)) && bj.daemon_cool[i]) {
             prect(x + 2, 150, 20, 1, C_DGREY);
             prect(x + 2, 150, 20 - 20 * bj.daemon_cool[i] / full[i], 1,
                   C_GREEN);
@@ -477,11 +480,64 @@ static void draw_status(const Shell *sh)
     draw_daemons(sh->clock);
 }
 
+/* A JUNK glitch: tearing across the pane. */
+static void draw_glitch(uint16_t clock)
+{
+    static const int color[4] = { C_WHITE, C_CYAN, C_LRED, C_PURPLE };
+    int i;
+
+    for (i = 0; i < 9; ++i) {
+        unsigned h = hash2((unsigned)i, (unsigned)(clock / 2));
+
+        prect((int)(h % 180u), (int)((h >> 8) % BJ_PANE_H),
+              8 + (int)((h >> 16) % 40u), 1 + (int)((h >> 5) & 1u),
+              color[(h >> 3) & 3u]);
+    }
+}
+
+static void draw_result(const Shell *sh)
+{
+    static const char *verdict[4] = {
+        "BLACK ICE FEEDBACK", "ACCESS DENIED", "NODE BREACHED",
+        "CRITICAL ROOT"
+    };
+    const BitJumperResult *r = &bj_result;
+    char buf[40];
+    int won = r->ram_discount_pct != 0;
+
+    prect(12, 40, 184, 90, won ? C_GREEN : C_RED);
+    prect(13, 41, 182, 88, C_BLACK);
+    if (r->used_autorun) {
+        snprintf(buf, sizeof buf, "AUTORUN.SH v%d.0", bj.cfg.autorun_tier);
+        centred(46, buf, C_CYAN);
+    } else {
+        centred(46, fail_text(r->fail_reason),
+                r->reached_bin ? C_LGREEN : C_LRED);
+    }
+    if (bj.sys_period && !r->used_autorun) {
+        snprintf(buf, sizeof buf, "WAVE %+d  ICE %d", r->wave_skill_bonus,
+                 r->ice_kills);
+    } else {
+        snprintf(buf, sizeof buf, "WAVE BONUS %+d", r->wave_skill_bonus);
+    }
+    centred(60, buf, C_YELLOW);
+    snprintf(buf, sizeof buf, "D20:%d%s =%d VS %d", r->raw_d20,
+             r->entanglement_used ? " BLOCKED" : "", r->total_roll, r->target_dc);
+    centred(74, buf, C_WHITE);
+    centred(88, verdict[r->outcome_tier], won ? C_LGREEN : C_LRED);
+    snprintf(buf, sizeof buf, "TRACE +%d%%%s", r->trace_delta,
+             r->junk_glitched ? " GLITCH" : "");
+    centred(102, buf, r->trace_delta ? C_LRED : C_MGREY);
+    if (sh->phase_ticks > RESTART_DELAY) {
+        centred(116, "UP/FIRE TO RETRY", C_MGREY);
+    }
+}
+
 static void draw_hack(const Shell *sh)
 {
     char buf[40];
     int i, x, top, frame, burst = 0;
-    int wiped = bj_result.done && !bj_result.reached_bin &&
+    int wiped = bj_result.completed && !bj_result.reached_bin &&
                 bj_result.fail_reason != BJ_FAIL_JACKED_OUT;
 
     draw_graticule();
@@ -536,37 +592,33 @@ static void draw_hack(const Shell *sh)
         draw_shield(BJ_ANCHOR_X, top, sh->clock);
     }
 
-    draw_status(sh);
-    draw_sysop_meter(sh);
+    /* The HUD flickers while a glitch is on. */
+    if (!bj.glitch_ticks || ((sh->clock / 3) & 1)) {
+        draw_status(sh);
+        draw_sysop_meter(sh);
+    }
+    if (bj.glitch_ticks) {
+        draw_glitch(sh->clock);
+    }
 
     if (sh->phase == PHASE_READY) {
-        centred(20, "BIT JUMPER", C_YELLOW);
+        centred(11, sid_audio_track_name(sh->cfg.sid_track_id), C_LBLUE);
+        centred(24, "BIT JUMPER", C_YELLOW);
         if ((sh->clock / 25) & 1) {
             centred(72, "PUSH UP TO JACK IN", C_WHITE);
         }
         centred(86, "UP JUMP/THRUST  F FIRE", C_LGREY);
         centred(99, "DN SLAM LT SLIP RT DASH", C_MGREY);
-    } else if (sh->phase == PHASE_RESULT && sh->phase_ticks > 20) {
-        prect(12, 58, 184, 72, bj_result.reached_bin ? C_GREEN : C_RED);
-        prect(13, 59, 182, 70, C_BLACK);
-        centred(64, fail_text(bj_result.fail_reason),
-                bj_result.reached_bin ? C_LGREEN : C_LRED);
-        if (bj.sys_period) {
-            snprintf(buf, sizeof buf, "WAVE %+d  ICE %d",
-                     bj_result.wave_skill_bonus, bj_result.ice_purged);
-        } else {
-            snprintf(buf, sizeof buf, "WAVE BONUS %+d",
-                     bj_result.wave_skill_bonus);
+        if (bj.cfg.autorun_tier) {
+            snprintf(buf, sizeof buf, "A: AUTORUN.SH v%d.0",
+                     bj.cfg.autorun_tier);
+            centred(117, buf, C_CYAN);
         }
-        centred(78, buf, C_YELLOW);
-        snprintf(buf, sizeof buf, "D20:%d  %d VS DC%d", sh->roll_d20,
-                 sh->roll_total, sh->roll_dc);
-        centred(92, buf, C_WHITE);
-        centred(106, sh->roll_ok ? "NODE BREACHED" : "ACCESS DENIED",
-                sh->roll_ok ? C_LGREEN : C_LRED);
-        if (sh->phase_ticks > RESTART_DELAY) {
-            centred(118, "UP/FIRE TO RETRY", C_MGREY);
-        }
+    } else if (sh->phase == PHASE_RUN && sh->track_ticks) {
+        centred(22, sid_audio_track_name(sh->cfg.sid_track_id), C_LBLUE);
+    } else if (sh->phase == PHASE_RESULT &&
+               (sh->phase_ticks > 20 || bj_result.used_autorun)) {
+        draw_result(sh);
     }
 }
 
@@ -585,7 +637,7 @@ static void draw_dossier(const Shell *sh)
 
         ptext(8, 28, "CYBERDECK", C_CYAN);
         snprintf(buf, sizeof buf, "TIER %d  %s", sh->cfg.deck_tier,
-                 cond[sh->cfg.deck_cond]);
+                 cond[sh->cfg.deck_condition]);
         ptext(8, 44, buf, C_WHITE);
         snprintf(buf, sizeof buf, "CPU %d", sh->cfg.deck_cpu);
         ptext(8, 56, buf, C_WHITE);
@@ -593,9 +645,16 @@ static void draw_dossier(const Shell *sh)
                  sh->ui.mu_max);
         ptext(8, 68, buf, C_WHITE);
         ptext(8, 84, program[sh->cfg.attack_program], C_LGREEN);
-        snprintf(buf, sizeof buf, "DAEMON SLOTS %d/%d", bj.daemon_slots,
-                 BJ_DMN_COUNT);
+        snprintf(buf, sizeof buf, "DAEMONS %s%s%s",
+                 bj.daemon_mask & 1 ? "[D]" : "",
+                 bj.daemon_mask & 2 ? "[L]" : "",
+                 bj.daemon_mask & 4 ? "[R]" : "");
         ptext(8, 96, buf, C_LGREEN);
+        ptext(8, 112,
+              sh->cfg.deck_condition == BJ_COND_JUNK ? "ROLL -3  GLITCH 1/8"
+              : sh->cfg.deck_condition == BJ_COND_WORN ? "ROLL -1" : "ROLL +0",
+              sh->cfg.deck_condition == BJ_COND_JUNK ? C_LRED : C_MGREY);
+        ptext(8, 122, sid_audio_track_name(sh->cfg.sid_track_id), C_LBLUE);
     } else {
         const UiRunner *r = &sh->ui.crew[slot - 1];
 

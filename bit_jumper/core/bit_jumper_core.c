@@ -29,6 +29,10 @@ static const int8_t ice_wave[32] = {
 
 static const int16_t jump_by_tier[5] = { 720, 755, 790, 825, 860 };
 static const uint8_t cooldown_by_tier[5] = { 22, 18, 14, 11, 8 };
+static const int8_t condition_mods[3] = {
+    0, BJ_WORN_ROLL_MOD, BJ_JUNK_ROLL_MOD
+};
+static const uint8_t autorun_trace[3] = { 8, 5, 2 };
 
 void bit_jumper_reset_tuning(void)
 {
@@ -61,6 +65,44 @@ static uint8_t clamp_u8(uint8_t v, uint8_t lo, uint8_t hi)
         return lo;
     }
     return v > hi ? hi : v;
+}
+
+/* --- dice ----------------------------------------------------------------- */
+
+/* A 16-bit LCG. Only the high byte is used: the low bits cycle too fast. */
+static uint8_t dice_byte(void)
+{
+    bj.dice = (uint16_t)((uint16_t)(bj.dice * 25173u) + 13849u);
+    return (uint8_t)(bj.dice >> 8);
+}
+
+/* Scramble the seed so that neighbouring seeds do not roll alike. */
+static void seed_dice(uint16_t seed)
+{
+    uint16_t x = (uint16_t)(seed ^ 0x6C07u);
+
+    x ^= (uint16_t)(x >> 8);
+    x = (uint16_t)(x * 0x88B5u);
+    x ^= (uint16_t)(x >> 7);
+    x = (uint16_t)(x * 0xDB2Du);
+    x ^= (uint16_t)(x >> 9);
+    bj.dice = x;
+}
+
+static uint8_t roll_d20(void)
+{
+    uint8_t r;
+
+    do {
+        r = dice_byte();
+    } while (r >= 240);           /* 240 = 12 x 20, so no face is favoured */
+    return (uint8_t)(r % 20u + 1u);
+}
+
+static uint8_t junk_glitch(void)
+{
+    return (uint8_t)(bj.cfg.deck_condition == BJ_COND_JUNK &&
+                     dice_byte() < BJ_GLITCH_ODDS);
 }
 
 /* --- track ---------------------------------------------------------------- */
@@ -171,33 +213,68 @@ int16_t bit_jumper_jump_impulse(void)
                      bj_tuning.jump_adjust);
 }
 
+void bit_jumper_default_config(BitJumperConfig *cfg)
+{
+    cfg->context = BJ_CTX_PRE_SCOUT;
+    cfg->sec_level = 1;
+    cfg->deck_tier = 1;
+    cfg->deck_cpu = 0;
+    cfg->deck_condition = BJ_COND_MINT;
+    cfg->runner_ref = 1;
+    cfg->skill_flags = 0;
+    cfg->heat_pct = 0;
+    cfg->attack_program = BJ_ATK_PULSE;
+    cfg->prog_tier = 1;
+    cfg->node_dc = 0;
+    cfg->van_scout_mod = 0;
+    cfg->has_no_entanglements = 0;
+    cfg->safe_trace_installed = 1;
+    cfg->autorun_tier = 1;
+    cfg->daemon_slots[BJ_DMN_SLAM] = 1;
+    cfg->daemon_slots[BJ_DMN_SLIP] = 1;
+    cfg->daemon_slots[BJ_DMN_DASH] = 1;
+    cfg->sid_track_id = BJ_SID_NEON_DRIFT;
+    cfg->prng_seed = 0xACE1u;
+}
+
 void bit_jumper_init(const BitJumperConfig *cfg)
 {
     uint8_t i;
     uint8_t tier;
-    uint8_t penalty;
+    uint8_t room;
 
     bj.cfg.context = cfg->context ? BJ_CTX_LIVE_HACK : BJ_CTX_PRE_SCOUT;
     bj.cfg.sec_level = clamp_u8(cfg->sec_level, 1, 10);
     bj.cfg.deck_tier = clamp_u8(cfg->deck_tier, 1, 5);
     bj.cfg.deck_cpu = clamp_u8(cfg->deck_cpu, 0, 4);
-    bj.cfg.deck_cond = clamp_u8(cfg->deck_cond, 0, 2);
+    bj.cfg.deck_condition = clamp_u8(cfg->deck_condition, 0, 2);
     bj.cfg.runner_ref = clamp_u8(cfg->runner_ref, 1, 6);
     bj.cfg.skill_flags = cfg->skill_flags;
     bj.cfg.heat_pct = clamp_u8(cfg->heat_pct, 0, 100);
     bj.cfg.attack_program = clamp_u8(cfg->attack_program, 0, BJ_ATK_COUNT - 1);
+    bj.cfg.prog_tier = clamp_u8(cfg->prog_tier, 0, 5);
+    bj.cfg.node_dc = cfg->node_dc
+        ? clamp_u8(cfg->node_dc, 1, 40) : (uint8_t)(10 + bj.cfg.sec_level);
+    bj.cfg.van_scout_mod = cfg->van_scout_mod < -10 ? -10
+        : cfg->van_scout_mod > 10 ? 10 : cfg->van_scout_mod;
+    bj.cfg.has_no_entanglements = cfg->has_no_entanglements != 0;
+    bj.cfg.safe_trace_installed = cfg->safe_trace_installed != 0;
+    bj.cfg.autorun_tier = clamp_u8(cfg->autorun_tier, 0, 3);
+    for (i = 0; i < BJ_DMN_COUNT; ++i) {
+        bj.cfg.daemon_slots[i] = cfg->daemon_slots[i] != 0;
+    }
+    bj.cfg.sid_track_id = clamp_u8(cfg->sid_track_id, 0, BJ_SID_COUNT - 1);
     bj.cfg.prng_seed = cfg->prng_seed;
     tier = bj.cfg.deck_tier;
+    seed_dice(cfg->prng_seed);
+    bj.glitch_ticks = 0;
+    bj.glitch_daemon = 0;
 
     bj.lfsr = cfg->prng_seed ? cfg->prng_seed : 0xACE1u;
     build_track();
 
-    penalty = bj.cfg.deck_cond;   /* MINT 0, WORN 1, JUNK 2 */
-    bj.eff_cpu = bj.cfg.deck_cpu > penalty
-                     ? (uint8_t)(bj.cfg.deck_cpu - penalty) : 0;
-
     bj.scroll_spd = (uint16_t)(384u + (uint16_t)bj.cfg.sec_level * 24u -
-                               (uint16_t)bj.eff_cpu * 12u);
+                               (uint16_t)bj.cfg.deck_cpu * 12u);
     if (bj.cfg.context == BJ_CTX_LIVE_HACK) {
         bj.scroll_spd = (uint16_t)(bj.scroll_spd + (bj.cfg.heat_pct >> 1));
     }
@@ -230,15 +307,21 @@ void bit_jumper_init(const BitJumperConfig *cfg)
     bj.fuel = bj.fuel_max;
     bj.recharge = tier >= 3 ? 2 : 1;
 
-    bj.daemon_slots = tier >= 4 ? 3 : tier >= 2 ? 2 : 1;
+    /* T1 runs one daemon, T2-3 two, T4-5 all three. */
+    room = tier >= 4 ? 3 : tier >= 2 ? 2 : 1;
+    bj.daemon_mask = 0;
     for (i = 0; i < BJ_DMN_COUNT; ++i) {
         bj.daemon_cool[i] = 0;
+        if (bj.cfg.daemon_slots[i] && room) {
+            bj.daemon_mask |= (uint8_t)(1u << i);
+            --room;
+        }
     }
     bj.slip_ticks = 0;
     bj.dash_ticks = 0;
     bj.invuln_ticks = 0;
 
-    bj.shield = tier >= 3 && bj.cfg.deck_cond != BJ_COND_JUNK;
+    bj.shield = tier >= 3;
     bj.cooldown_max =
         (uint8_t)(cooldown_by_tier[tier - 1] - bj.cfg.runner_ref);
     if (bj.cooldown_max < 2) {
@@ -263,13 +346,28 @@ void bit_jumper_init(const BitJumperConfig *cfg)
     /* A button already held when the run starts is not a fresh press. */
     bj.prev_input = 0xFF;
 
-    bj_result.done = 0;
+    bj_result.completed = 0;
     bj_result.reached_bin = 0;
     bj_result.pulses_crossed = 0;
     bj_result.total_pulses = 0;
-    bj_result.ice_purged = 0;
+    bj_result.ice_kills = 0;
     bj_result.wave_skill_bonus = 0;
     bj_result.fail_reason = BJ_FAIL_NONE;
+    bj_result.used_autorun = 0;
+    bj_result.raw_d20 = 0;
+    bj_result.cpu_bonus = 0;
+    bj_result.prog_tier = 0;
+    bj_result.condition_roll_mod = 0;
+    bj_result.van_scout_mod = 0;
+    bj_result.total_roll = 0;
+    bj_result.target_dc = 0;
+    bj_result.outcome_tier = BJ_OUT_FAIL;
+    bj_result.ram_discount_pct = 0;
+    bj_result.blind_entry = 0;
+    bj_result.trace_delta = 0;
+    bj_result.entanglement_used = 0;
+    bj_result.junk_glitched = 0;
+    bj_result.bonus_nuyen = 0;
 
     bj.next_cell = (uint8_t)(BJ_FOOT_MID / BJ_CELL_W);
     for (i = bj.next_cell; i <= bj.goal_cell; ++i) {
@@ -279,11 +377,63 @@ void bit_jumper_init(const BitJumperConfig *cfg)
     }
 }
 
+/* The 1d20 check. trace is what the run itself has already earned. */
+static void resolve(uint8_t trace)
+{
+    uint8_t raw = roll_d20();
+    uint8_t won;
+
+    bj_result.raw_d20 = raw;
+    bj_result.cpu_bonus = bj.cfg.deck_cpu;
+    bj_result.prog_tier = bj.cfg.prog_tier;
+    bj_result.condition_roll_mod = condition_mods[bj.cfg.deck_condition];
+    bj_result.van_scout_mod = bj.cfg.van_scout_mod;
+    bj_result.total_roll = (int16_t)(raw + bj_result.cpu_bonus +
+                               bj_result.prog_tier +
+                               bj_result.wave_skill_bonus +
+                               bj_result.condition_roll_mod +
+                               bj_result.van_scout_mod);
+    bj_result.target_dc = (uint8_t)(bj.cfg.node_dc +
+                             (bj.cfg.context == BJ_CTX_LIVE_HACK ? 1 : 0));
+
+    if (raw == 20) {
+        bj_result.outcome_tier = BJ_OUT_CRIT_ROOT;
+    } else if (raw == 1 && !bj.cfg.has_no_entanglements) {
+        bj_result.outcome_tier = BJ_OUT_FEEDBACK;
+    } else {
+        if (raw == 1) {
+            /* Intercepted: the roll stands on its total like any other. */
+            bj_result.entanglement_used = 1;
+            bj.cfg.has_no_entanglements = 0;
+        }
+        bj_result.outcome_tier = bj_result.total_roll >= (int16_t)bj_result.target_dc
+                                ? BJ_OUT_SUCCESS : BJ_OUT_FAIL;
+    }
+
+    won = bj_result.outcome_tier == BJ_OUT_SUCCESS ||
+          bj_result.outcome_tier == BJ_OUT_CRIT_ROOT;
+    bj_result.ram_discount_pct = won ? BJ_RAM_DISCOUNT : 0;
+    bj_result.blind_entry = !won;
+    if (bj_result.outcome_tier == BJ_OUT_CRIT_ROOT) {
+        bj_result.bonus_nuyen =
+            (uint16_t)(bj.cfg.sec_level * BJ_NUYEN_PER_SEC);
+    }
+
+    if (junk_glitch()) {
+        bj_result.junk_glitched = 1;
+        trace = (uint8_t)(trace + BJ_TRACE_GLITCH);
+    }
+    bj_result.trace_delta = trace;
+    bj_result.completed = 1;
+    bj.events |= BJ_EV_DONE;
+}
+
 static void finish(uint8_t fail_reason, uint8_t reached)
 {
     uint16_t crossed = bj_result.pulses_crossed;
     uint16_t total = bj_result.total_pulses;
     int8_t bonus;
+    uint8_t trace = 0;
 
     if (reached) {
         bonus = 5;
@@ -296,15 +446,36 @@ static void finish(uint8_t fail_reason, uint8_t reached)
     } else {
         bonus = -3;
     }
-    if (bj_result.ice_purged >= 2 && bonus < 5) {
+    if (bj_result.ice_kills >= 2 && bonus < 5) {
         ++bonus;
+    }
+    if (bj.cfg.safe_trace_installed && bonus < BJ_SAFE_FLOOR) {
+        bonus = BJ_SAFE_FLOOR;
     }
 
     bj_result.reached_bin = reached;
     bj_result.fail_reason = fail_reason;
     bj_result.wave_skill_bonus = bonus;
-    bj_result.done = 1;
-    bj.events |= BJ_EV_DONE;
+
+    /* A wipeout spikes the trace. Jacking out in time does not. */
+    if (fail_reason == BJ_FAIL_DROPPED_0V || fail_reason == BJ_FAIL_HIT_WALL ||
+        fail_reason == BJ_FAIL_HIT_ICE) {
+        trace = bj.cfg.safe_trace_installed ? BJ_TRACE_SAFE
+                                            : BJ_TRACE_WIPEOUT;
+    }
+    resolve(trace);
+}
+
+uint8_t bit_jumper_autorun(void)
+{
+    if (bj_result.completed || bj.ticks || !bj.cfg.autorun_tier) {
+        return 0;
+    }
+    bj.events = 0;
+    bj_result.used_autorun = 1;
+    bj_result.wave_skill_bonus = (int8_t)bj.cfg.autorun_tier;
+    resolve(autorun_trace[bj.cfg.autorun_tier - 1]);
+    return 1;
 }
 
 /* --- the Sys-Op ----------------------------------------------------------- */
@@ -562,8 +733,18 @@ static void shockwave(void)
 
 static uint8_t daemon_ready(uint8_t which, uint8_t pressed, uint8_t button)
 {
-    return (uint8_t)((pressed & button) && which < bj.daemon_slots &&
-                     !bj.daemon_cool[which]);
+    if (!(pressed & button) || !(bj.daemon_mask & (1u << which)) ||
+        bj.daemon_cool[which]) {
+        return 0;
+    }
+    if (junk_glitch()) {          /* jammed: try again shortly */
+        bj.daemon_cool[which] = BJ_GLITCH_TICKS;
+        bj.glitch_ticks = BJ_GLITCH_TICKS;
+        bj.glitch_daemon = which;
+        bj.events |= BJ_EV_GLITCH;
+        return 0;
+    }
+    return 1;
 }
 
 static void update_daemons(uint8_t pressed)
@@ -583,6 +764,9 @@ static void update_daemons(uint8_t pressed)
     }
     if (bj.invuln_ticks) {
         --bj.invuln_ticks;
+    }
+    if (bj.glitch_ticks) {
+        --bj.glitch_ticks;
     }
 
     if (daemon_ready(BJ_DMN_SLAM, pressed, BJ_IN_DOWN)) {
@@ -865,8 +1049,11 @@ static void bolt_hits(BitJumperBolt *b)
     }
 
     x0 = (uint16_t)(bj.scroll_px + b->x);
+    /* A beam is still inside a wall on the next tick: count it once. */
     if (wall_in_span(x0, (uint16_t)(x0 + width), &cell) &&
+        cell != b->wall_hit &&
         bottom > wall_top(cell) && top < BJ_Y_HIGH) {
+        b->wall_hit = cell;
         chip(cell);
         bj.events |= BJ_EV_WALL_DOWN;
         if (program != BJ_ATK_PIERCE) {
@@ -884,7 +1071,7 @@ static void bolt_hits(BitJumperBolt *b)
             b->hit_mask |= bit;
             if (--e->hp == 0) {
                 e->active = 0;
-                ++bj_result.ice_purged;
+                ++bj_result.ice_kills;
                 bj.events |= BJ_EV_ICE_DOWN;
             }
             if (program != BJ_ATK_PIERCE) {
@@ -900,9 +1087,7 @@ static void update_blaster(uint8_t pressed)
     uint8_t i;
     BitJumperBolt *b;
 
-    /* A JUNK deck drops one cooldown tick in eight. */
-    if (bj.cooldown &&
-        !(bj.cfg.deck_cond == BJ_COND_JUNK && (bj.ticks & 7u) == 0)) {
+    if (bj.cooldown) {
         --bj.cooldown;
     }
 
@@ -914,6 +1099,7 @@ static void update_blaster(uint8_t pressed)
                 b->x = BJ_BODY_X1;
                 b->y = (uint8_t)((bj.y >> 8) - 10);
                 b->hit_mask = 0;
+                b->wall_hit = BJ_NO_CELL;
                 bj.cooldown = bj.cooldown_max;
                 bj.events |= BJ_EV_SHOT;
                 break;
@@ -1019,7 +1205,7 @@ void bit_jumper_update(uint8_t input)
     uint8_t pressed;
 
     bj.events = 0;
-    if (bj_result.done) {
+    if (bj_result.completed) {
         return;
     }
     pressed = (uint8_t)(input & ~bj.prev_input);
@@ -1035,18 +1221,18 @@ void bit_jumper_update(uint8_t input)
     scroll();
     steer_jump(input, pressed);
     fall(input);
-    if (bj_result.done) {
+    if (bj_result.completed) {
         return;
     }
     update_sysop();
     update_ice();
     update_blaster(pressed);
     check_walls();
-    if (bj_result.done) {
+    if (bj_result.completed) {
         return;
     }
     check_ice();
-    if (bj_result.done) {
+    if (bj_result.completed) {
         return;
     }
     count_progress();
