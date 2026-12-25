@@ -1,0 +1,88 @@
+# Campaign layer (Phase 2). The Bit Jumper minigame has its own Makefile in
+# bit_jumper/.
+#
+#   make run        The Dead Drop hub (build Raylib first: see bit_jumper/)
+#   make debug      the same, with F5 win job, F6 cash, F7 Street Cred
+#   make test       mission generator, campaign, hub and save tests
+#   make contracts  print ten sample contracts
+#   make check6502  compile for the C64 and compare PC runs with sim65
+#   make clean
+
+CC      = gcc
+BJ      = bit_jumper/core
+CFLAGS  = -std=c99 -Wall -Wextra -O2 -Icore -I$(BJ) -Ipc_shell -I$(GFXDIR)
+RAYLIB  = bit_jumper/third_party/raylib/raylib-6.2_win64_mingw-w64
+LDLIBS  = -L$(RAYLIB)/lib -lraylib -lopengl32 -lgdi32 -lwinmm -static
+GFXDIR  = bit_jumper/pc_shell
+CC65    = cl65 -t c64 -O -W error -Icore -I$(BJ) -c
+SIM65   = cl65 -t sim6502 -O -Icore -I$(BJ)
+
+PROCGEN  = core/procgen.c
+CAMPAIGN = core/campaign.c $(BJ)/bit_jumper_core.c
+HUB      = core/hub.c core/story.c
+SCREENS  = pc_shell/hub_ui.c pc_shell/title.c pc_shell/savefile.c $(GFXDIR)/gfx.c
+SOUND    = $(BJ)/sid_audio.c $(GFXDIR)/sid_synth.c
+HEADERS  = core/procgen.h core/campaign.h core/hub.h $(BJ)/bit_jumper_core.h \
+           pc_shell/savefile.h pc_shell/hub_ui.h pc_shell/title.h $(GFXDIR)/gfx.h \
+           $(BJ)/sid_audio.h $(GFXDIR)/sid_synth.h
+
+.PHONY: all run debug test contracts check6502 clean
+
+all: build/deaddrop.exe
+
+build:
+	mkdir build
+
+build/test_procgen.exe: $(PROCGEN) tests/test_procgen.c $(HEADERS) | build
+	$(CC) $(CFLAGS) $(PROCGEN) tests/test_procgen.c -o $@
+
+build/test_campaign.exe: $(CAMPAIGN) pc_shell/savefile.c tests/test_campaign.c $(HEADERS) | build
+	$(CC) $(CFLAGS) $(CAMPAIGN) pc_shell/savefile.c tests/test_campaign.c -o $@
+
+build/test_hub.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) tests/test_hub.c $(HEADERS) | build
+	$(CC) $(CFLAGS) $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) tests/test_hub.c -o $@
+
+build/deaddrop.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) $(SOUND) pc_shell/hub_main.c $(HEADERS) | build
+	$(CC) $(CFLAGS) -I$(RAYLIB)/include $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) $(SOUND) pc_shell/hub_main.c -o $@ $(LDLIBS)
+
+run: build/deaddrop.exe
+	$(CURDIR)/build/deaddrop.exe
+
+debug: build/deaddrop.exe
+	$(CURDIR)/build/deaddrop.exe --debug
+
+build/contracts.exe: $(PROCGEN) tools/contracts.c $(HEADERS) | build
+	$(CC) $(CFLAGS) $(PROCGEN) tools/contracts.c -o $@
+
+test: build/test_procgen.exe build/test_campaign.exe build/test_hub.exe
+	$(CURDIR)/build/test_procgen.exe
+	$(CURDIR)/build/test_campaign.exe
+	$(CURDIR)/build/test_hub.exe
+
+contracts: build/contracts.exe
+	$(CURDIR)/build/contracts.exe
+
+check6502: | build
+	$(CC65) -o build/procgen.c64.o core/procgen.c
+	$(CC65) -o build/campaign.c64.o core/campaign.c
+	$(CC65) -o build/hub.c64.o core/hub.c
+	$(CC65) -o build/story.c64.o core/story.c
+	$(CC) $(CFLAGS) $(PROCGEN) tests/trace_procgen.c -o build/trace_procgen.exe
+	"$(CURDIR)/build/trace_procgen.exe" > build/procgen_pc.txt
+	$(SIM65) -o build/trace_procgen.sim65 $(PROCGEN) tests/trace_procgen.c
+	sim65 build/trace_procgen.sim65 > build/procgen_6502.txt
+	git diff --no-index --ignore-space-at-eol build/procgen_pc.txt build/procgen_6502.txt
+	$(CC) $(CFLAGS) $(CAMPAIGN) tests/trace_campaign.c -o build/trace_campaign.exe
+	"$(CURDIR)/build/trace_campaign.exe" > build/campaign_pc.txt
+	$(SIM65) -o build/trace_campaign.sim65 $(CAMPAIGN) tests/trace_campaign.c
+	sim65 build/trace_campaign.sim65 > build/campaign_6502.txt
+	git diff --no-index --ignore-space-at-eol build/campaign_pc.txt build/campaign_6502.txt
+	$(CC) $(CFLAGS) $(PROCGEN) $(CAMPAIGN) $(HUB) tests/trace_hub.c -o build/trace_hub.exe
+	"$(CURDIR)/build/trace_hub.exe" > build/hub_pc.txt
+	$(SIM65) -o build/trace_hub.sim65 $(PROCGEN) $(CAMPAIGN) $(HUB) tests/trace_hub.c
+	sim65 build/trace_hub.sim65 > build/hub_6502.txt
+	git diff --no-index --ignore-space-at-eol build/hub_pc.txt build/hub_6502.txt
+	@echo PC and 6502 runs match
+
+clean:
+	git clean -fdX -- build

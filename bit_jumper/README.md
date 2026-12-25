@@ -82,7 +82,7 @@ rolls at once:
 `d20 + CPU + ProgTier + wave + condition + van` against `NodeDC`
 
 A natural 20 is a Critical Root, a natural 1 is Black ICE Feedback (blocked
-once by No Entanglements), and `bj_result` carries the breakdown, the RAM
+once by No Entanglements, and worth +25% Trace otherwise), and `bj_result` carries the breakdown, the RAM
 discount or blind entry, and the Trace to add. The spec has the full tables.
 
 | Condition | Roll | Glitch |
@@ -155,7 +155,7 @@ while (!bj_result.completed) {
 - Only the core's Trace amounts apply; a failed roll adds none of its own.
 - Leaving the `[H]` tab pauses the hack.
 - The shell uses Raylib audio, not SDL2.
-- A natural 20 siphons 100 nuyen per security level.
+- A natural 20 siphons a quarter of the contract pay (`cfg.contract_pay`).
 - `AUTORUN.SH` stays on the ready screen: once running, A is Left.
 
 ## Sys-Op fairness rules

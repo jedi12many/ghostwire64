@@ -133,11 +133,11 @@
 #define BJ_OUT_FAIL        1         /* denied: blind entry                 */
 #define BJ_OUT_SUCCESS     2         /* breach: RAM discount cached         */
 #define BJ_OUT_CRIT_ROOT   3         /* natural 20                          */
-#define BJ_NUYEN_PER_SEC   100       /* paydata siphoned on a natural 20    */
 #define BJ_RAM_DISCOUNT    50        /* percent                             */
 #define BJ_TRACE_WIPEOUT   14        /* percent                             */
 #define BJ_TRACE_SAFE      8         /* wipeout cap with SAFE_TRACE         */
 #define BJ_TRACE_GLITCH    8
+#define BJ_TRACE_FEEDBACK  25        /* natural 1                           */
 #define BJ_SAFE_FLOOR      (-1)      /* worst wave bonus with SAFE_TRACE    */
 
 /* --- fail reasons -------------------------------------------------------- */
@@ -181,6 +181,7 @@ typedef struct {
     uint8_t daemon_slots[BJ_DMN_COUNT];   /* loaded on DOWN, LEFT, RIGHT;
                              * the deck tier caps how many count            */
     uint8_t sid_track_id;   /* BJ_SID_*                                     */
+    uint16_t contract_pay;  /* a natural 20 siphons a quarter of it         */
     uint16_t prng_seed;     /* track, Sys-Op and dice                       */
 } BitJumperConfig;
 

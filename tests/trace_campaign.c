@@ -1,0 +1,38 @@
+/* Play a scripted campaign and print its save, for comparing PC and 6502. */
+#include <stdio.h>
+
+#include "campaign.h"
+
+static Campaign c;
+static uint8_t buf[CAM_SAVE_MAX];
+
+int main(void)
+{
+    static BitJumperConfig cfg;
+    uint8_t job, sec;
+    uint16_t len, i;
+
+    campaign_new(&c, "KASUMI", BJ_SKILL_CARRIER_STAB, DIFF_NORMAL, 64);
+    campaign_hire(&c, "VEX", 1);
+    campaign_hire(&c, "MOTH", 2);
+    for (job = 0; job < 12; ++job) {
+        sec = (uint8_t)(job % 10 + 1);
+        campaign_hack_config(&c, &cfg, job & 1, sec,
+                             (uint16_t)(1200u + job * 700u));
+        bit_jumper_init(&cfg);
+        bit_jumper_autorun();
+        campaign_apply_hack(&c, &bj_result);
+        campaign_contract_won(&c, sec);
+        campaign_story_begin(&c);
+        campaign_story_part_won(&c, 2);
+        printf("job %d d20 %d trace %d nuyen %lu\n", job, bj_result.raw_d20,
+               c.trace, (unsigned long)c.nuyen);
+    }
+    len = campaign_save(&c, buf, sizeof buf);
+    printf("save %u:", len);
+    for (i = 0; i < len; ++i) {
+        printf(" %u", buf[i]);
+    }
+    printf("\nreload %d\n", campaign_load(&c, buf, len));
+    return 0;
+}

@@ -1,0 +1,136 @@
+/*
+ * "The Dead Drop" (Phase 2, milestone 2C): the contract board, the shops and
+ * the hiring bar. Rules only; a shell draws them. Portable C99: no floats,
+ * heap or platform headers.
+ */
+#ifndef HUB_H
+#define HUB_H
+
+#include <stdint.h>
+
+#include "campaign.h"
+
+/* Every shop action answers with one of these. */
+enum HubResult {
+    HUB_OK = 0,
+    HUB_NO_MONEY,
+    HUB_NO_ROOM,      /* stash, seats or mod slots are full                 */
+    HUB_OWNED,        /* already have it                                    */
+    HUB_NOT_OWNED,    /* nothing to act on                                  */
+    HUB_BUSY          /* a job is already on the books                      */
+};
+
+/* --- contract board ------------------------------------------------------ */
+enum Fixer { FIXER_VEX = 0, FIXER_ZERA, FIXER_ZERO, FIXER_STORY };
+
+#define HUB_OFFERS 4         /* procedural contracts on the board a day     */
+
+typedef struct {
+    uint8_t fixer;
+    uint8_t corp;
+    uint8_t sec;
+    uint8_t story;           /* 0, or the act                               */
+    uint16_t seed;
+} Offer;
+
+const char *hub_fixer_name(uint8_t fixer);
+uint8_t hub_fixer_cut(uint8_t fixer);           /* percent                  */
+/* Districts open (1..4): one to start, one more for each of Acts I-III. */
+uint8_t hub_districts(const Campaign *c);
+/* Contract i (0..HUB_OFFERS-1) of the day. 0 if that broker has nothing in
+ * the open districts, and then *out is left alone. */
+uint8_t hub_offer(const Campaign *c, uint8_t i, Offer *out);
+/* Contract pay before the fixer and the squad take theirs. */
+uint16_t hub_pay(const Campaign *c, uint8_t sec);
+uint8_t hub_accept(Campaign *c, const Offer *offer);
+void hub_drop_job(Campaign *c);
+void hub_next_day(Campaign *c);
+
+/* --- story --------------------------------------------------------------- */
+#define STORY_BRIEF_LINES 5
+
+typedef struct {
+    const char *title;
+    uint8_t fixer;           /* who brokers it                              */
+    uint8_t corp;
+    uint8_t sec;
+    uint8_t cred;            /* Street Cred that unlocks it                 */
+    uint8_t parts;           /* missions in the act                         */
+    uint16_t reward;         /* nuyen for finishing the act                 */
+    const char *prize;       /* and what comes with it                      */
+    const char *brief[STORY_BRIEF_LINES];       /* 38 columns at most       */
+    const char *part_name[3];
+    const char *part_line[3];                   /* what the client says     */
+} StoryAct;
+
+extern const StoryAct STORY_ACTS[CAM_ACTS];
+
+/* 1 and a filled offer when a story part can be taken now. */
+uint8_t hub_story_offer(const Campaign *c, Offer *out);
+
+/* --- Slick-Rick's -------------------------------------------------------- */
+#define HUB_RECRUITS 4
+#define HUB_DRIVERS  2
+
+typedef struct {
+    const char *name;
+    uint8_t level;
+    uint8_t taken;           /* signed today                                */
+} Recruit;
+
+/* Higher levels drink here as Street Cred grows. */
+void hub_recruit(const Campaign *c, uint8_t i, Recruit *out);
+uint8_t hub_hire_recruit(Campaign *c, uint8_t i);
+/* The two perk drivers looking for work today: an enum Wheelman each. */
+uint8_t hub_driver(const Campaign *c, uint8_t i);
+uint16_t hub_driver_fee(uint8_t wheelman);      /* one-off; rookie is free  */
+uint8_t hub_hire_driver(Campaign *c, uint8_t wheelman);
+
+/* --- Shadow-Market ------------------------------------------------------- */
+const char *hub_gear_name(uint8_t gear);
+uint32_t hub_gear_price(uint8_t gear);
+uint32_t hub_sell_price(uint8_t gear);          /* half; handouts fetch 0   */
+uint8_t hub_buy_gear(Campaign *c, uint8_t gear);           /* to the stash  */
+uint8_t hub_sell(Campaign *c, uint8_t stash_index);
+
+const char *hub_item_name(uint8_t item);
+uint16_t hub_item_price(uint8_t item);
+#define HUB_ITEM_MAX 9
+uint8_t hub_buy_item(Campaign *c, uint8_t item);
+
+/* --- Sparky's Garage ----------------------------------------------------- */
+enum RepairWhere { REPAIR_DECK = 0, REPAIR_WEAPON, REPAIR_ARMOR, REPAIR_STASH };
+
+/* Spend a repair kit to lift one item one condition step. index is a seat
+ * or a stash slot; the deck ignores it. */
+uint8_t hub_repair(Campaign *c, uint8_t where, uint8_t index);
+const char *hub_mod_name(uint8_t mod);          /* a VAN_* bit              */
+uint16_t hub_mod_price(uint8_t mod);
+uint8_t hub_buy_mod(Campaign *c, uint8_t mod);
+const char *hub_chassis_name(uint8_t chassis);  /* 1..4                     */
+uint16_t hub_chassis_price(uint8_t chassis);
+uint8_t hub_upgrade_chassis(Campaign *c);
+
+/* --- Patch's stall ------------------------------------------------------- */
+enum SoftKind { SOFT_ROM = 0, SOFT_PROGRAM, SOFT_AUTORUN };
+
+typedef struct {
+    const char *name;
+    const char *what;        /* one line, 38 columns at most                */
+    uint16_t price;
+    uint8_t kind;
+    uint8_t id;              /* RomId, BJ_ATK_* or AUTORUN version          */
+} Software;
+
+#define HUB_SOFTWARE 11
+extern const Software HUB_STOCK[HUB_SOFTWARE];
+
+uint8_t hub_owns(const Campaign *c, uint8_t i);
+uint8_t hub_buy_software(Campaign *c, uint8_t i);
+
+/* --- loadout ------------------------------------------------------------- */
+uint8_t hub_toggle_daemon(Campaign *c, uint8_t which);     /* BJ_DMN_*      */
+void hub_next_track(Campaign *c);    /* through the .SID chips owned        */
+void hub_next_program(Campaign *c);  /* through the attack programs owned   */
+
+#endif /* HUB_H */

@@ -868,14 +868,23 @@ static void test_paydata(void)
     BitJumperConfig c = base_config();
 
     c.sec_level = 7;
+    c.contract_pay = 9000;
     c.node_dc = 40;
     c.prng_seed = seed_rolling(&c, 20);
     resolve_now(&c);
-    CHECK(bj_result.bonus_nuyen == 700, "nuyen %d", bj_result.bonus_nuyen);
+    CHECK(bj_result.bonus_nuyen == 2250, "nuyen %d", bj_result.bonus_nuyen);
     c.node_dc = 1;
     c.prng_seed = seed_rolling(&c, 12);
     resolve_now(&c);
     CHECK(!bj_result.bonus_nuyen, "paydata without a natural 20");
+
+    /* A natural 1 costs trace, even after a clean jack-out. */
+    c.node_dc = 1;
+    c.prng_seed = seed_rolling(&c, 1);
+    resolve_now(&c);
+    CHECK(bj_result.outcome_tier == BJ_OUT_FEEDBACK &&
+          bj_result.trace_delta == BJ_TRACE_FEEDBACK,
+          "feedback trace %d", bj_result.trace_delta);
 }
 
 static void test_autorun(void)
@@ -907,7 +916,9 @@ static void test_autorun(void)
         c.prng_seed = (uint16_t)t;
         bit_jumper_init(&c);
         bit_jumper_autorun();
-        CHECK(bj_result.trace_delta == 2 + 8 * bj_result.junk_glitched,
+        CHECK(bj_result.trace_delta == 2 + 8 * bj_result.junk_glitched +
+                  (bj_result.outcome_tier == BJ_OUT_FEEDBACK
+                       ? BJ_TRACE_FEEDBACK : 0),
               "junk autorun trace %d", bj_result.trace_delta);
     }
 }

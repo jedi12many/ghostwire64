@@ -1,2 +1,4 @@
 bit_jumper/build/
 bit_jumper/third_party/
+/build/
+savegame.dat*

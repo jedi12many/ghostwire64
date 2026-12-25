@@ -23,6 +23,10 @@ void gfx_px(int x, int y, int color);
 void gfx_rect(int x, int y, int w, int h, int color);
 /* 8x8 text with a transparent background. Lower case prints as upper. */
 void gfx_text(int x, int y, const char *s, int color);
+/* Text blown up scale times. Its scanlines take the colours in turn, top to
+ * bottom, spread evenly: one colour for solid, several for raster bars. */
+void gfx_text_big(int x, int y, const char *s, int scale,
+                  const uint8_t *colors, int ncolors);
 /* Text on the character grid with a filled background. */
 void gfx_cells(int col, int row, const char *s, int fg, int bg);
 

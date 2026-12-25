@@ -234,6 +234,7 @@ void bit_jumper_default_config(BitJumperConfig *cfg)
     cfg->daemon_slots[BJ_DMN_SLIP] = 1;
     cfg->daemon_slots[BJ_DMN_DASH] = 1;
     cfg->sid_track_id = BJ_SID_NEON_DRIFT;
+    cfg->contract_pay = 1200;      /* a SEC 1 contract */
     cfg->prng_seed = 0xACE1u;
 }
 
@@ -264,6 +265,7 @@ void bit_jumper_init(const BitJumperConfig *cfg)
         bj.cfg.daemon_slots[i] = cfg->daemon_slots[i] != 0;
     }
     bj.cfg.sid_track_id = clamp_u8(cfg->sid_track_id, 0, BJ_SID_COUNT - 1);
+    bj.cfg.contract_pay = cfg->contract_pay;
     bj.cfg.prng_seed = cfg->prng_seed;
     tier = bj.cfg.deck_tier;
     seed_dice(cfg->prng_seed);
@@ -415,8 +417,10 @@ static void resolve(uint8_t trace)
     bj_result.ram_discount_pct = won ? BJ_RAM_DISCOUNT : 0;
     bj_result.blind_entry = !won;
     if (bj_result.outcome_tier == BJ_OUT_CRIT_ROOT) {
-        bj_result.bonus_nuyen =
-            (uint16_t)(bj.cfg.sec_level * BJ_NUYEN_PER_SEC);
+        bj_result.bonus_nuyen = (uint16_t)(bj.cfg.contract_pay / 4u);
+    }
+    if (bj_result.outcome_tier == BJ_OUT_FEEDBACK) {
+        trace = (uint8_t)(trace + BJ_TRACE_FEEDBACK);
     }
 
     if (junk_glitch()) {

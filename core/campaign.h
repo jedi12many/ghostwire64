@@ -1,0 +1,198 @@
+/*
+ * Campaign state (Phase 2, milestone 2B): the netrunner, the crew, the van,
+ * and the save format. Portable C99: no floats, heap or platform headers.
+ * Reading and writing files is the platform's job; this works on buffers.
+ *
+ * The netrunner is the player. They ride out the job in a remote vehicle and
+ * help with hacks, so they are not part of the squad: every squad member is a
+ * hired merc who takes a seat and a cut.
+ *
+ * Numbers come from the design documents and the balance simulator.
+ */
+#ifndef CAMPAIGN_H
+#define CAMPAIGN_H
+
+#include <stdint.h>
+
+#include "bit_jumper_core.h"
+#include "procgen.h"
+
+#define CAM_NAME_LEN      11     /* 10 characters and a NUL                 */
+#define CAM_SQUAD_MAX     4
+#define CAM_STASH_MAX     12
+#define CAM_LEVEL_MAX     5
+#define CAM_ACTS          5
+#define CAM_PAYROLL_CAP   75     /* percent                                 */
+#define CAM_START_NUYEN   1500
+#define CAM_START_REF     3
+#define CAM_NO_SEAT       0xFF
+#define CAM_FIXERS        4      /* three brokers, and the story       */
+#define CAM_SAVE_MAX      192    /* bytes; a save is shorter than this      */
+
+enum Difficulty {
+    DIFF_EASY = 0, DIFF_NORMAL, DIFF_HARD, DIFF_CYBERPSYCHOSIS, DIFF_COUNT
+};
+
+enum Wheelman {
+    WHEEL_FLAKY = 0, WHEEL_CLOSE_SPOT, WHEEL_DRIVE_CASUAL,
+    WHEEL_NO_ENTANGLEMENTS, WHEEL_COUNT
+};
+
+#define VAN_SIGINT_DISH      0x01
+#define VAN_TRUNK_MAINFRAME  0x02
+#define VAN_FARADAY_HULL     0x04
+#define VAN_LOOT_MULE        0x08
+#define VAN_ALL_MODS         0x0F
+
+/* A flaky wheelman's trouble on the current job. */
+enum Mishap { MISHAP_NONE = 0, MISHAP_COPS, MISHAP_DEAD_BATTERY, MISHAP_COUNT };
+
+enum Consumable {
+    ITEM_REPAIR_KIT = 0, ITEM_EMP, ITEM_FRAG, ITEM_RAM_BATTERY,
+    ITEM_BREACH_SPIKE, ITEM_JAMMER, ITEM_SPLICER, ITEM_COUNT
+};
+
+/* Gear is one byte, packed as procgen's salvage: PG_GEAR(kind, tier,
+ * condition). Zero means none. */
+#define CAM_STARTER_DECK    PG_GEAR(GEAR_DECK, 1, BJ_COND_WORN)
+#define CAM_STARTER_WEAPON  PG_GEAR(GEAR_WEAPON, 1, BJ_COND_WORN)
+#define CAM_STARTER_ARMOR   PG_GEAR(GEAR_ARMOR, 1, BJ_COND_WORN)
+
+typedef struct {
+    char handle[CAM_NAME_LEN];
+    uint8_t level;               /* 1..5                                    */
+    uint16_t xp;
+    uint8_t ref;                 /* 1..6                                    */
+    uint8_t skill_flags;         /* BJ_SKILL_*                              */
+} Netrunner;
+
+typedef struct {
+    uint8_t gear;                /* a GEAR_DECK byte                        */
+    uint16_t roms;               /* bit n set: RomId n is owned             */
+    uint8_t daemon_slots[BJ_DMN_COUNT];
+    uint8_t sid_track;           /* BJ_SID_*                                */
+    uint8_t attack_program;      /* BJ_ATK_*                                */
+    uint8_t autorun_tier;        /* 0..3                                    */
+    uint8_t safe_trace;
+} Cyberdeck;
+
+typedef struct {
+    char name[CAM_NAME_LEN];
+    uint8_t level;               /* 1..5, 0 = the seat is empty             */
+    uint16_t xp;
+    uint8_t hp;
+    uint8_t weapon;              /* a GEAR_WEAPON byte                      */
+    uint8_t armor;               /* a GEAR_ARMOR byte                       */
+} SquadMember;
+
+typedef struct {
+    uint8_t chassis;             /* 1..4                                    */
+    uint8_t mods;                /* VAN_*                                   */
+    uint8_t wheelman;            /* enum Wheelman                           */
+    uint8_t mishap;              /* enum Mishap                             */
+} Vehicle;
+
+/* The contract the netrunner has taken. */
+typedef struct {
+    uint8_t active;
+    uint8_t fixer;               /* see hub.h                               */
+    uint8_t corp;                /* enum CorpId                             */
+    uint8_t sec;                 /* 1..10                                   */
+    uint8_t story;               /* 0, or the act this is a part of         */
+    uint16_t seed;               /* for procgen_generate_mission()          */
+} Job;
+
+typedef struct {
+    uint32_t nuyen;
+    uint16_t cred;               /* Street Cred                             */
+    uint16_t contracts_won;
+    uint8_t trace;               /* 0..100                                  */
+    uint8_t difficulty;
+    uint8_t story_done;          /* acts completed, 0..5                    */
+    uint8_t story_active;        /* 1 while act story_done + 1 is under way */
+    uint8_t story_part;          /* parts of that act completed             */
+    uint16_t seed;               /* campaign dice                           */
+    uint16_t world;              /* with day: the board and who is hiring   */
+    uint16_t day;
+    uint8_t hired_today;         /* bit n: recruit n of today has signed    */
+    uint8_t programs;            /* bit n: BJ_ATK_* n is owned              */
+    Job job;
+    Netrunner netrunner;
+    Cyberdeck deck;
+    Vehicle vehicle;
+    SquadMember squad[CAM_SQUAD_MAX];
+    uint8_t stash[CAM_STASH_MAX];/* spare gear bytes                        */
+    uint8_t items[ITEM_COUNT];
+} Campaign;
+
+/* --- new game ------------------------------------------------------------ */
+/* skill_flag is one of BJ_SKILL_*, the netrunner's starting edge. */
+void campaign_new(Campaign *c, const char *handle, uint8_t skill_flag,
+                  uint8_t difficulty, uint16_t seed);
+uint16_t campaign_next_seed(Campaign *c);
+
+/* --- vehicle ------------------------------------------------------------- */
+uint8_t campaign_seats(const Campaign *c);        /* squad size             */
+uint8_t campaign_mod_slots(const Campaign *c);
+uint8_t campaign_install_mod(Campaign *c, uint8_t mod);    /* 0 = no room   */
+
+/* --- squad --------------------------------------------------------------- */
+/* Returns the seat, or CAM_NO_SEAT. New hires bring a starter kit. */
+uint8_t campaign_hire(Campaign *c, const char *name, uint8_t level);
+/* Better kit than the starter goes to the stash. 0 if it would not fit. */
+uint8_t campaign_fire(Campaign *c, uint8_t seat);
+uint8_t campaign_max_hp(uint8_t level);
+uint8_t campaign_attack(uint8_t level);           /* bonus on the d20       */
+uint8_t campaign_damage(const SquadMember *m);
+uint8_t campaign_pierce(const SquadMember *m);
+uint8_t campaign_armor(const SquadMember *m);
+uint8_t campaign_cut_pct(uint8_t level);
+uint8_t campaign_payroll_pct(const Campaign *c);  /* capped                 */
+
+/* --- gear ---------------------------------------------------------------- */
+int8_t campaign_roll_mod(uint8_t gear);           /* 0, -1 or -3            */
+uint8_t campaign_stash_add(Campaign *c, uint8_t gear);     /* 0 = full      */
+/* Swap a stashed item with the one in use. seat matters only for weapons and
+ * armor. 0 if there is nothing to swap. */
+uint8_t campaign_equip(Campaign *c, uint8_t stash_index, uint8_t seat);
+
+/* --- the netrunner's rig ------------------------------------------------- */
+uint8_t campaign_deck_tier(const Campaign *c);
+uint8_t campaign_deck_cpu(const Campaign *c);
+uint8_t campaign_deck_prog(const Campaign *c);
+uint8_t campaign_ram(const Campaign *c);   /* deck, wheelman, van, mishap   */
+int8_t campaign_scout_mod(const Campaign *c);
+uint8_t campaign_scale_trace(const Campaign *c, uint8_t amount);
+
+/* --- hacks --------------------------------------------------------------- */
+/* A contract's pay at this difficulty. base_pay is procgen's. */
+uint16_t campaign_contract_pay(const Campaign *c, uint16_t base_pay);
+/* Fill in a bit_jumper config for a job. base_pay is before difficulty. */
+void campaign_hack_config(Campaign *c, BitJumperConfig *cfg, uint8_t context,
+                          uint8_t sec_level, uint16_t base_pay);
+void campaign_apply_hack(Campaign *c, const BitJumperResult *r);
+
+/* --- progress ------------------------------------------------------------ */
+uint8_t campaign_level_for_xp(uint16_t xp);
+/* Street Cred and XP equal to the security level; levels go up. */
+void campaign_contract_won(Campaign *c, uint8_t sec_level);
+/* The act ready to start (1..5), or 0. One story runs at a time. */
+uint8_t campaign_story_unlocked(const Campaign *c);
+uint8_t campaign_story_begin(Campaign *c);
+/* Record a finished part. parts_in_act comes from the act's script. Returns
+ * 1 when that completes the act. Ordinary contracts may run in between. */
+uint8_t campaign_story_part_won(Campaign *c, uint8_t parts_in_act);
+
+/* --- saves --------------------------------------------------------------- */
+#define CAM_LOAD_OK          0
+#define CAM_LOAD_NOT_A_SAVE  1
+#define CAM_LOAD_VERSION     2
+#define CAM_LOAD_DAMAGED     3   /* short, bad checksum or impossible values */
+
+/* Returns the bytes written, or 0 if cap is under CAM_SAVE_MAX. The same
+ * state gives the same bytes on every build that shares a character set. */
+uint16_t campaign_save(const Campaign *c, uint8_t *buf, uint16_t cap);
+/* *c is only changed when this returns CAM_LOAD_OK. */
+uint8_t campaign_load(Campaign *c, const uint8_t *buf, uint16_t len);
+
+#endif /* CAMPAIGN_H */

@@ -116,32 +116,42 @@ void gfx_rect(int x, int y, int w, int h, int color)
     }
 }
 
-void gfx_text(int x, int y, const char *s, int color)
+static const uint8_t *glyph_for(unsigned char ch)
 {
-    int row, bit;
+    if (ch >= 'a' && ch <= 'z') {
+        ch = (unsigned char)(ch - 'a' + 'A');
+    }
+    if (ch == 1) {
+        return yen;
+    }
+    return ch >= 32 && ch < 96 ? font[ch - 32] : font['?' - 32];
+}
 
-    for (; *s; ++s, x += 8) {
-        unsigned char ch = (unsigned char)*s;
-        const uint8_t *glyph;
+void gfx_text_big(int x, int y, const char *s, int scale,
+                  const uint8_t *colors, int ncolors)
+{
+    int line, bit;
 
-        if (ch >= 'a' && ch <= 'z') {
-            ch = (unsigned char)(ch - 'a' + 'A');
-        }
-        if (ch == 1) {
-            glyph = yen;
-        } else if (ch >= 32 && ch < 96) {
-            glyph = font[ch - 32];
-        } else {
-            glyph = font['?' - 32];
-        }
-        for (row = 0; row < 8; ++row) {
+    for (; *s; ++s, x += 8 * scale) {
+        const uint8_t *glyph = glyph_for((unsigned char)*s);
+
+        for (line = 0; line < 8 * scale; ++line) {
+            int color = colors[line * ncolors / (8 * scale)];
+
             for (bit = 0; bit < 8; ++bit) {
-                if (glyph[row] & (0x80 >> bit)) {
-                    gfx_px(x + bit, y + row, color);
+                if (glyph[line / scale] & (0x80 >> bit)) {
+                    gfx_rect(x + bit * scale, y + line, scale, 1, color);
                 }
             }
         }
     }
+}
+
+void gfx_text(int x, int y, const char *s, int color)
+{
+    uint8_t c = (uint8_t)color;
+
+    gfx_text_big(x, y, s, 1, &c, 1);
 }
 
 void gfx_cells(int col, int row, const char *s, int fg, int bg)

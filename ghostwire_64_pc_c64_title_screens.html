@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GHOSTWIRE // 64 — Title Screen Concepts (PC &amp; C64)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --c64-black: #000000;
+      --c64-white: #ffffff;
+      --c64-red: #883932;
+      --c64-cyan: #67b6bd;
+      --c64-purple: #8b3f96;
+      --c64-green: #55a049;
+      --c64-blue: #40318d;
+      --c64-yellow: #bfce72;
+      --c64-orange: #8b5429;
+      --c64-brown: #574200;
+      --c64-lightred: #b86962;
+      --c64-darkgrey: #505050;
+      --c64-grey: #787878;
+      --c64-lightgreen: #94e089;
+      --c64-lightblue: #7869c4;
+      --c64-lightgrey: #9f9f9f;
+    }
+
+    body {
+      background-color: #0b0a14;
+      color: #ffffff;
+      font-family: 'VT323', monospace;
+    }
+
+    .font-c64 {
+      font-family: 'Press Start 2P', monospace;
+    }
+
+    /* CRT Scanlines */
+    .scanlines::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        rgba(18, 16, 16, 0) 50%,
+        rgba(0, 0, 0, 0.32) 50%
+      );
+      background-size: 100% 4px;
+      pointer-events: none;
+      z-index: 30;
+    }
+
+    /* Authentic C64 Screen Frame */
+    .c64-monitor-frame {
+      background: linear-gradient(145deg, #322f2a, #1e1c18);
+      border: 4px solid #4a463f;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), inset 0 2px 5px rgba(255, 255, 255, 0.08);
+    }
+
+    .c64-screen-border {
+      background-color: var(--c64-blue);
+      border: 18px solid var(--c64-lightblue);
+      box-shadow: inset 0 0 35px rgba(0, 0, 0, 0.65);
+    }
+
+    /* PC Monitor Frame */
+    .pc-monitor-frame {
+      background: linear-gradient(145deg, #1a1b26, #0f1017);
+      border: 3px solid #2e3248;
+      box-shadow: 0 24px 65px rgba(0, 0, 0, 0.9), 0 0 40px rgba(103, 182, 189, 0.08);
+    }
+
+    .pc-screen-canvas {
+      background: radial-gradient(circle at 50% 28%, #1e1947 0%, #0d0b22 58%, #05040d 100%);
+      border: 2px solid #40318d;
+      box-shadow: inset 0 0 50px rgba(0, 0, 0, 0.85);
+    }
+
+    /* Classic C64 Raster Bar Effect */
+    .c64-raster-bar {
+      background: linear-gradient(
+        180deg,
+        #40318d 0%,
+        #7869c4 16%,
+        #67b6bd 33%,
+        #ffffff 50%,
+        #bfce72 67%,
+        #8b3f96 84%,
+        #40318d 100%
+      );
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+
+    @keyframes cursorBlink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    .blink-cursor {
+      animation: cursorBlink 0.9s infinite;
+    }
+
+    @keyframes pulseGlow {
+      0%, 100% { text-shadow: 0 0 8px rgba(103, 182, 189, 0.6), 0 0 20px rgba(120, 105, 196, 0.4); }
+      50% { text-shadow: 0 0 14px rgba(191, 206, 114, 0.85), 0 0 28px rgba(103, 182, 189, 0.6); }
+    }
+    .neon-title-glow {
+      animation: pulseGlow 3.2s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen p-3 sm:p-6 flex flex-col items-center">
+
+  <!-- TOP VIEW SWITCHER & CONTROLS -->
+  <div class="w-full max-w-6xl mb-5 bg-[#16142c] border-2 border-[#7869c4] rounded-xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3 shadow-xl">
+    <div>
+      <div class="flex items-center gap-2">
+        <span class="w-3 h-3 rounded-full bg-[#67b6bd] inline-block"></span>
+        <h1 class="font-c64 text-xs sm:text-sm text-[#bfce72]">GHOSTWIRE // 64 — TITLE SCREEN CONCEPTS</h1>
+      </div>
+      <p class="text-[#9f9f9f] text-base sm:text-lg mt-0.5">
+        Interactive Load Screens: <span class="text-[#67b6bd]">PC Desktop Shell</span> vs. <span class="text-[#94e089]">Commodore 64 (40x25 VIC-II)</span> — Use Up/Down + Enter or Click Menu
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <button id="btn-view-both" class="px-3 py-1.5 rounded bg-[#40318d] text-[#ffffff] border border-[#bfce72] text-base font-bold cursor-pointer">
+        [SPLIT VIEW]
+      </button>
+      <button id="btn-view-pc" class="px-3 py-1.5 rounded bg-[#0d0b1f] hover:bg-[#40318d] text-[#67b6bd] border border-[#7869c4] text-base cursor-pointer">
+        [PC ONLY]
+      </button>
+      <button id="btn-view-c64" class="px-3 py-1.5 rounded bg-[#0d0b1f] hover:bg-[#40318d] text-[#94e089] border border-[#7869c4] text-base cursor-pointer">
+        [C64 ONLY]
+      </button>
+      <button id="btn-toggle-scan" class="px-3 py-1.5 rounded bg-[#0d0b1f] hover:bg-[#40318d] text-[#bfce72] border border-[#7869c4] text-base cursor-pointer">
+        SCANLINES: ON
+      </button>
+    </div>
+  </div>
+
+  <!-- MAIN DUAL-SCREEN GRID -->
+  <div id="screens-grid" class="w-full max-w-6xl grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
+
+    <!-- ======================================================================= -->
+    <!-- VERSION 1: PC DESKTOP SHELL TITLE SCREEN (SDL2 / ENHANCED CRT)          -->
+    <!-- ======================================================================= -->
+    <div id="panel-pc" class="flex flex-col">
+      <div class="flex items-center justify-between mb-2 px-1">
+        <span class="font-c64 text-[10px] sm:text-xs text-[#67b6bd]">VERSION A // PC DESKTOP SHELL (SDL2)</span>
+        <span class="text-sm text-[#9f9f9f]">640x400 + PHOSPHOR SHADER</span>
+      </div>
+
+      <div class="pc-monitor-frame rounded-2xl p-3 sm:p-4">
+        <div class="pc-screen-canvas scanlines crt-target rounded-xl relative overflow-hidden aspect-[4/3] flex flex-col justify-between p-4 sm:p-6">
+
+          <!-- Animated Background Canvas (Rain, New Cobalt City Skyline, Oscilloscope Trace) -->
+          <canvas id="pc-bg-canvas" class="absolute inset-0 w-full h-full pointer-events-none"></canvas>
+
+          <!-- Top Telemetry Header -->
+          <div class="relative z-10 flex items-center justify-between text-sm sm:text-base border-b border-[#7869c4]/50 pb-1.5">
+            <span class="text-[#67b6bd] tracking-wider">NEW COBALT CITY // 2084</span>
+            <span class="text-[#94e089]">BUILD v0.3.1 [CORE: C99]</span>
+          </div>
+
+          <!-- Centerpiece Logo & Subtitle -->
+          <div class="relative z-10 text-center my-auto pt-2">
+            <div class="inline-block px-2.5 py-0.5 mb-2 rounded bg-[#883932]/50 border border-[#b86962] text-[#bfce72] text-xs sm:text-sm tracking-widest">
+              NEURAL UPLINK ESTABLISHED // CARRIER 64-KHZ
+            </div>
+
+            <h2 class="font-c64 text-2xl sm:text-4xl text-[#ffffff] neon-title-glow tracking-tight leading-snug">
+              GHOSTWIRE<span class="text-[#67b6bd]">//</span><span class="text-[#bfce72]">64</span>
+            </h2>
+
+            <p class="text-[#67b6bd] text-lg sm:text-xl mt-1 tracking-wide">
+              TACTICAL SQUAD &amp; SUBNET INFILTRATION
+            </p>
+          </div>
+
+          <!-- Interactive Menu Box (NEW GAME / LOAD GAME / OPTIONS) -->
+          <div class="relative z-10 mx-auto w-full max-w-xs sm:max-w-sm bg-[#090818]/90 border-2 border-[#7869c4] rounded-lg p-3 sm:p-4 shadow-[0_0_25px_rgba(0,0,0,0.9)]">
+            <div class="flex flex-col gap-1.5" id="pc-menu-list">
+              <button data-idx="0" class="menu-item-pc flex items-center justify-between px-3 py-1.5 rounded bg-[#40318d] border border-[#bfce72] text-[#ffffff] font-bold text-lg sm:text-xl transition cursor-pointer">
+                <span><span class="text-[#bfce72] mr-2">►</span>NEW GAME</span>
+                <span class="text-xs text-[#94e089] font-normal">START RUN</span>
+              </button>
+
+              <button data-idx="1" class="menu-item-pc flex items-center justify-between px-3 py-1.5 rounded bg-transparent border border-transparent text-[#67b6bd] hover:text-[#ffffff] text-lg sm:text-xl transition cursor-pointer">
+                <span><span class="text-transparent mr-2">►</span>LOAD GAME</span>
+                <span class="text-xs text-[#9f9f9f] font-normal">SLOT 01 [ACT II]</span>
+              </button>
+
+              <button data-idx="2" class="menu-item-pc flex items-center justify-between px-3 py-1.5 rounded bg-transparent border border-transparent text-[#67b6bd] hover:text-[#ffffff] text-lg sm:text-xl transition cursor-pointer">
+                <span><span class="text-transparent mr-2">►</span>OPTIONS</span>
+                <span class="text-xs text-[#9f9f9f] font-normal">AUDIO / DIFF</span>
+              </button>
+            </div>
+
+            <!-- Live Sub-Status / Selection Feedback -->
+            <div id="pc-menu-status" class="mt-2.5 pt-2 border-t border-[#40318d] text-center text-sm text-[#bfce72]">
+              &gt; READY: INITIALIZE NEW SYNDICATE IN THE DEAD DROP
+            </div>
+          </div>
+
+          <!-- Bottom Footer -->
+          <div class="relative z-10 flex items-center justify-between text-xs sm:text-sm text-[#9f9f9f] pt-2">
+            <span>SID ENGINE: 8580 [NEON_DRIFT.SID]</span>
+            <span>[UP/DOWN] SELECT &bull; [ENTER] EXEC</span>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- VERSION 2: COMMODORE 64 NATIVE 40x25 VIC-II / PETSCII TITLE SCREEN      -->
+    <!-- ======================================================================= -->
+    <div id="panel-c64" class="flex flex-col">
+      <div class="flex items-center justify-between mb-2 px-1">
+        <span class="font-c64 text-[10px] sm:text-xs text-[#94e089]">VERSION B // COMMODORE 64 (40x25 VIC-II)</span>
+        <span class="text-sm text-[#9f9f9f]">320x200 + 8 HW SPRITES</span>
+      </div>
+
+      <div class="c64-monitor-frame rounded-2xl p-3 sm:p-4">
+        <div class="c64-screen-border scanlines crt-target rounded-lg relative overflow-hidden aspect-[4/3] flex flex-col justify-between p-3 sm:p-4">
+
+          <!-- Top C64 BASIC / KERNAL Boot Header -->
+          <div class="text-center text-sm sm:text-base leading-tight">
+            <div class="text-[#7869c4] tracking-widest">**** COMMODORE 64 BASIC V2 ****</div>
+            <div class="text-[#67b6bd]">64K RAM SYSTEM  38911 BASIC BYTES FREE</div>
+            <div class="text-[#94e089] text-xs sm:text-sm mt-0.5">REU 512K EXPANSION DETECTED // SID $D400 OK</div>
+          </div>
+
+          <!-- PETSCII Block-Character Banner & Skyline -->
+          <div class="my-auto flex flex-col items-center">
+            <!-- Top PETSCII Deco Bar -->
+            <div class="text-[#67b6bd] text-xs sm:text-sm tracking-tighter overflow-hidden whitespace-nowrap">
+              ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+            </div>
+
+            <!-- Raster-Bar C64 Logo -->
+            <div class="bg-[#000000] w-full py-2.5 px-2 border-y-2 border-[#67b6bd] text-center my-1">
+              <h2 class="font-c64 text-xl sm:text-3xl c64-raster-bar tracking-tight leading-snug">
+                GHOSTWIRE 64
+              </h2>
+              <div class="text-[#bfce72] text-sm sm:text-base tracking-widest mt-0.5">
+                * NEW COBALT CITY 2084 *
+              </div>
+            </div>
+
+            <!-- Compact 40-Column PETSCII Skyline Silhouette -->
+            <div class="text-[#7869c4] text-xs sm:text-sm leading-none tracking-tighter font-mono select-none">
+              &nbsp;&nbsp;▄█▄&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;▄██▄&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;▄█▄&nbsp;&nbsp;&nbsp;&nbsp;▄███▄&nbsp;&nbsp;&nbsp;&nbsp;▄█▄<br/>
+              ▄███▌&nbsp;▄█▄██████▄&nbsp;▄███▌&nbsp;▄███████▄&nbsp;▄███▌
+            </div>
+          </div>
+
+          <!-- Authentic C64 Character-Cell Menu (40-Column Centered Box) -->
+          <div class="mx-auto w-full max-w-xs bg-[#000000] border-2 border-[#bfce72] p-2.5 sm:p-3">
+            <div class="text-center text-xs sm:text-sm text-[#67b6bd] border-b border-[#40318d] pb-1 mb-2">
+              == SELECT BOOT VECTOR ==
+            </div>
+
+            <div class="flex flex-col gap-1 text-base sm:text-lg" id="c64-menu-list">
+              <button data-idx="0" class="menu-item-c64 flex items-center justify-between px-2 py-0.5 bg-[#7869c4] text-[#ffffff] font-bold cursor-pointer">
+                <span>&gt; 1. NEW GAME</span>
+                <span class="text-xs text-[#bfce72]">[F1]</span>
+              </button>
+
+              <button data-idx="1" class="menu-item-c64 flex items-center justify-between px-2 py-0.5 bg-transparent text-[#67b6bd] hover:text-[#ffffff] cursor-pointer">
+                <span>&nbsp;&nbsp;2. LOAD GAME</span>
+                <span class="text-xs text-[#9f9f9f]">[F3]</span>
+              </button>
+
+              <button data-idx="2" class="menu-item-c64 flex items-center justify-between px-2 py-0.5 bg-transparent text-[#67b6bd] hover:text-[#ffffff] cursor-pointer">
+                <span>&nbsp;&nbsp;3. OPTIONS</span>
+                <span class="text-xs text-[#9f9f9f]">[F5]</span>
+              </button>
+            </div>
+
+            <div id="c64-menu-status" class="mt-2 pt-1 border-t border-[#40318d] text-xs sm:text-sm text-[#94e089] flex items-center justify-between">
+              <span>READY.</span>
+              <span class="inline-block w-2.5 h-4 bg-[#7869c4] blink-cursor"></span>
+            </div>
+          </div>
+
+          <!-- Bottom C64 Joyport Prompt -->
+          <div class="text-center text-xs sm:text-sm text-[#bfce72] pt-1">
+            JOYSTICK PORT 2 OR [1-3] // (C) 1984-2084 DEAD DROP SOFT
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- DESIGN NOTES CARD BELOW -->
+  <div class="w-full max-w-6xl mt-6 bg-[#16142c] border border-[#40318d] rounded-xl p-4 text-base text-[#9f9f9f] grid grid-cols-1 md:grid-cols-2 gap-4">
+    <div>
+      <div class="text-[#67b6bd] font-bold mb-1">VERSION A — PC DESKTOP SHELL NOTES (SDL2):</div>
+      <ul class="list-disc list-inside space-y-1 text-sm sm:text-base">
+        <li>Uses the exact same <span class="text-[#ffffff]">16-color VIC-II palette</span> with subtle rain particles, New Cobalt City's Spire silhouette, and a live bottom oscilloscope carrier trace.</li>
+        <li>Displays save-slot preview metadata (<span class="text-[#94e089]">SLOT 01 [ACT II]</span>) and active <span class="text-[#bfce72]">.SID</span> chip status right on the menu.</li>
+        <li>Supports mouse hover/click, keyboard arrows, and gamepad D-pad navigation.</li>
+      </ul>
+    </div>
+    <div>
+      <div class="text-[#94e089] font-bold mb-1">VERSION B — COMMODORE 64 NATIVE NOTES (40x25 VIC-II):</div>
+      <ul class="list-disc list-inside space-y-1 text-sm sm:text-base">
+        <li>100% pure <span class="text-[#ffffff]">40x25 character matrix</span> (`$0400`) + VIC-II raster interrupt color bars across the <span class="text-[#bfce72]">GHOSTWIRE 64</span> logo—zero bitmap memory overhead!</li>
+        <li>Includes classic BASIC V2 / REU 512K boot header, PETSCII skyline silhouette, and <span class="text-[#67b6bd]">Port 2 Joystick + F1/F3/F5</span> hotkeys.</li>
+        <li>Plays <span class="text-[#bfce72]">NEON_DRIFT.SID</span> on `$D400` immediately upon title screen boot.</li>
+      </ul>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. INTERACTIVE MENU STATE (SYNCED ACROSS PC & C64 SCREENS)
+    // =========================================================================
+    let selectedIdx = 0;
+
+    const MENU_STATUS_PC = [
+      '> READY: INITIALIZE NEW SYNDICATE IN THE DEAD DROP',
+      '> LOAD: RESTORE SAVEGAME.DAT (ACT II // ¥14,250 // 4 RUNNERS)',
+      '> OPTIONS: DIFFICULTY [NORMAL], SID TRACK, SCANLINES & CONTROLS'
+    ];
+
+    const MENU_STATUS_C64 = [
+      'NEW SYNDICATE BOOT...',
+      'LOAD "SAVE",8,1...',
+      'CONFIG SID & DIFF...'
+    ];
+
+    function updateMenuSelection(newIdx) {
+      selectedIdx = (newIdx + 3) % 3;
+
+      // Update PC Menu
+      document.querySelectorAll('.menu-item-pc').forEach((btn, idx) => {
+        const arrow = btn.querySelector('span span');
+        if (idx === selectedIdx) {
+          btn.className = 'menu-item-pc flex items-center justify-between px-3 py-1.5 rounded bg-[#40318d] border border-[#bfce72] text-[#ffffff] font-bold text-lg sm:text-xl transition cursor-pointer';
+          arrow.className = 'text-[#bfce72] mr-2';
+        } else {
+          btn.className = 'menu-item-pc flex items-center justify-between px-3 py-1.5 rounded bg-transparent border border-transparent text-[#67b6bd] hover:text-[#ffffff] text-lg sm:text-xl transition cursor-pointer';
+          arrow.className = 'text-transparent mr-2';
+        }
+      });
+      document.getElementById('pc-menu-status').textContent = MENU_STATUS_PC[selectedIdx];
+
+      // Update C64 Menu
+      const c64Labels = ['1. NEW GAME', '2. LOAD GAME', '3. OPTIONS'];
+      document.querySelectorAll('.menu-item-c64').forEach((btn, idx) => {
+        const labelSpan = btn.querySelector('span:first-child');
+        if (idx === selectedIdx) {
+          btn.className = 'menu-item-c64 flex items-center justify-between px-2 py-0.5 bg-[#7869c4] text-[#ffffff] font-bold cursor-pointer';
+          labelSpan.innerHTML = `&gt; ${c64Labels[idx]}`;
+        } else {
+          btn.className = 'menu-item-c64 flex items-center justify-between px-2 py-0.5 bg-transparent text-[#67b6bd] hover:text-[#ffffff] cursor-pointer';
+          labelSpan.innerHTML = `&nbsp;&nbsp;${c64Labels[idx]}`;
+        }
+      });
+      document.getElementById('c64-menu-status').firstElementChild.textContent = MENU_STATUS_C64[selectedIdx];
+    }
+
+    function executeMenuAction(idx) {
+      updateMenuSelection(idx);
+      const actions = [
+        'LAUNCHING NEW GAME -> DIFFICULTY & PROTAGONIST SETUP...',
+        'LOADING SAVE SLOT 01 -> ENTERING "THE DEAD DROP" HUB...',
+        'OPENING OPTIONS -> AUDIO [.SID], DIFFICULTY, & DISPLAY...'
+      ];
+      document.getElementById('pc-menu-status').textContent = actions[idx];
+      document.getElementById('c64-menu-status').firstElementChild.textContent = 'EXECUTING...';
+    }
+
+    document.querySelectorAll('.menu-item-pc, .menu-item-c64').forEach(btn => {
+      const idx = parseInt(btn.getAttribute('data-idx'), 10);
+      btn.addEventListener('mouseenter', () => updateMenuSelection(idx));
+      btn.addEventListener('click', () => executeMenuAction(idx));
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+        e.preventDefault();
+        updateMenuSelection(selectedIdx - 1);
+      } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+        e.preventDefault();
+        updateMenuSelection(selectedIdx + 1);
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        executeMenuAction(selectedIdx);
+      } else if (e.key === '1') {
+        executeMenuAction(0);
+      } else if (e.key === '2') {
+        executeMenuAction(1);
+      } else if (e.key === '3') {
+        executeMenuAction(2);
+      }
+    });
+
+    // =========================================================================
+    // 2. VIEW MODE & SCANLINE TOGGLES
+    // =========================================================================
+    const grid = document.getElementById('screens-grid');
+    const panelPc = document.getElementById('panel-pc');
+    const panelC64 = document.getElementById('panel-c64');
+
+    document.getElementById('btn-view-both').addEventListener('click', () => {
+      grid.className = 'w-full max-w-6xl grid grid-cols-1 xl:grid-cols-2 gap-6 items-start';
+      panelPc.classList.remove('hidden', 'max-w-2xl', 'mx-auto', 'w-full');
+      panelC64.classList.remove('hidden', 'max-w-2xl', 'mx-auto', 'w-full');
+    });
+
+    document.getElementById('btn-view-pc').addEventListener('click', () => {
+      grid.className = 'w-full max-w-6xl grid grid-cols-1 gap-6 items-start';
+      panelPc.classList.remove('hidden');
+      panelPc.classList.add('max-w-2xl', 'mx-auto', 'w-full');
+      panelC64.classList.add('hidden');
+    });
+
+    document.getElementById('btn-view-c64').addEventListener('click', () => {
+      grid.className = 'w-full max-w-6xl grid grid-cols-1 gap-6 items-start';
+      panelC64.classList.remove('hidden');
+      panelC64.classList.add('max-w-2xl', 'mx-auto', 'w-full');
+      panelPc.classList.add('hidden');
+    });
+
+    let scanOn = true;
+    document.getElementById('btn-toggle-scan').addEventListener('click', (e) => {
+      scanOn = !scanOn;
+      document.querySelectorAll('.crt-target').forEach(el => {
+        el.classList.toggle('scanlines', scanOn);
+      });
+      e.target.textContent = `SCANLINES: ${scanOn ? 'ON' : 'OFF'}`;
+    });
+
+    // =========================================================================
+    // 3. PC SCREEN ANIMATED RAIN, SKYLINE & OSCILLOSCOPE TRACE
+    // =========================================================================
+    const canvas = document.getElementById('pc-bg-canvas');
+    const ctx = canvas.getContext('2d');
+    const drops = Array.from({ length: 48 }, () => ({
+      x: Math.random() * 640,
+      y: Math.random() * 480,
+      len: 8 + Math.random() * 14,
+      spd: 220 + Math.random() * 180
+    }));
+
+    const buildings = [
+      { x: 0.02, w: 0.09, h: 0.34 },
+      { x: 0.12, w: 0.08, h: 0.46 },
+      { x: 0.21, w: 0.11, h: 0.28 },
+      { x: 0.34, w: 0.07, h: 0.54 },
+      { x: 0.45, w: 0.10, h: 0.68 }, // The Spire
+      { x: 0.57, w: 0.08, h: 0.42 },
+      { x: 0.67, w: 0.11, h: 0.32 },
+      { x: 0.80, w: 0.08, h: 0.50 },
+      { x: 0.90, w: 0.09, h: 0.36 }
+    ];
+
+    let phase = 0;
+    let lastTs = 0;
+
+    function renderPcBackdrop(ts) {
+      if (!lastTs) lastTs = ts;
+      const dt = Math.min(0.05, (ts - lastTs) / 1000);
+      lastTs = ts;
+      phase += dt;
+
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 0 && (canvas.width !== Math.floor(rect.width) || canvas.height !== Math.floor(rect.height))) {
+        canvas.width = Math.floor(rect.width);
+        canvas.height = Math.floor(rect.height);
+      }
+
+      const w = canvas.width || 600;
+      const h = canvas.height || 450;
+      ctx.clearRect(0, 0, w, h);
+
+      // Subtle horizon glow
+      const grad = ctx.createLinearGradient(0, h * 0.45, 0, h);
+      grad.addColorStop(0, 'rgba(64, 49, 141, 0)');
+      grad.addColorStop(1, 'rgba(103, 182, 189, 0.14)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, h * 0.45, w, h * 0.55);
+
+      // New Cobalt City Skyline Silhouettes + Lit Windows
+      buildings.forEach((b, idx) => {
+        const bx = Math.floor(b.x * w);
+        const bw = Math.floor(b.w * w);
+        const bh = Math.floor(b.h * h);
+        const by = h - bh;
+
+        ctx.fillStyle = '#090817';
+        ctx.fillRect(bx, by, bw, bh);
+        ctx.strokeStyle = 'rgba(120, 105, 196, 0.28)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx, by, bw, bh);
+
+        // Beacon atop The Spire
+        if (idx === 4) {
+          ctx.fillStyle = Math.sin(phase * 5) > 0 ? '#b86962' : '#883932';
+          ctx.fillRect(bx + Math.floor(bw / 2) - 2, by - 12, 4, 12);
+        }
+
+        // Tiny cyber-lit windows
+        ctx.fillStyle = idx % 2 === 0 ? 'rgba(103, 182, 189, 0.22)' : 'rgba(191, 206, 114, 0.18)';
+        for (let wy = by + 10; wy < h - 24; wy += 14) {
+          for (let wx = bx + 6; wx < bx + bw - 8; wx += 10) {
+            if ((wx + wy + idx) % 3 === 0) {
+              ctx.fillRect(wx, wy, 4, 5);
+            }
+          }
+        }
+      });
+
+      // Cyber-rain streaks
+      ctx.strokeStyle = 'rgba(103, 182, 189, 0.22)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      drops.forEach(d => {
+        d.y += d.spd * dt;
+        d.x -= 28 * dt;
+        if (d.y > h) { d.y = -15; d.x = Math.random() * w; }
+        if (d.x < 0) d.x += w;
+        ctx.moveTo(d.x, d.y);
+        ctx.lineTo(d.x - 2, d.y + d.len);
+      });
+      ctx.stroke();
+
+      // Subtle square-wave carrier line along bottom horizon
+      const baseY = Math.floor(h * 0.89);
+      ctx.strokeStyle = 'rgba(191, 206, 114, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      const step = 22;
+      const offset = (phase * 65) % (step * 2);
+      for (let x = -step * 2; x < w + step * 2; x += step) {
+        const idx = Math.floor((x + offset) / step);
+        const y = (idx % 3 === 0) ? baseY + 10 : baseY - 6;
+        if (x === -step * 2) ctx.moveTo(x - offset, y);
+        else ctx.lineTo(x - offset, y);
+        ctx.lineTo(x + step - offset, y);
+      }
+      ctx.stroke();
+
+      requestAnimationFrame(renderPcBackdrop);
+    }
+
+    requestAnimationFrame(renderPcBackdrop);
+  </script>
+</body>
+</html>

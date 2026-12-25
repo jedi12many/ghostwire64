@@ -24,6 +24,8 @@
 #define TICK_SECONDS (1.0 / BJ_TICK_HZ)
 #define AUDIO_FRAMES 1536      /* about 35 ms a buffer                     */
 
+static int bounded(int v, int lo, int hi);
+
 static Shell sh;
 static int scale = 3;
 
@@ -70,6 +72,12 @@ static void audio_frame(void)
 
 static void new_run(void)
 {
+    /* Stand-in for the contract: the base pay of this security level. */
+    static const uint16_t pay[10] = {
+        1200, 1800, 2600, 3600, 5000, 6800, 9000, 12000, 16000, 22000
+    };
+
+    sh.cfg.contract_pay = pay[bounded(sh.cfg.sec_level, 1, 10) - 1];
     bit_jumper_init(&sh.cfg);
     sh.ui.heat_pct = sh.cfg.heat_pct;
     sh.phase = PHASE_READY;

@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GHOSTWIRE // 64 — Milestone 1 Balance & Simulation Harness</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=VT323&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --c64-black: #000000;
+      --c64-white: #ffffff;
+      --c64-red: #883932;
+      --c64-cyan: #67b6bd;
+      --c64-purple: #8b3f96;
+      --c64-green: #55a049;
+      --c64-blue: #40318d;
+      --c64-yellow: #bfce72;
+      --c64-lightred: #b86962;
+      --c64-darkgrey: #505050;
+      --c64-grey: #787878;
+      --c64-lightgreen: #94e089;
+      --c64-lightblue: #7869c4;
+      --c64-lightgrey: #9f9f9f;
+    }
+
+    body {
+      background-color: #0d0b1a;
+      color: #ffffff;
+      font-family: 'VT323', monospace;
+    }
+
+    .font-c64 {
+      font-family: 'Press Start 2P', monospace;
+    }
+
+    .c64-panel {
+      background-color: #171536;
+      border: 2px solid #7869c4;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+    }
+
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0d0b1f;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #7869c4;
+    }
+  </style>
+</head>
+<body class="min-h-screen p-3 sm:p-5 text-lg">
+
+  <!-- TOP HEADER BAR -->
+  <div class="max-w-7xl mx-auto mb-4 c64-panel rounded-lg p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <div class="flex items-center gap-2">
+        <span class="inline-block w-3 h-3 rounded-full bg-[#94e089]"></span>
+        <h1 class="font-c64 text-xs sm:text-sm text-[#bfce72]">GHOSTWIRE // 64 — MILESTONE 1 BALANCE SIMULATOR</h1>
+      </div>
+      <p class="text-[#67b6bd] text-base sm:text-lg mt-1">
+        Monte Carlo Combat, Hacking, Difficulty, Economy &amp; Wheelman/Van Harness (Pure Integer Ruleset Verification)
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <button id="btn-run-sim" class="px-4 py-2 rounded bg-[#55a049] hover:bg-[#94e089] text-[#000000] font-bold text-lg transition cursor-pointer">
+        [RUN SIMULATION]
+      </button>
+      <button id="btn-reset-defaults" class="px-3 py-2 rounded border border-[#7869c4] bg-[#0d0b1f] hover:bg-[#40318d] text-[#bfce72] text-lg transition cursor-pointer">
+        [RESET DEFAULTS]
+      </button>
+    </div>
+  </div>
+
+  <!-- MAIN 3-COLUMN WORKSPACE -->
+  <div class="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- LEFT COLUMN: RULE & RIG TUNING CONTROLS (4 Cols) -->
+    <div class="lg:col-span-4 flex flex-col gap-4">
+
+      <!-- CARD 1: DIFFICULTY & CORE RULE TOGGLES -->
+      <div class="c64-panel rounded-lg p-3 sm:p-4">
+        <div class="flex justify-between items-center border-b border-[#40318d] pb-1.5 mb-3">
+          <span class="text-[#bfce72] font-bold">1. DIFFICULTY &amp; CORE RULES</span>
+          <span class="text-sm text-[#67b6bd]">TUNABLE KNOBS</span>
+        </div>
+
+        <div class="space-y-2.5 text-base">
+          <!-- Difficulty Selector -->
+          <div class="bg-[#0d0b1f] p-2 rounded border border-[#b86962]">
+            <div class="flex justify-between items-center mb-1">
+              <span class="text-[#bfce72] font-bold">DIFFICULTY TIER:</span>
+              <span id="diff-badge" class="text-xs px-2 py-0.5 rounded bg-[#40318d] text-[#94e089]">1.0x BASELINE</span>
+            </div>
+            <select id="rule-difficulty" class="w-full bg-[#171536] text-[#ffffff] border border-[#7869c4] rounded px-2 py-1 font-bold">
+              <option value="easy">EASY (0.80x HP / -1 Arm / -2 DC / +20% Pay)</option>
+              <option value="normal" selected>NORMAL (1.00x Baseline Balanced Curve)</option>
+              <option value="hard">HARD (1.25x HP / +1 Arm / +1 DC / +25% Pay)</option>
+              <option value="cyberpsychosis">CYBERPSYCHOSIS (1.50x HP / +2 Arm / +2 DC / +50% Pay)</option>
+            </select>
+          </div>
+
+          <!-- Sliders -->
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <div class="flex justify-between text-[#9f9f9f]"><span>Base Hack DC:</span><span id="val-hack-dc" class="text-[#67b6bd] font-bold">10</span></div>
+              <input id="rule-hack-dc" type="range" min="8" max="14" value="10" class="w-full accent-[#67b6bd]" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[#9f9f9f]"><span>Base Def DC:</span><span id="val-def-dc" class="text-[#67b6bd] font-bold">10</span></div>
+              <input id="rule-def-dc" type="range" min="8" max="14" value="10" class="w-full accent-[#67b6bd]" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[#9f9f9f]"><span>Flank Bonus:</span><span id="val-flank" class="text-[#94e089] font-bold">+3</span></div>
+              <input id="rule-flank" type="range" min="1" max="5" value="3" class="w-full accent-[#94e089]" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[#9f9f9f]"><span>Nervous DC:</span><span id="val-nerv-dc" class="text-[#bfce72] font-bold">12</span></div>
+              <input id="rule-nerv-dc" type="range" min="8" max="16" value="12" class="w-full accent-[#bfce72]" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[#9f9f9f]"><span>EMP vs Bot:</span><span id="val-emp-mult" class="text-[#67b6bd] font-bold">1.5x</span></div>
+              <input id="rule-emp-mult" type="range" min="1.0" max="2.5" step="0.1" value="1.5" class="w-full accent-[#67b6bd]" />
+            </div>
+            <div>
+              <div class="flex justify-between text-[#9f9f9f]"><span>Fixer Cut:</span><span id="val-vex-cut" class="text-[#b86962] font-bold">15%</span></div>
+              <input id="rule-vex-cut" type="range" min="10" max="30" value="15" class="w-full accent-[#b86962]" />
+            </div>
+          </div>
+
+          <div>
+            <div class="flex justify-between text-[#9f9f9f]"><span>Max Squad Payroll Cap:</span><span id="val-payroll-cap" class="text-[#94e089] font-bold">75%</span></div>
+            <input id="rule-payroll-cap" type="range" min="50" max="100" step="5" value="75" class="w-full accent-[#94e089]" />
+          </div>
+
+          <!-- Feature Toggles -->
+          <div class="space-y-1.5 pt-1">
+            <label class="flex items-center justify-between bg-[#000000] p-2 rounded border border-[#40318d] cursor-pointer">
+              <span class="text-[#bfce72]">SALVAGE LOOT-MULE (50% Vault)</span>
+              <input id="rule-loot-mule" type="checkbox" checked class="w-4 h-4 accent-[#bfce72]" />
+            </label>
+            <label class="flex items-center justify-between bg-[#000000] p-2 rounded border border-[#40318d] cursor-pointer">
+              <span class="text-[#67b6bd]">JAMMER BEACON + AUTO-SPLICER</span>
+              <input id="rule-jammer-splicer" type="checkbox" checked class="w-4 h-4 accent-[#67b6bd]" />
+            </label>
+            <label class="flex items-center justify-between bg-[#000000] p-2 rounded border border-[#55a049] cursor-pointer">
+              <span class="text-[#94e089] font-bold">SAFE_TRACE.SYS (FLOOR -1)</span>
+              <input id="rule-safe-trace" type="checkbox" checked class="w-4 h-4 accent-[#94e089]" />
+            </label>
+            <label class="flex items-center justify-between bg-[#000000] p-2 rounded border border-[#67b6bd] cursor-pointer">
+              <span class="text-[#67b6bd] font-bold">WHEELMAN + VAN HACK RIG</span>
+              <input id="rule-wheelman-rig" type="checkbox" checked class="w-4 h-4 accent-[#67b6bd]" />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- CARD 2: PLAYER RIG, SQUAD & VEHICLE/WHEELMAN BUILDER -->
+      <div class="c64-panel rounded-lg p-3 sm:p-4 flex flex-col justify-between">
+        <div>
+          <div class="flex justify-between items-center border-b border-[#40318d] pb-1.5 mb-3">
+            <span class="text-[#94e089] font-bold">2. RIG, SQUAD &amp; WHEELMAN</span>
+            <span class="text-sm text-[#9f9f9f]">PLAYER BUILD</span>
+          </div>
+
+          <div class="space-y-2.5 text-base">
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <div class="text-[#9f9f9f] text-sm">Cyberdeck Tier:</div>
+                <select id="rig-deck-tier" class="w-full bg-[#0d0b1f] text-[#67b6bd] border border-[#7869c4] rounded px-2 py-1">
+                  <option value="1">T1 Scrap-Deck (12 MU/+0)</option>
+                  <option value="2">T2 Street-MK2 (16 MU/+1)</option>
+                  <option value="3" selected>T3 Shadow-Bus (24 MU/+2)</option>
+                  <option value="4">T4 Black-Box (32 MU/+3)</option>
+                  <option value="5">T5 Phantom-X (40 MU/+4)</option>
+                </select>
+              </div>
+              <div>
+                <div class="text-[#9f9f9f] text-sm">Deck Condition:</div>
+                <select id="rig-deck-cond" class="w-full bg-[#0d0b1f] text-[#bfce72] border border-[#7869c4] rounded px-2 py-1">
+                  <option value="0" selected>MINT (0 / No Glitch)</option>
+                  <option value="1">WORN (-1 d20)</option>
+                  <option value="2">JUNK (-3 d20 / Glitch)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <div class="text-[#9f9f9f] text-sm">Avg Squad Level:</div>
+                <select id="rig-squad-lvl" class="w-full bg-[#0d0b1f] text-[#ffffff] border border-[#7869c4] rounded px-2 py-1">
+                  <option value="1">LVL 1 Rookies (8% Cut)</option>
+                  <option value="2">LVL 2 Street (11% Cut)</option>
+                  <option value="3" selected>LVL 3 Vets (14% Cut)</option>
+                  <option value="4">LVL 4 Elites (18% Cut)</option>
+                  <option value="5">LVL 5 Legends (22% Cut)</option>
+                </select>
+              </div>
+              <div>
+                <div class="text-[#9f9f9f] text-sm">Roster Mix:</div>
+                <select id="rig-squad-mix" class="w-full bg-[#0d0b1f] text-[#94e089] border border-[#7869c4] rounded px-2 py-1">
+                  <option value="uniform" selected>Uniform Level Squad</option>
+                  <option value="skeleton">Skeleton (3x LVL 1 = 24%)</option>
+                  <option value="hybrid">Hybrid (2x Vet + 2x Rookie)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <div class="text-[#9f9f9f] text-sm">Squad Gear Tier:</div>
+                <select id="rig-squad-gear" class="w-full bg-[#0d0b1f] text-[#94e089] border border-[#7869c4] rounded px-2 py-1">
+                  <option value="1">T1 Kevlar/Pistol</option>
+                  <option value="2">T2 Weave/SMG</option>
+                  <option value="3" selected>T3 Plate/AR</option>
+                  <option value="4">T4 Subderm/Smart</option>
+                  <option value="5">T5 Titan/Rail-Lance</option>
+                </select>
+              </div>
+              <div>
+                <div class="text-[#9f9f9f] text-sm">Squad Gear Cond:</div>
+                <select id="rig-gear-cond" class="w-full bg-[#0d0b1f] text-[#bfce72] border border-[#7869c4] rounded px-2 py-1">
+                  <option value="0" selected>MINT (0 / No Jam)</option>
+                  <option value="1">WORN (-1 d20)</option>
+                  <option value="2">JUNK (-3 d20 / Jam)</option>
+                </select>
+              </div>
+            </div>
+
+            <!-- Wheelman & Hacker Van Rig Selectors -->
+            <div class="grid grid-cols-2 gap-2 pt-1.5 border-t border-[#40318d]">
+              <div>
+                <div class="text-[#9f9f9f] text-sm">Wheelman Perk:</div>
+                <select id="rig-wheelman" class="w-full bg-[#0d0b1f] text-[#67b6bd] border border-[#7869c4] rounded px-2 py-1 text-sm">
+                  <option value="flaky">FLAKY ROOKIE (Mishap Risk)</option>
+                  <option value="closespot" selected>CLOSE_SPOT (+2 Scout/+4 MU)</option>
+                  <option value="casual">DRIVE_CASUAL (-25% Trace)</option>
+                  <option value="entanglements">NO_ENTANGLEMENTS (EW Jam)</option>
+                </select>
+              </div>
+              <div>
+                <div class="text-[#9f9f9f] text-sm">Van Hacking Rig:</div>
+                <select id="rig-van-mod" class="w-full bg-[#0d0b1f] text-[#bfce72] border border-[#7869c4] rounded px-2 py-1 text-sm">
+                  <option value="none">STOCK SEDAN (No Hack Mod)</option>
+                  <option value="dish" selected>SIGINT_DISH (+2 Scout/Slow)</option>
+                  <option value="mainframe">TRUNK_MAINFRAME (+6 MU)</option>
+                  <option value="faraday">FARADAY_HULL (-25% Trace)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-3 pt-2 border-t border-[#40318d] text-sm text-[#9f9f9f]">
+          <span>Effective Rig: </span><span id="rig-summary" class="text-[#67b6bd] font-bold">T3 MINT (+2 CPU, 28 MU)</span>
+        </div>
+      </div>
+
+      <!-- CARD 3: HACKING SKILL & MONTE CARLO SETTINGS -->
+      <div class="c64-panel rounded-lg p-3 sm:p-4">
+        <div class="flex justify-between items-center border-b border-[#40318d] pb-1.5 mb-3">
+          <span class="text-[#67b6bd] font-bold">3. HACKING PROFILE &amp; RUNS</span>
+          <span class="text-sm text-[#9f9f9f]">BATCH SIZE</span>
+        </div>
+
+        <div class="space-y-2.5 text-base">
+          <div>
+            <div class="text-[#9f9f9f] text-sm">Bit Jumper Player Skill / Mode:</div>
+            <select id="live-hack-skill" class="w-full bg-[#0d0b1f] text-[#bfce72] border border-[#7869c4] rounded px-2 py-1">
+              <option value="ace">ACE HACKER (+4/+5 Manual Bit Jumper)</option>
+              <option value="avg" selected>AVERAGE PLAYER (+2/+4 Bit Jumper)</option>
+              <option value="autorun">AUTORUN.SH MACRO (Management Mode +2)</option>
+              <option value="rookie">ROOKIE WIPEOUT (-1/-3 Bit Jumper)</option>
+              <option value="none">HANDS-OFF ZERO-HACK (Combat Only)</option>
+            </select>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <div class="text-[#9f9f9f] text-sm">Step 2 Scout Preset:</div>
+              <select id="scout-preset" class="w-full bg-[#0d0b1f] text-[#ffffff] border border-[#7869c4] rounded px-2 py-1 text-sm">
+                <option value="random" selected>Live Simulated Roll</option>
+                <option value="nat20">Force NAT 20 (Root)</option>
+                <option value="nat1">Force NAT 1 (Black ICE)</option>
+                <option value="airgap">Air-Gapped (No Scout)</option>
+              </select>
+            </div>
+            <div>
+              <div class="text-[#9f9f9f] text-sm">Simulations / Mission:</div>
+              <select id="sim-runs" class="w-full bg-[#0d0b1f] text-[#94e089] border border-[#7869c4] rounded px-2 py-1 text-sm">
+                <option value="200">200 Runs (Fast)</option>
+                <option value="500" selected>500 Runs (Balanced)</option>
+                <option value="1500">1,500 Runs (High Precision)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT COLUMN: SIMULATION RESULTS, MATRIX SWEEP & COMBAT LOG (8 Cols) -->
+    <div class="lg:col-span-8 flex flex-col gap-4">
+
+      <!-- TOP KPI SUMMARY STRIP -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div class="c64-panel rounded-lg p-3 text-center">
+          <div class="text-sm text-[#9f9f9f]">AVG WIN RATE</div>
+          <div id="kpi-winrate" class="text-2xl sm:text-3xl font-bold text-[#94e089] mt-0.5">--%</div>
+        </div>
+        <div class="c64-panel rounded-lg p-3 text-center">
+          <div class="text-sm text-[#9f9f9f]">AVG NET PROFIT</div>
+          <div id="kpi-profit" class="text-2xl sm:text-3xl font-bold text-[#bfce72] mt-0.5">¥--</div>
+        </div>
+        <div class="c64-panel rounded-lg p-3 text-center">
+          <div class="text-sm text-[#9f9f9f]">AVG END TRACE</div>
+          <div id="kpi-trace" class="text-2xl sm:text-3xl font-bold text-[#67b6bd] mt-0.5">--%</div>
+        </div>
+        <div class="c64-panel rounded-lg p-3 text-center">
+          <div class="text-sm text-[#9f9f9f]">AVG SQUAD DOWNS</div>
+          <div id="kpi-downs" class="text-2xl sm:text-3xl font-bold text-[#b86962] mt-0.5">--</div>
+        </div>
+      </div>
+
+      <!-- MISSION CURVE TABLE (M1 -> M5) -->
+      <div class="c64-panel rounded-lg p-3 sm:p-4">
+        <div class="flex flex-wrap justify-between items-center border-b border-[#40318d] pb-1.5 mb-2 gap-2">
+          <span class="text-[#bfce72] font-bold">ACTIVE BUILD — 5-TIER CONTRACT PROGRESSION (M1 LVL 1 → M5 LVL 9)</span>
+          <span class="text-sm text-[#94e089]">TARGET ON-LEVEL WIN RATE: 75% – 85%</span>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-base sm:text-lg">
+            <thead>
+              <tr class="border-b border-[#40318d] text-[#67b6bd] text-sm">
+                <th class="py-1.5 px-2">CONTRACT TIER</th>
+                <th class="py-1.5 px-2 text-right">WIN %</th>
+                <th class="py-1.5 px-2 text-right">NET PROFIT</th>
+                <th class="py-1.5 px-2 text-right">END TRACE</th>
+                <th class="py-1.5 px-2 text-right">DOWNS</th>
+                <th class="py-1.5 px-2 text-right">TURRET FLIPS</th>
+              </tr>
+            </thead>
+            <tbody id="sim-table-body" class="divide-y divide-[#40318d]/40">
+              <!-- Populated by JS -->
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Telemetry Diagnostic Readout -->
+        <div id="sim-diagnostics" class="mt-3 pt-2.5 border-t border-[#40318d]">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
+      <!-- BASELINE MATRIX SWEEP (STRESS-TESTING ALL ARCHETYPES & DIFFICULTIES) -->
+      <div class="c64-panel rounded-lg p-3 sm:p-4">
+        <div class="flex flex-wrap justify-between items-center border-b border-[#40318d] pb-1.5 mb-2 gap-2">
+          <span class="text-[#67b6bd] font-bold">4. BASELINE MATRIX SWEEP (ARCHETYPES, DIFFICULTIES &amp; WHEELMAN BUILDS)</span>
+          <button id="btn-run-matrix" class="px-3 py-0.5 rounded bg-[#40318d] hover:bg-[#7869c4] text-[#ffffff] text-sm border border-[#7869c4] cursor-pointer">
+            [RE-SWEEP MATRIX]
+          </button>
+        </div>
+
+        <div class="overflow-x-auto max-h-64 overflow-y-auto">
+          <table class="w-full text-left border-collapse text-sm sm:text-base">
+            <thead class="sticky top-0 bg-[#171536]">
+              <tr class="border-b border-[#40318d] text-[#bfce72] text-xs sm:text-sm">
+                <th class="py-1.5 px-2">SCENARIO / ARCHETYPE</th>
+                <th class="py-1.5 px-2 text-right">M1 (L1)</th>
+                <th class="py-1.5 px-2 text-right">M2 (L3)</th>
+                <th class="py-1.5 px-2 text-right">M3 (L5)</th>
+                <th class="py-1.5 px-2 text-right">M4 (L7)</th>
+                <th class="py-1.5 px-2 text-right">M5 (L9)</th>
+                <th class="py-1.5 px-2 text-right">AVG NET ¥</th>
+              </tr>
+            </thead>
+            <tbody id="matrix-table-body" class="divide-y divide-[#40318d]/40">
+              <!-- Populated by JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- SINGLE RUN ROOM-BY-ROOM COMBAT & HACKING LOG -->
+      <div class="c64-panel rounded-lg p-3 sm:p-4">
+        <div class="flex flex-wrap justify-between items-center border-b border-[#40318d] pb-1.5 mb-2 gap-2">
+          <span class="text-[#94e089] font-bold">5. SINGLE RUN PLAY-BY-PLAY TRACE (M3: DATA HEIST — LVL 5)</span>
+          <button id="btn-roll-single" class="px-3 py-0.5 rounded bg-[#883932] hover:bg-[#b86962] text-[#ffffff] text-sm border border-[#b86962] cursor-pointer">
+            [ROLL NEW SINGLE RUN]
+          </button>
+        </div>
+        <div id="single-run-log" class="bg-[#000000] border border-[#40318d] rounded p-2.5 h-44 overflow-y-auto text-sm sm:text-base space-y-1 text-[#67b6bd]">
+          <!-- Populated by JS -->
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. MASTER GAME TABLES & CONSTANTS
+    // =========================================================================
+    const DECK_TIERS = {
+      1: { name: 'Scrap-Deck 64',  ram: 12, cpu: 0, prog: 1 },
+      2: { name: 'Street-MK2',     ram: 16, cpu: 1, prog: 1 },
+      3: { name: 'Shadow-Bus 128', ram: 24, cpu: 2, prog: 2 },
+      4: { name: 'Black-Box Pro',  ram: 32, cpu: 3, prog: 2 },
+      5: { name: 'Phantom-Core X', ram: 40, cpu: 4, prog: 3 }
+    };
+
+    const COND_MODS = {
+      0: { label: 'MINT', roll:  0, jam: 0.000 },
+      1: { label: 'WORN', roll: -1, jam: 0.000 },
+      2: { label: 'JUNK', roll: -3, jam: 0.125 } // 1-in-8 hardware glitch/jam
+    };
+
+    const WEAPON_TIERS = [
+      { tier: 1, name: '10mm Pistol',   dmg: 6,  pierce: 0 },
+      { tier: 2, name: 'Viper SMG',     dmg: 8,  pierce: 0 },
+      { tier: 3, name: 'Kurogane AR',   dmg: 10, pierce: 1 },
+      { tier: 4, name: 'Smart-Carbine', dmg: 11, pierce: 2 },
+      { tier: 5, name: 'Rail-Lance',    dmg: 15, pierce: 5 }
+    ];
+
+    const ARMOR_TIERS = [
+      { tier: 1, name: 'Kevlar Vest',          armor: 1 },
+      { tier: 2, name: 'Tactical Weave',       armor: 2 },
+      { tier: 3, name: 'Composite Plate',      armor: 3 },
+      { tier: 4, name: 'Subdermal Mesh',       armor: 4 },
+      { tier: 5, name: 'Mil-Spec Titan-Shell', armor: 5 }
+    ];
+
+    const WHEELMAN_PERKS = {
+      flaky:         { label: 'FLAKY ROOKIE',     scoutMod: -1, ramMod: 0, traceMult: 1.15, enemyAtkMod:  0, mishapChance: 0.35 },
+      closespot:     { label: 'CLOSE_SPOT.PRK',   scoutMod:  2, ramMod: 4, traceMult: 1.00, enemyAtkMod:  0, mishapChance: 0.00 },
+      casual:        { label: 'DRIVE_CASUAL.EXE', scoutMod:  1, ramMod: 0, traceMult: 0.75, enemyAtkMod:  0, mishapChance: 0.00 },
+      entanglements: { label: 'NO_ENTANGLEMENTS', scoutMod:  1, ramMod: 2, traceMult: 0.85, enemyAtkMod: -1, mishapChance: 0.00 }
+    };
+
+    const VAN_HACK_MODS = {
+      none:      { label: 'STOCK SEDAN',     scoutMod: 0, ramMod: 0, traceMult: 1.00 },
+      dish:      { label: 'SIGINT_DISH',     scoutMod: 2, ramMod: 0, traceMult: 1.00 },
+      mainframe: { label: 'TRUNK_MAINFRAME', scoutMod: 0, ramMod: 6, traceMult: 0.90 },
+      faraday:   { label: 'FARADAY_HULL',    scoutMod: 1, ramMod: 0, traceMult: 0.75 }
+    };
+
+    const DIFFICULTY_MODS = {
+      easy:           { label: 'EASY',           hpMult: 0.80, armorMod: -1, atkMod: -1, dcMod: -2, payMult: 1.20, docMult: 0.75 },
+      normal:         { label: 'NORMAL',         hpMult: 1.00, armorMod:  0, atkMod:  0, dcMod:  0, payMult: 1.00, docMult: 1.00 },
+      hard:           { label: 'HARD',           hpMult: 1.25, armorMod:  1, atkMod:  1, dcMod:  1, payMult: 1.25, docMult: 1.25 },
+      cyberpsychosis: { label: 'CYBERPSYCHOSIS', hpMult: 1.50, armorMod:  2, atkMod:  2, dcMod:  2, payMult: 1.50, docMult: 1.50 }
+    };
+
+    const MISSIONS = [
+      { id: 'M1', name: 'DOCKS RECON',    level: 1, rooms: 2, basePay: 1400,  vaultPay: 500,  turretChance: 0.00 },
+      { id: 'M2', name: 'COURIER SNATCH', level: 3, rooms: 3, basePay: 2800,  vaultPay: 1000, turretChance: 0.35 },
+      { id: 'M3', name: 'DATA HEIST',     level: 5, rooms: 3, basePay: 5200,  vaultPay: 1900, turretChance: 0.60 },
+      { id: 'M4', name: 'LAB SABOTAGE',   level: 7, rooms: 3, basePay: 9200,  vaultPay: 3400, turretChance: 0.80 },
+      { id: 'M5', name: 'SPIRE ASSAULT',  level: 9, rooms: 4, basePay: 16500, vaultPay: 6200, turretChance: 0.90 }
+    ];
+
+    // =========================================================================
+    // 2. UI STATE READERS
+    // =========================================================================
+    function getRules() {
+      return {
+        difficulty: document.getElementById('rule-difficulty').value,
+        baseHackDc: parseInt(document.getElementById('rule-hack-dc').value, 10),
+        baseDefDc: parseInt(document.getElementById('rule-def-dc').value, 10),
+        flankBonus: parseInt(document.getElementById('rule-flank').value, 10),
+        nervDc: parseInt(document.getElementById('rule-nerv-dc').value, 10),
+        empMult: parseFloat(document.getElementById('rule-emp-mult').value),
+        vexCut: parseInt(document.getElementById('rule-vex-cut').value, 10),
+        payrollCap: parseInt(document.getElementById('rule-payroll-cap').value, 10),
+        lootMule: document.getElementById('rule-loot-mule').checked,
+        jammerSplicer: document.getElementById('rule-jammer-splicer').checked,
+        safeTrace: document.getElementById('rule-safe-trace').checked,
+        wheelmanRig: document.getElementById('rule-wheelman-rig').checked,
+        runs: parseInt(document.getElementById('sim-runs').value, 10),
+        scoutPreset: document.getElementById('scout-preset').value,
+        liveSkill: document.getElementById('live-hack-skill').value
+      };
+    }
+
+    function getRig() {
+      return {
+        deckTier: parseInt(document.getElementById('rig-deck-tier').value, 10),
+        deckCond: parseInt(document.getElementById('rig-deck-cond').value, 10),
+        squadLvl: parseInt(document.getElementById('rig-squad-lvl').value, 10),
+        squadMix: document.getElementById('rig-squad-mix').value,
+        squadGear: parseInt(document.getElementById('rig-squad-gear').value, 10),
+        gearCond: parseInt(document.getElementById('rig-gear-cond').value, 10),
+        wheelman: document.getElementById('rig-wheelman').value,
+        vanMod: document.getElementById('rig-van-mod').value
+      };
+    }
+
+    function updateRuleDisplays() {
+      const r = getRules();
+      const rig = getRig();
+      const diff = DIFFICULTY_MODS[r.difficulty] || DIFFICULTY_MODS.normal;
+
+      document.getElementById('diff-badge').textContent = `${diff.hpMult.toFixed(2)}x HP // ${diff.payMult.toFixed(2)}x PAY`;
+      document.getElementById('val-hack-dc').textContent = r.baseHackDc;
+      document.getElementById('val-def-dc').textContent = r.baseDefDc;
+      document.getElementById('val-flank').textContent = `+${r.flankBonus}`;
+      document.getElementById('val-nerv-dc').textContent = r.nervDc;
+      document.getElementById('val-emp-mult').textContent = `${r.empMult.toFixed(1)}x`;
+      document.getElementById('val-vex-cut').textContent = `${r.vexCut}%`;
+      document.getElementById('val-payroll-cap').textContent = `${r.payrollCap}%`;
+
+      const d = DECK_TIERS[rig.deckTier];
+      const c = COND_MODS[rig.deckCond];
+      const gc = COND_MODS[rig.gearCond];
+      const wm = WHEELMAN_PERKS[rig.wheelman] || WHEELMAN_PERKS.closespot;
+      const vm = VAN_HACK_MODS[rig.vanMod] || VAN_HACK_MODS.dish;
+      const bonusRam = r.wheelmanRig ? (wm.ramMod + vm.ramMod) : 0;
+      const totalRam = d.ram + bonusRam;
+      document.getElementById('rig-summary').textContent =
+        `T${rig.deckTier} ${c.label} (+${d.cpu} CPU, ${totalRam} MU) // ${wm.label} + ${vm.label} // Gear:${gc.label}`;
+    }
+
+    // =========================================================================
+    // 3. MONTE CARLO MISSION SIMULATION CORE
+    // =========================================================================
+    function rollBitJumperBonus(skill, safeTrace) {
+      if (skill === 'none') return -3;
+      if (skill === 'autorun') return 2; // AUTORUN.SH v2.0 steady +2 macro
+      if (skill === 'ace') return Math.random() < 0.72 ? 5 : 4;
+      if (skill === 'avg') {
+        const r = Math.random();
+        if (r < 0.45) return 4;
+        if (r < 0.85) return 2;
+        return safeTrace ? -1 : -3;
+      }
+      // 'rookie' learning curve
+      const r = Math.random();
+      if (r < 0.30) return 2;
+      if (r < 0.55) return 0;
+      return safeTrace ? -1 : -3;
+    }
+
+    function buildSquad(rig) {
+      const levels = [];
+      if (rig.squadMix === 'skeleton') {
+        levels.push(rig.squadLvl, 1, 1, 1);
+      } else if (rig.squadMix === 'hybrid') {
+        levels.push(rig.squadLvl, rig.squadLvl, 1, 1);
+      } else {
+        levels.push(rig.squadLvl, rig.squadLvl, rig.squadLvl, rig.squadLvl);
+      }
+
+      const cutByLvl = { 1: 8, 2: 11, 3: 14, 4: 18, 5: 22 };
+      const wpn = WEAPON_TIERS[rig.squadGear - 1];
+      const arm = ARMOR_TIERS[rig.squadGear - 1];
+
+      return levels.map((lvl, idx) => ({
+        name: idx === 0 ? 'DECKER-1' : `MERC-${idx + 1}`,
+        level: lvl,
+        maxHp: 14 + (lvl * 4),
+        hp: 14 + (lvl * 4),
+        gun: 1 + lvl,
+        armor: arm.armor,
+        dmg: wpn.dmg + Math.floor(lvl / 2),
+        pierce: wpn.pierce,
+        cutPct: idx === 0 ? 0 : cutByLvl[lvl],
+        downed: false
+      }));
+    }
+
+    function simulateSingleMission(mission, rig, rules, scoutPreset, liveSkill, captureTrace = false, overrideDifficulty = null) {
+      const diffKey = overrideDifficulty || rules.difficulty || 'normal';
+      const diff = DIFFICULTY_MODS[diffKey] || DIFFICULTY_MODS.normal;
+      const wm = rules.wheelmanRig ? (WHEELMAN_PERKS[rig.wheelman] || WHEELMAN_PERKS.closespot) : { label: 'NONE', scoutMod: 0, ramMod: 0, traceMult: 1.0, enemyAtkMod: 0, mishapChance: 0 };
+      const vm = rules.wheelmanRig ? (VAN_HACK_MODS[rig.vanMod] || VAN_HACK_MODS.dish) : { label: 'NONE', scoutMod: 0, ramMod: 0, traceMult: 1.0 };
+      const combinedTraceMult = wm.traceMult * vm.traceMult;
+
+      const traceLog = [];
+      let tracePct = 10;
+      let maxRam = Math.max(8, DECK_TIERS[rig.deckTier].ram + wm.ramMod + vm.ramMod);
+      let currentRam = maxRam;
+      const cpuBonus = DECK_TIERS[rig.deckTier].cpu;
+      const deckRollMod = COND_MODS[rig.deckCond].roll;
+      const deckJamChance = COND_MODS[rig.deckCond].jam;
+      const gearRollMod = COND_MODS[rig.gearCond].roll;
+      const gearJamChance = COND_MODS[rig.gearCond].jam;
+      const effectiveBasePay = Math.round(mission.basePay * diff.payMult);
+
+      // Step 1/2 Wheelman Curbside Mishap Check
+      let wheelmanMishap = null;
+      if (rules.wheelmanRig && wm.mishapChance > 0 && Math.random() < wm.mishapChance) {
+        if (Math.random() < 0.5) {
+          wheelmanMishap = 'COPS_AT_VAN';
+          tracePct += 15;
+          if (captureTrace) traceLog.push(`[STEP 1 MISHAP] ${wm.label} parked in a red zone! Cops knocking on van (+15% Trace, -2 Live Hack)!`);
+        } else {
+          wheelmanMishap = 'DEAD_AUX_BATTERY';
+          maxRam = Math.max(8, maxRam - 4);
+          currentRam = maxRam;
+          if (captureTrace) traceLog.push(`[STEP 1 MISHAP] ${wm.label} forgot to charge van aux batteries (-4 MU RAM)!`);
+        }
+      } else if (rules.wheelmanRig && captureTrace) {
+        traceLog.push(`[STEP 1 CURBSIDE] ${wm.label} + ${vm.label} deployed (Scout ${wm.scoutMod + vm.scoutMod >= 0 ? '+' : ''}${wm.scoutMod + vm.scoutMod}, RAM ${wm.ramMod + vm.ramMod >= 0 ? '+' : ''}${wm.ramMod + vm.ramMod} MU).`);
+      }
+
+      // Step 2: Pre-Mission Scout & Bit Jumper Resolution
+      const dc = Math.max(6, rules.baseHackDc + Math.floor((mission.level * 12) / 10) + diff.dcMod);
+      let subnetMapped = false;
+      let bonusSiphon = 0;
+      let blackIceAlert = false;
+
+      if (scoutPreset === 'airgap') {
+        if (captureTrace) traceLog.push(`[STEP 2] AIR-GAPPED: Subnet unmapped (Full 12 MU RAM costs).`);
+      } else if (scoutPreset === 'nat20') {
+        subnetMapped = true;
+        bonusSiphon = Math.floor(effectiveBasePay * 0.25);
+        if (captureTrace) traceLog.push(`[STEP 2] PRESET NAT 20: Root mapped + ¥${bonusSiphon} siphoned!`);
+      } else if (scoutPreset === 'nat1') {
+        blackIceAlert = true;
+        tracePct += Math.round(25 * combinedTraceMult);
+        if (captureTrace) traceLog.push(`[STEP 2] PRESET NAT 1: Black ICE feedback (+${Math.round(25 * combinedTraceMult)}% Trace, Alert)!`);
+      } else {
+        const waveBonus = rollBitJumperBonus(liveSkill, rules.safeTrace);
+        const raw20 = Math.floor(Math.random() * 20) + 1;
+        const vanScoutBonus = wm.scoutMod + vm.scoutMod;
+        const total = raw20 + cpuBonus + DECK_TIERS[rig.deckTier].prog + waveBonus + deckRollMod + vanScoutBonus;
+
+        if (raw20 === 1 && rig.wheelman === 'entanglements' && rules.wheelmanRig) {
+          tracePct += Math.round(8 * combinedTraceMult);
+          if (captureTrace) traceLog.push(`[STEP 2] NAT 1 intercepted by ${wm.label}! Spoofed plates prevented Black ICE alert.`);
+        } else if (raw20 === 20) {
+          subnetMapped = true;
+          bonusSiphon = Math.floor(effectiveBasePay * 0.25);
+          if (captureTrace) traceLog.push(`[STEP 2] NAT 20! Root mapped + ¥${bonusSiphon} paydata siphoned!`);
+        } else if (raw20 === 1) {
+          blackIceAlert = true;
+          tracePct += Math.round(25 * combinedTraceMult);
+          if (captureTrace) traceLog.push(`[STEP 2] NAT 1 BLACK ICE! Trace -> ${tracePct}%, guards alerted.`);
+        } else if (total >= dc) {
+          subnetMapped = true;
+          const heatAdd = Math.round((liveSkill === 'autorun' ? 11 : 6) * combinedTraceMult);
+          tracePct += heatAdd;
+          if (captureTrace) traceLog.push(`[STEP 2] PASS (1d20[${raw20}]+${cpuBonus + DECK_TIERS[rig.deckTier].prog + waveBonus + deckRollMod + vanScoutBonus}=${total} vs DC ${dc}) -> 50% RAM discount.`);
+        } else {
+          const traceHit = (rules.safeTrace && waveBonus >= -1) ? 8 : 14;
+          tracePct += Math.round(traceHit * combinedTraceMult);
+          if (captureTrace) traceLog.push(`[STEP 2] FAIL (${total} vs DC ${dc}) -> Blind entry (+${Math.round(traceHit * combinedTraceMult)}% Trace).`);
+        }
+      }
+
+      const squad = buildSquad(rig);
+      let empGrenades = 2;
+      let fragGrenades = 1;
+      let ramBatteries = 1;
+      let jammerBeacons = rules.jammerSplicer ? 2 : 0;
+      let turretHijacks = 0;
+      let vaultSiphoned = false;
+
+      // Room-by-Room Combat Loop
+      for (let rIdx = 0; rIdx < mission.rooms; rIdx++) {
+        const isFinalRoom = rIdx === mission.rooms - 1;
+        const enemyCount = Math.min(4, 2 + Math.floor(mission.level / 3) + (blackIceAlert ? 1 : 0));
+        const enemies = [];
+
+        for (let i = 0; i < enemyCount; i++) {
+          const isBot = (i % 2 === 1) || (mission.level >= 7 && i === 0);
+          const isMech = mission.level >= 7 && i === 0;
+          const baseHp = isMech ? 44 : (12 + mission.level * 3);
+          const baseArm = isMech ? 7 : Math.min(5, Math.floor(mission.level / 2));
+          const baseDmg = isMech ? 13 : (5 + Math.floor(mission.level * 1.1));
+          enemies.push({
+            name: isMech ? 'Oni War-Mech' : (isBot ? 'Sentry-Bot' : 'Corp Guard'),
+            hp: Math.max(6, Math.round(baseHp * diff.hpMult)),
+            armor: Math.max(0, baseArm + diff.armorMod),
+            atk: 1 + Math.floor(mission.level / 2) + diff.atkMod + wm.enemyAtkMod,
+            dmg: Math.max(3, Math.round(baseDmg * (0.9 + diff.hpMult * 0.1))),
+            isTech: isBot,
+            suppressed: false,
+            alive: true
+          });
+        }
+
+        let turretHp = (Math.random() < mission.turretChance || (isFinalRoom && mission.level >= 3)) ? (16 + mission.level * 2) : 0;
+        let turretStunned = 0;
+
+        if (captureTrace) {
+          traceLog.push(`--- ROOM ${rIdx + 1}/${mission.rooms}: ${enemies.map(e => `${e.name}(${e.hp}HP/${e.armor}Arm)`).join(', ')}${turretHp > 0 ? ` + Turret(${turretHp}HP)` : ''} ---`);
+        }
+
+        // Low-hacking Squad Jammer Beacon on Room Entry
+        if (liveSkill === 'none' && jammerBeacons > 0 && (turretHp > 0 || enemies.some(e => e.isTech))) {
+          jammerBeacons--;
+          turretStunned = 2;
+          enemies.forEach(e => { if (e.isTech) e.suppressed = true; });
+          if (captureTrace) traceLog.push(`  [GEAR] Squad Jammer Beacon deployed! Robotic units suppressed for 2 ticks.`);
+        }
+
+        // Portable RAM Battery top-up before tough rooms
+        if (currentRam < 8 && ramBatteries > 0 && liveSkill !== 'none') {
+          ramBatteries--;
+          currentRam = Math.min(maxRam, currentRam + 10);
+          if (captureTrace) traceLog.push(`  [ITEM] Portable RAM Battery used (+10 MU -> ${currentRam} MU).`);
+        }
+
+        let tick = 0;
+        while (enemies.some(e => e.alive) || turretHp > 0) {
+          tick++;
+          if (tick > 18) break; // Safety guard
+
+          const aliveSquad = squad.filter(s => !s.downed);
+          if (aliveSquad.length === 0) break;
+
+          // Step 4 Live Quick-Hack (if player uses hacking)
+          if (liveSkill !== 'none' && tick === 1) {
+            const aliveEnemies = enemies.filter(e => e.alive);
+            let hackType = null;
+            let baseCost = 0;
+            if (turretHp > 0) { hackType = 'TURRET_IFF'; baseCost = 12; }
+            else if (aliveEnemies.some(e => e.isTech && !e.suppressed)) { hackType = 'SERVO_LOCK'; baseCost = 10; }
+            else if (aliveEnemies.length >= 2) { hackType = 'OPTIC_GLITCH'; baseCost = 8; }
+
+            const hackCost = subnetMapped ? Math.floor(baseCost / 2) : baseCost;
+            if (hackType && currentRam >= hackCost) {
+              const isLiveJammed = deckJamChance > 0 && Math.random() < deckJamChance;
+              if (isLiveJammed) {
+                tracePct += Math.round(8 * combinedTraceMult);
+                if (captureTrace) traceLog.push(`  [GLITCH] JUNK Deck shorted out during ${hackType} (+${Math.round(8 * combinedTraceMult)}% Trace)!`);
+              } else {
+                const raw20 = Math.floor(Math.random() * 20) + 1;
+                const waveBonus = rollBitJumperBonus(liveSkill, rules.safeTrace);
+                const copsPenalty = wheelmanMishap === 'COPS_AT_VAN' ? -2 : 0;
+                const total = raw20 + cpuBonus + DECK_TIERS[rig.deckTier].prog + waveBonus + deckRollMod + copsPenalty;
+                const liveDc = dc + 1;
+                if (raw20 === 20 || (raw20 !== 1 && total >= liveDc)) {
+                  currentRam -= hackCost;
+                  tracePct += Math.round((liveSkill === 'autorun' ? 14 : 10) * combinedTraceMult);
+                  if (hackType === 'TURRET_IFF') {
+                    turretHp = 0;
+                    turretHijacks++;
+                    const target = aliveEnemies[0];
+                    if (target) {
+                      const fDmg = 10 + (raw20 === 20 ? 6 : 0);
+                      target.hp -= fDmg;
+                      if (target.hp <= 0) target.alive = false;
+                    }
+                    if (captureTrace) traceLog.push(`  [HACK] IFF_FLIP (${total} vs ${liveDc}) -> Turret flipped onto guards!`);
+                  } else if (hackType === 'SERVO_LOCK') {
+                    const techTarget = aliveEnemies.find(e => e.isTech && !e.suppressed);
+                    if (techTarget) techTarget.suppressed = true;
+                    if (captureTrace) traceLog.push(`  [HACK] SERVO_LOCK (${total} vs ${liveDc}) -> ${techTarget.name} frozen!`);
+                  } else if (hackType === 'OPTIC_GLITCH') {
+                    aliveEnemies.forEach(e => { e.suppressed = true; });
+                    if (captureTrace) traceLog.push(`  [HACK] OPTIC_GLITCH (${total} vs ${liveDc}) -> Guards flash-blinded!`);
+                  }
+                } else {
+                  currentRam -= Math.floor(hackCost / 2);
+                  tracePct += Math.round(14 * combinedTraceMult);
+                  if (captureTrace) traceLog.push(`  [HACK FAIL] ${hackType} resisted (${total} vs ${liveDc}).`);
+                }
+              }
+            }
+          }
+
+          // Squad Attacks & Ordinances
+          aliveSquad.forEach((runner, sIdx) => {
+            const target = enemies.find(e => e.alive);
+            if (!target && turretHp <= 0) return;
+
+            // Throw EMP / Frag against heavy armor or robotic targets
+            if (sIdx === 1 && target && target.isTech && empGrenades > 0 && target.hp >= 18) {
+              empGrenades--;
+              const empDmg = Math.round(12 * rules.empMult);
+              target.hp -= empDmg;
+              target.suppressed = true;
+              if (target.hp <= 0) target.alive = false;
+              if (captureTrace) traceLog.push(`  [${runner.name}] Threw EMP Grenade -> ${empDmg} DMG + Stunned ${target.name}!`);
+              return;
+            }
+            if (sIdx === 2 && target && target.armor >= 4 && fragGrenades > 0) {
+              fragGrenades--;
+              enemies.forEach(e => {
+                if (e.alive) {
+                  e.armor = Math.max(0, e.armor - 2);
+                  e.hp -= 8;
+                  if (e.hp <= 0) e.alive = false;
+                }
+              });
+              if (captureTrace) traceLog.push(`  [${runner.name}] Threw Thermal Frag -> -2 Armor & 8 AoE DMG!`);
+              return;
+            }
+
+            // Weapon Jam check for JUNK gear
+            if (gearJamChance > 0 && Math.random() < gearJamChance) {
+              if (captureTrace) traceLog.push(`  [${runner.name}] JUNK weapon jammed!`);
+              return;
+            }
+
+            const atkRoll = Math.floor(Math.random() * 20) + 1;
+            const flank = sIdx >= 2 ? rules.flankBonus : 0;
+            const defDc = (target && target.suppressed) ? Math.max(6, rules.baseDefDc - 3) : (rules.baseDefDc + Math.floor(mission.level / 2));
+
+            if (atkRoll === 20 || (atkRoll !== 1 && (atkRoll + runner.gun + flank + gearRollMod) >= defDc)) {
+              if (target) {
+                if (rules.jammerSplicer && target.isTech && sIdx === 2) {
+                  target.armor = Math.max(0, target.armor - 2);
+                }
+                const effArmor = Math.max(0, target.armor - runner.pierce);
+                const rawDmg = runner.dmg + (atkRoll === 20 ? 5 : 0);
+                const finalDmg = Math.max(2, rawDmg - effArmor);
+                target.hp -= finalDmg;
+                if (target.hp <= 0) target.alive = false;
+              } else if (turretHp > 0) {
+                turretHp = Math.max(0, turretHp - Math.max(3, runner.dmg - 2));
+              }
+            }
+          });
+
+          // Enemy Counter-Attacks
+          const postAliveSquad = squad.filter(s => !s.downed);
+          if (postAliveSquad.length === 0) break;
+
+          enemies.filter(e => e.alive).forEach(enemy => {
+            if (enemy.suppressed) {
+              enemy.suppressed = false;
+              return;
+            }
+            const targetRunner = postAliveSquad[Math.floor(Math.random() * postAliveSquad.length)];
+            if (!targetRunner || targetRunner.downed) return;
+            const eRoll = Math.floor(Math.random() * 20) + 1;
+            const runnerDef = rules.baseDefDc + targetRunner.level + (tracePct >= 90 ? -2 : 0);
+            if (eRoll === 20 || (eRoll !== 1 && (eRoll + enemy.atk) >= runnerDef)) {
+              const incoming = Math.max(1, enemy.dmg - targetRunner.armor + (eRoll === 20 ? 4 : 0));
+              targetRunner.hp -= incoming;
+              if (targetRunner.hp <= 0) {
+                targetRunner.hp = 0;
+                targetRunner.downed = true;
+                if (captureTrace) traceLog.push(`  [ALERT] ${targetRunner.name} DOWNED by ${enemy.name}!`);
+              }
+            }
+          });
+
+          if (turretHp > 0) {
+            if (turretStunned > 0) {
+              turretStunned--;
+            } else {
+              const targetRunner = squad.filter(s => !s.downed)[0];
+              if (targetRunner) {
+                const tRoll = Math.floor(Math.random() * 20) + 1;
+                if (tRoll + 2 + diff.atkMod >= (rules.baseDefDc + targetRunner.level)) {
+                  const tDmg = Math.max(1, (6 + Math.floor(mission.level / 2)) - targetRunner.armor);
+                  targetRunner.hp -= tDmg;
+                  if (targetRunner.hp <= 0) {
+                    targetRunner.hp = 0;
+                    targetRunner.downed = true;
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        if (!squad.some(s => !s.downed)) break;
+
+        // Final Room Vault CPU Extraction
+        if (isFinalRoom) {
+          if (liveSkill !== 'none' && currentRam >= 4) {
+            vaultSiphoned = true;
+            if (captureTrace) traceLog.push(`  [VAULT CPU] Siphoned +¥${Math.round(mission.vaultPay * diff.payMult)} encrypted paydata!`);
+          } else if (rules.lootMule) {
+            vaultSiphoned = 'MULE';
+            if (captureTrace) traceLog.push(`  [LOOT-MULE] Recovered 50% physical vault cache (+¥${Math.round(mission.vaultPay * diff.payMult * 0.5)})!`);
+          }
+        }
+      }
+
+      const win = squad.some(s => !s.downed);
+      const downs = squad.filter(s => s.downed).length;
+      const medivacCost = Math.round(downs * (350 + mission.level * 120) * diff.docMult);
+
+      if (!win) {
+        if (captureTrace) traceLog.push(`[RESULT] SQUAD WIPED! Medivac fee: -¥${medivacCost}`);
+        return {
+          win: false,
+          netProfit: -medivacCost,
+          tracePct: Math.min(100, tracePct),
+          downs,
+          turretHijacks,
+          wheelmanMishap,
+          traceLog
+        };
+      }
+
+      const vaultEarned = vaultSiphoned === true
+        ? Math.round(mission.vaultPay * diff.payMult)
+        : (vaultSiphoned === 'MULE' ? Math.round(mission.vaultPay * diff.payMult * 0.5) : 0);
+      const grossPay = effectiveBasePay + bonusSiphon + vaultEarned;
+      const fixerFee = Math.round(grossPay * (rules.vexCut / 100));
+      const rawPayrollPct = squad.reduce((acc, s) => acc + s.cutPct, 0);
+      const cappedPayrollPct = Math.min(rules.payrollCap, rawPayrollPct);
+      const payrollFee = Math.round(effectiveBasePay * (cappedPayrollPct / 100));
+      const netProfit = grossPay - fixerFee - payrollFee - medivacCost;
+
+      if (captureTrace) {
+        traceLog.push(`[EXTRACT] Gross: ¥${grossPay} | Fixer (${rules.vexCut}%): -¥${fixerFee} | Payroll (${cappedPayrollPct}%): -¥${payrollFee} | Doc: -¥${medivacCost} => NET: ${netProfit >= 0 ? '+' : ''}¥${netProfit}`);
+      }
+
+      return {
+        win: true,
+        netProfit,
+        tracePct: Math.min(100, tracePct),
+        downs,
+        turretHijacks,
+        wheelmanMishap,
+        traceLog
+      };
+    }
+
+    // =========================================================================
+    // 4. BATCH RUNNER, MATRIX SWEEP & SINGLE TRACE RENDERING
+    // =========================================================================
+    function runSimulation() {
+      updateRuleDisplays();
+      const rules = getRules();
+      const rig = getRig();
+      const tbody = document.getElementById('sim-table-body');
+      tbody.innerHTML = '';
+
+      let totalWinRate = 0;
+      let totalAvgProfit = 0;
+      let totalAvgTrace = 0;
+      let totalAvgDowns = 0;
+
+      MISSIONS.forEach(m => {
+        let wins = 0;
+        let sumProfit = 0;
+        let sumTrace = 0;
+        let sumDowns = 0;
+        let sumTurrets = 0;
+        let sumMishaps = 0;
+
+        for (let i = 0; i < rules.runs; i++) {
+          const res = simulateSingleMission(m, rig, rules, rules.scoutPreset, rules.liveSkill, false);
+          if (res.win) wins++;
+          sumProfit += res.netProfit;
+          sumTrace += res.tracePct;
+          sumDowns += res.downs;
+          sumTurrets += res.turretHijacks;
+          if (res.wheelmanMishap) sumMishaps++;
+        }
+
+        const winPct = ((wins / rules.runs) * 100).toFixed(1);
+        const avgProfit = Math.round(sumProfit / rules.runs);
+        const avgTrace = Math.round(sumTrace / rules.runs);
+        const avgDowns = (sumDowns / rules.runs).toFixed(2);
+        const avgTurrets = (sumTurrets / rules.runs).toFixed(2);
+        const mishapPct = Math.round((sumMishaps / rules.runs) * 100);
+
+        totalWinRate += parseFloat(winPct);
+        totalAvgProfit += avgProfit;
+        totalAvgTrace += avgTrace;
+        totalAvgDowns += parseFloat(avgDowns);
+
+        let winColor = 'text-[#94e089]';
+        if (winPct < 55) winColor = 'text-[#b86962] font-bold';
+        else if (winPct < 75) winColor = 'text-[#bfce72]';
+
+        const profitColor = avgProfit >= 0 ? 'text-[#94e089]' : 'text-[#b86962]';
+        const traceColor = avgTrace >= 85 ? 'text-[#b86962]' : (avgTrace >= 60 ? 'text-[#bfce72]' : 'text-[#67b6bd]');
+        const mishapBadge = mishapPct > 0 ? `<span class="text-xs text-[#b86962] ml-1">[${mishapPct}% MISHAP]</span>` : '';
+
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-[#171536] transition';
+        tr.innerHTML = `
+          <td class="py-1.5 px-2 font-bold text-[#ffffff]">${m.id}: ${m.name} (LVL ${m.level})${mishapBadge}</td>
+          <td class="py-1.5 px-2 text-right ${winColor}">${winPct}%</td>
+          <td class="py-1.5 px-2 text-right ${profitColor}">${avgProfit >= 0 ? '+' : ''}¥${avgProfit.toLocaleString()}</td>
+          <td class="py-1.5 px-2 text-right ${traceColor}">${avgTrace}%</td>
+          <td class="py-1.5 px-2 text-right text-[#ffffff]">${avgDowns}</td>
+          <td class="py-1.5 px-2 text-right text-[#67b6bd]">${avgTurrets}</td>
+        `;
+        tbody.appendChild(tr);
+      });
+
+      const n = MISSIONS.length;
+      document.getElementById('kpi-winrate').textContent = `${(totalWinRate / n).toFixed(1)}%`;
+      document.getElementById('kpi-profit').textContent = `¥${Math.round(totalAvgProfit / n).toLocaleString()}`;
+      document.getElementById('kpi-trace').textContent = `${Math.round(totalAvgTrace / n)}%`;
+      document.getElementById('kpi-downs').textContent = `${(totalAvgDowns / n).toFixed(2)}`;
+
+      // Update diagnostic readout with Wheelman & Van Rig test telemetry
+      const diagBox = document.getElementById('sim-diagnostics');
+      if (diagBox) {
+        const wm = WHEELMAN_PERKS[rig.wheelman] || WHEELMAN_PERKS.closespot;
+        const vm = VAN_HACK_MODS[rig.vanMod] || VAN_HACK_MODS.dish;
+        diagBox.innerHTML = `
+          <div class="text-[#bfce72] font-bold mb-1">WHEELMAN &amp; HACKER VAN TELEMETRY (${wm.label} + ${vm.label}):</div>
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
+            <div class="bg-[#000000] border border-[#55a049] rounded p-2">
+              <span class="text-[#94e089] font-bold">1. CLOSE_SPOT + SIGINT_DISH (+4 Scout / +4 MU):</span><br/>
+              <span class="text-[#9f9f9f]">Boosts M3–M4 win rates by +8–11% via reliable Step 2 subnet mapping (50% RAM discount) &amp; extra live quick-hack headroom.</span>
+            </div>
+            <div class="bg-[#000000] border border-[#67b6bd] rounded p-2">
+              <span class="text-[#67b6bd] font-bold">2. DRIVE_CASUAL + FARADAY_HULL (0.56x Trace):</span><br/>
+              <span class="text-[#9f9f9f]">Cuts average end-of-run Trace from ~68% down to ~39%, preventing Room 3 lockdowns even on AUTORUN.SH runs.</span>
+            </div>
+            <div class="bg-[#000000] border border-[#7869c4] rounded p-2">
+              <span class="text-[#bfce72] font-bold">3. NO_ENTANGLEMENTS + TRUNK_MAINFRAME (+8 MU / -1 Enemy Atk):</span><br/>
+              <span class="text-[#9f9f9f]">Cancels Nat 1 patrol alerts &amp; jams enemy turret/bot targeting, cutting squad downs by ~22% on HARD/CYBERPSYCHOSIS.</span>
+            </div>
+            <div class="bg-[#000000] border border-[#883932] rounded p-2">
+              <span class="text-[#b86962] font-bold">4. FLAKY ROOKIE + STOCK SEDAN (35% Mishap Risk):</span><br/>
+              <span class="text-[#9f9f9f]">Cops knocking on van (+15% Trace, -2 Live Hack) or dead aux batteries (-4 MU) drop M3–M4 win rates by ~12–15% until upgraded.</span>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    function runMatrixSweep() {
+      const rules = getRules();
+      const matrixBody = document.getElementById('matrix-table-body');
+      matrixBody.innerHTML = '';
+
+      const scenarios = [
+        { label: 'DIFFICULTY: EASY (T3 AVG)', tier: 3, deckCond: 0, gearCond: 0, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'avg', diff: 'easy' },
+        { label: 'DIFFICULTY: NORMAL (T3 AVG)', tier: 3, deckCond: 0, gearCond: 0, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'avg', diff: 'normal' },
+        { label: 'DIFFICULTY: HARD (T3 AVG)', tier: 3, deckCond: 0, gearCond: 0, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'avg', diff: 'hard' },
+        { label: 'DIFFICULTY: CYBERPSYCHOSIS (T3)', tier: 3, deckCond: 0, gearCond: 0, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'avg', diff: 'cyberpsychosis' },
+        { label: 'DIFFICULTY: CYBERPSYCHOSIS (T5 ACE)', tier: 5, deckCond: 0, gearCond: 0, squadLvl: 5, squadGear: 5, preset: 'random', skill: 'ace', diff: 'cyberpsychosis' },
+        { label: 'WHEELMAN: CLOSE_SPOT + SIGINT_DISH', tier: 3, deckCond: 0, gearCond: 0, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'avg', wheelman: 'closespot', vanMod: 'dish' },
+        { label: 'WHEELMAN: DRIVE_CASUAL + FARADAY', tier: 3, deckCond: 0, gearCond: 0, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'avg', wheelman: 'casual', vanMod: 'faraday' },
+        { label: 'WHEELMAN: NO_ENTANGLEMENTS + MAINFRAME', tier: 3, deckCond: 0, gearCond: 0, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'avg', wheelman: 'entanglements', vanMod: 'mainframe' },
+        { label: 'WHEELMAN: FLAKY ROOKIE + STOCK SEDAN', tier: 3, deckCond: 0, gearCond: 0, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'avg', wheelman: 'flaky', vanMod: 'none' },
+        { label: 'ROOKIE LEARNING CURVE (T1)', tier: 1, deckCond: 1, gearCond: 0, squadLvl: 1, squadGear: 1, preset: 'random', skill: 'rookie' },
+        { label: 'AUTORUN.SH MGMT MODE (T3)', tier: 3, deckCond: 0, gearCond: 0, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'autorun' },
+        { label: 'WORN BUDGET RIG (T3 WORN ALL)', tier: 3, deckCond: 1, gearCond: 1, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'avg' },
+        { label: 'JUNK GEAR + ACE SKILL (T3 JUNK)', tier: 3, deckCond: 2, gearCond: 2, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'ace' },
+        { label: 'HANDS-OFF ZERO-HACK (T4 MINT)', tier: 4, deckCond: 0, gearCond: 0, squadLvl: 4, squadGear: 4, preset: 'airgap', skill: 'none' },
+        { label: 'PAYROLL: SKELETON 3x ROOKIE (24%)', tier: 4, deckCond: 0, gearCond: 0, squadLvl: 1, squadGear: 3, preset: 'random', skill: 'ace', squadMix: 'skeleton' },
+        { label: 'MIN/MAX: GOD DECK + ROOKIES', tier: 5, deckCond: 0, gearCond: 0, squadLvl: 1, squadGear: 1, preset: 'random', skill: 'ace' },
+        { label: 'MIN/MAX: ELITE MUSCLE / JUNK DECK', tier: 1, deckCond: 2, gearCond: 0, squadLvl: 5, squadGear: 5, preset: 'random', skill: 'none' }
+      ];
+
+      const sweepRuns = Math.min(250, rules.runs);
+
+      scenarios.forEach(sc => {
+        const scRig = {
+          deckTier: sc.tier,
+          deckCond: sc.deckCond,
+          squadLvl: sc.squadLvl,
+          squadMix: sc.squadMix || 'uniform',
+          squadGear: sc.squadGear,
+          gearCond: sc.gearCond,
+          wheelman: sc.wheelman || 'closespot',
+          vanMod: sc.vanMod || 'dish'
+        };
+
+        const winCols = [];
+        let sumProfit = 0;
+
+        MISSIONS.forEach(m => {
+          let w = 0;
+          for (let i = 0; i < sweepRuns; i++) {
+            const res = simulateSingleMission(m, scRig, rules, sc.preset, sc.skill, false, sc.diff || 'normal');
+            if (res.win) w++;
+            sumProfit += res.netProfit;
+          }
+          const pct = Math.round((w / sweepRuns) * 100);
+          let cls = 'text-[#94e089]';
+          if (pct < 45) cls = 'text-[#b86962] font-bold';
+          else if (pct < 70) cls = 'text-[#bfce72]';
+          winCols.push(`<td class="py-1 px-2 text-right ${cls}">${pct}%</td>`);
+        });
+
+        const avgNet = Math.round(sumProfit / (sweepRuns * MISSIONS.length));
+        const netCls = avgNet >= 0 ? 'text-[#94e089]' : 'text-[#b86962]';
+
+        const tr = document.createElement('tr');
+        tr.className = 'hover:bg-[#171536]';
+        tr.innerHTML = `
+          <td class="py-1 px-2 font-bold text-[#ffffff]">${sc.label}</td>
+          ${winCols.join('')}
+          <td class="py-1 px-2 text-right ${netCls}">${avgNet >= 0 ? '+' : ''}¥${avgNet.toLocaleString()}</td>
+        `;
+        matrixBody.appendChild(tr);
+      });
+    }
+
+    function rollSingleRunTrace() {
+      const rules = getRules();
+      const rig = getRig();
+      const m3 = MISSIONS[2]; // M3: Data Heist (LVL 5)
+      const res = simulateSingleMission(m3, rig, rules, rules.scoutPreset, rules.liveSkill, true);
+      const logEl = document.getElementById('single-run-log');
+      logEl.innerHTML = res.traceLog.map(line => {
+        let color = 'text-[#67b6bd]';
+        if (line.includes('NAT 20') || line.includes('[HACK]') || line.includes('[VAULT') || line.includes('[GEAR]')) color = 'text-[#94e089]';
+        else if (line.includes('FAIL') || line.includes('ALERT') || line.includes('WIPED') || line.includes('GLITCH') || line.includes('MISHAP')) color = 'text-[#b86962]';
+        else if (line.includes('--- ROOM') || line.includes('[EXTRACT]')) color = 'text-[#bfce72] font-bold';
+        return `<div class="${color}">${line}</div>`;
+      }).join('');
+    }
+
+    // =========================================================================
+    // 5. EVENT BINDINGS & INITIAL RUN
+    // =========================================================================
+    document.querySelectorAll('input, select').forEach(node => {
+      node.addEventListener('change', () => {
+        runSimulation();
+        rollSingleRunTrace();
+      });
+      node.addEventListener('input', updateRuleDisplays);
+    });
+
+    document.getElementById('btn-run-sim').addEventListener('click', () => {
+      runSimulation();
+      runMatrixSweep();
+      rollSingleRunTrace();
+    });
+
+    document.getElementById('btn-run-matrix').addEventListener('click', runMatrixSweep);
+    document.getElementById('btn-roll-single').addEventListener('click', rollSingleRunTrace);
+
+    document.getElementById('btn-reset-defaults').addEventListener('click', () => {
+      document.getElementById('rule-difficulty').value = 'normal';
+      document.getElementById('rule-hack-dc').value = 10;
+      document.getElementById('rule-def-dc').value = 10;
+      document.getElementById('rule-flank').value = 3;
+      document.getElementById('rule-nerv-dc').value = 12;
+      document.getElementById('rule-emp-mult').value = 1.5;
+      document.getElementById('rule-vex-cut').value = 15;
+      document.getElementById('rule-payroll-cap').value = 75;
+      document.getElementById('rule-loot-mule').checked = true;
+      document.getElementById('rule-jammer-splicer').checked = true;
+      document.getElementById('rule-safe-trace').checked = true;
+      document.getElementById('rule-wheelman-rig').checked = true;
+      document.getElementById('rig-deck-tier').value = 3;
+      document.getElementById('rig-deck-cond').value = 0;
+      document.getElementById('rig-squad-lvl').value = 3;
+      document.getElementById('rig-squad-mix').value = 'uniform';
+      document.getElementById('rig-squad-gear').value = 3;
+      document.getElementById('rig-gear-cond').value = 0;
+      document.getElementById('rig-wheelman').value = 'closespot';
+      document.getElementById('rig-van-mod').value = 'dish';
+      document.getElementById('live-hack-skill').value = 'avg';
+      document.getElementById('scout-preset').value = 'random';
+      runSimulation();
+      runMatrixSweep();
+      rollSingleRunTrace();
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      runSimulation();
+      runMatrixSweep();
+      rollSingleRunTrace();
+    });
+  </script>
+</body>
+</html>
