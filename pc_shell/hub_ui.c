@@ -33,7 +33,7 @@ enum {
     A_HANDLE, A_SKILL, A_DIFFICULTY, A_START,
     A_SLEEP, A_TITLE,
     A_OFFER,                 /* arg: board slot, HUB_OFFERS = story         */
-    A_ACCEPT, A_DROP,
+    A_ACCEPT, A_DROP, A_ROLL,
     A_CATEGORY,              /* arg: GEAR_*                                 */
     A_CONDITION, A_BUY_GEAR, /* arg: tier                                   */
     A_BUY_ITEM, A_SELL,
@@ -397,6 +397,9 @@ static void build_brief(HubApp *app)
         BLANK();
     }
     if (same_job(c, o)) {
+        if (crew_count(c)) {
+            add(A_ROLL, 0, C_LGREEN, "ROLL OUT");
+        }
         add(A_DROP, 0, C_LRED, app->confirm == A_DROP ? "PRESS AGAIN TO DROP IT"
                                                       : "DROP THIS JOB");
     } else if (c->job.active) {
@@ -409,9 +412,6 @@ static void build_brief(HubApp *app)
     money_info(c, o);
     if (!crew_count(c)) {
         info(C_LRED, "YOU HAVE NO CREW. SEE SLICK-RICK.");
-    }
-    if (same_job(c, o)) {
-        info(C_MGREY, "THE MISSION ITSELF ARRIVES IN PHASE 3.");
     }
 }
 
@@ -959,7 +959,8 @@ static void back(HubApp *app)
     static const uint8_t parent[SCR_COUNT] = {
         SCR_TITLE, SCR_TITLE, SCR_HUB, SCR_HUB, SCR_BOARD, SCR_HUB,
         SCR_MARKET, SCR_MARKET, SCR_MARKET, SCR_HUB, SCR_GARAGE, SCR_HUB,
-        SCR_PATCH, SCR_HUB, SCR_HUB, SCR_CREW, SCR_MERC, SCR_TITLE
+        SCR_PATCH, SCR_HUB, SCR_HUB, SCR_CREW, SCR_MERC, SCR_TITLE,
+        SCR_MISSION
     };
 
     if (app->screen == SCR_HUB || app->screen == SCR_TITLE) {
@@ -1097,8 +1098,8 @@ static void activate(HubApp *app, const Row *r)
             go(app, SCR_BRIEF);
             app->cursor[SCR_BRIEF] = 255;         /* settle on an action */
             build(app);
-            while (menu.row[app->cursor[SCR_BRIEF]].act == A_BACK &&
-                   app->cursor[SCR_BRIEF] > 0 &&
+            /* The first of the actions: take it, or roll out. */
+            while (app->cursor[SCR_BRIEF] > 0 &&
                    menu.row[app->cursor[SCR_BRIEF] - 1].act != A_TEXT) {
                 --app->cursor[SCR_BRIEF];
             }
@@ -1116,6 +1117,12 @@ static void activate(HubApp *app, const Row *r)
             say(app, "JOB DROPPED.");
             save(app);
         }
+        break;
+    case A_ROLL:
+        mission_ui_begin(&app->mission, c);
+        app->screen = SCR_MISSION;
+        app->confirm = 0;
+        save(app);                       /* the dice have moved on */
         break;
     case A_CATEGORY:
         app->kind = r->arg;
@@ -1220,6 +1227,28 @@ static void debug_win(HubApp *app)
     save(app);
 }
 
+/* --- out on the job ------------------------------------------------------- */
+
+/* Keep the game once the job is settled, and come home when told. */
+static void after_mission(HubApp *app, uint8_t view_before)
+{
+    const Tally *t = &app->mission.tally;
+
+    if (view_before != MV_TALLY && app->mission.view == MV_TALLY) {
+        say(app, t->won ? "JOB DONE." : "THE JOB WENT BAD.");
+        if (t->act_done) {
+            say(app, "ACT %u COMPLETE.", t->act_done);
+        }
+        save(app);
+    }
+    if (app->mission.done) {
+        app->mission.done = 0;
+        app->screen = SCR_HUB;
+        app->cursor[SCR_HUB] = 0;
+        app->scroll = 0;
+    }
+}
+
 /* --- input ---------------------------------------------------------------- */
 
 void hub_ui_init(HubApp *app, const char *save_path, uint16_t new_seed)
@@ -1245,6 +1274,14 @@ void hub_ui_key(HubApp *app, int key, char ch)
     Row *r;
     int sel, step;
     size_t len;
+
+    if (app->screen == SCR_MISSION) {
+        uint8_t before = app->mission.view;
+
+        mission_ui_key(&app->mission, &app->c, key, ch);
+        after_mission(app, before);
+        return;
+    }
 
     build(app);
     sel = app->cursor[app->screen];
@@ -1349,6 +1386,14 @@ void hub_ui_hover(HubApp *app, int x, int y)
 void hub_ui_tick(HubApp *app)
 {
     ++app->tick;
+    if (app->screen == SCR_MISSION) {
+        uint8_t before = app->mission.view;
+
+        mission_ui_frame(&app->mission, &app->c, app->pad_held,
+                         app->pad_tapped);
+        after_mission(app, before);
+    }
+    app->pad_tapped = 0;
 }
 
 void hub_ui_click(HubApp *app, int x, int y)
@@ -1360,6 +1405,13 @@ void hub_ui_click(HubApp *app, int x, int y)
             hub_ui_hover(app, x, y);
             hub_ui_key(app, UI_OK, 0);
         }
+        return;
+    }
+    if (app->screen == SCR_MISSION) {
+        uint8_t before = app->mission.view;
+
+        mission_ui_click(&app->mission, &app->c, x, y);
+        after_mission(app, before);
         return;
     }
     build(app);
@@ -1377,6 +1429,9 @@ void hub_ui_click(HubApp *app, int x, int y)
 
 const char *hub_ui_selected(HubApp *app)
 {
+    if (app->screen == SCR_MISSION) {
+        return mission_ui_selected(&app->mission, &app->c);
+    }
     build(app);
     return menu.row[app->cursor[app->screen]].text;
 }
@@ -1414,6 +1469,10 @@ void hub_ui_draw(HubApp *app)
 {
     int i, sel, shown;
 
+    if (app->screen == SCR_MISSION) {
+        mission_ui_draw(&app->mission, &app->c);
+        return;
+    }
     build(app);
     sel = app->cursor[app->screen];
 

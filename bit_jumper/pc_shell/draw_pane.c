@@ -529,7 +529,8 @@ static void draw_result(const Shell *sh)
              r->junk_glitched ? " GLITCH" : "");
     centred(102, buf, r->trace_delta ? C_LRED : C_MGREY);
     if (sh->phase_ticks > RESTART_DELAY) {
-        centred(116, "UP/FIRE TO RETRY", C_MGREY);
+        centred(116, sh->result_hint ? sh->result_hint : "UP/FIRE TO RETRY",
+                C_MGREY);
     }
 }
 

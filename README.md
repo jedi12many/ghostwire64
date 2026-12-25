@@ -7,8 +7,8 @@ hack the building while your hired squad fights through it.
 | Folder | Contents |
 | :--- | :--- |
 | `bit_jumper/` | The hacking minigame, playable (Phase 1). See its README. |
-| `core/` | `procgen` (contracts), `campaign` (crew, rig, van, saves), `hub` (board, shops, hiring) and `story`. Portable C99. |
-| `pc_shell/` | The Dead Drop hub screens and the save file. |
+| `core/` | `procgen` (contracts), `campaign` (crew, rig, van, saves), `hub` (board, shops, hiring), `story`, `mission` (the job itself) and `story_maps`. Portable C99. |
+| `pc_shell/` | The Dead Drop hub screens, the mission screen and the save file. |
 | `tests/`, `tools/` | Tests and a sample-contract printer. |
 
 ## The Dead Drop
@@ -36,13 +36,42 @@ sound.
 
 Some of the design's longer lines are shortened or split to fit 40 columns.
 
-Missions are not built yet (Phase 3), so to try the later parts of the game use
-the debug build. F5 wins the job you hold, F6 adds nuyen, F7 adds Street Cred.
-It writes to the same save file.
+To try the later parts of the game quickly, use the debug build. F5 wins the job
+you hold, F6 adds nuyen, F7 adds Street Cred. It writes to the same save file.
 
 ```powershell
 make debug
 ```
+
+## A job
+
+Take a contract, then open it again from the board and pick **Roll out**.
+
+1. **At the curb.** See what your wheelman has got you into, then scout the site
+   with Bit Jumper, let `AUTORUN.SH` do it, or send the crew in blind. A scout
+   that lands halves the RAM cost of every hack inside.
+2. **Room by room.** The crew fights on its own: the first two seats hold cover,
+   the other two flank. Each turn you choose one thing: watch, play a quick-hack
+   (`IFF_FLIP`, `OPTIC_GLITCH`, `SERVO_LOCK`), spend a gadget, or pull them out.
+3. **Debrief.** Contract pay and vault, less the fixer, the crew and the medics.
+
+At the deck, Up jacks in, Esc backs out before you jack in (and jacks out
+after), and A runs `AUTORUN.SH`. The last part of each story act has its own
+rule: a time limit, a broadcast console to hold, a captive to walk out, an
+air-gapped vault, and a two-phase boss.
+
+There is no after-action ledger yet (milestone 3B): no loot drops and no prizes
+for finishing an act (the cash bonus is paid). For now trace cools by a flat 25
+after each job.
+
+### Balance
+
+`make balance` prints win rates for a bot netrunner. On NORMAL, a crew of four
+geared to the job's security level wins 92 to 100 times in 100, which is
+easier than the design's 75 to 85. With gear a tier behind, it wins far less
+often from SEC 3 up. Holding matched gear to the design's figure made HARD and
+above nearly unwinnable, so this is a middle setting. The knobs are at the top of
+`core/mission.c`.
 
 ### Placeholders to review
 
@@ -57,9 +86,15 @@ The design documents do not cover these, so they are stand-ins:
 | Story | Split into 2 or 3 parts per act; part names and dialog are drafts |
 | Fourth district | Opens after Act III (the documents only name what Acts I and II open) |
 | Fixer cut on story jobs | The broker's usual cut |
+| Story sites | Room layouts and room names are drafts, in `core/story_maps.c` |
+| Cover and breathers | Cover is +2 to be hit; mercs recover a quarter of their HP between rooms (the simulator has neither) |
+| Enemy strength | A per-security-level percentage evens out the simulator's swings |
+| Captive (Act III) | One captive with 18 HP, not three, and no merc gives up a seat |
+| Turned turret | Fires once on its owners, then burns out |
+| Deck heat | Not used in missions |
 
-Act bonuses are shown but not yet paid out; that belongs to the Phase 3
-after-action ledger. Patch also sells some chips that acts award.
+Not yet done from the design: the Omni-Bank turret's twin gatling and Tactical
+Weave's bonus against melee. Patch also sells some chips that acts award.
 
 ## Tests
 

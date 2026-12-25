@@ -22,6 +22,11 @@ typedef struct {
     uint8_t strike_ticks;    /* highlight on the Sys-Op's last target       */
     uint8_t track_ticks;     /* show the new .SID name for a moment         */
 
+    /* A parent game may reword these; 0 keeps the minigame's own. */
+    const char *cool_label;  /* the two counts on the bottom rail           */
+    const char *cap_label;
+    const char *result_hint; /* under a result, once it can be dismissed    */
+    const char *nuyen_text;  /* for a purse too big for UiState.nuyen       */
 } Shell;
 
 /* Pane rectangle on the 320x200 screen. */

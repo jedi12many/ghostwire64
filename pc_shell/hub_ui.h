@@ -8,20 +8,14 @@
 #include <stdint.h>
 
 #include "hub.h"
-
-enum UiKey {
-    UI_UP, UI_DOWN, UI_LEFT, UI_RIGHT, UI_OK, UI_BACK,
-    UI_CHAR,                 /* typing: the character comes with it         */
-    UI_ERASE,
-    UI_DEBUG_WIN,            /* these three work only with app->debug       */
-    UI_DEBUG_CASH,
-    UI_DEBUG_CRED
-};
+#include "mission_ui.h"
+#include "ui_keys.h"
 
 enum UiScreen {
     SCR_TITLE, SCR_CREATE, SCR_HUB, SCR_BOARD, SCR_BRIEF, SCR_MARKET,
     SCR_GEAR, SCR_ORDNANCE, SCR_SELL, SCR_GARAGE, SCR_REPAIR, SCR_PATCH,
     SCR_LOADOUT, SCR_RICK, SCR_CREW, SCR_MERC, SCR_PICK, SCR_OPTIONS,
+    SCR_MISSION,             /* out on the job: mission_ui.c has it        */
     SCR_COUNT
 };
 
@@ -58,6 +52,10 @@ typedef struct {
     uint32_t save_nuyen;
     char note[24];           /* replaces the title status line              */
     uint32_t tick;           /* 60 Hz, for the animation                    */
+
+    MissionUi mission;       /* SCR_MISSION                                 */
+    uint8_t pad_held;        /* BJ_IN_*, set by the platform every frame,   */
+    uint8_t pad_tapped;      /* for the minigame; the tick takes the taps   */
 
     char log[2][UI_LOG_COLS + 1];
     const char *save_path;

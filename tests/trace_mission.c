@@ -1,0 +1,132 @@
+/* Plays a handful of jobs, to compare the PC build with the 6502 one. Every
+ * hack is run by AUTORUN.SH, so the minigame's own dice are in it too. */
+#include <stdio.h>
+
+#include "mission.h"
+
+static Campaign c;
+static Mission m;
+
+static void hack(BitJumperResult *r, uint8_t context)
+{
+    static BitJumperConfig cfg;
+
+    mission_hack_config(&m, &c, &cfg, context);
+    bit_jumper_init(&cfg);
+    bit_jumper_autorun();
+    *r = bj_result;
+}
+
+static uint8_t pick(void)
+{
+    static const uint8_t order[] = {
+        DO_CONSOLE, DO_BATTERY, DO_IFF, DO_SERVO, DO_OPTIC, DO_SPIKE,
+        DO_JAMMER
+    };
+    uint8_t i;
+
+    for (i = 0; i < sizeof order; ++i) {
+        if (mission_can(&m, &c, order[i]) && (m.turn & 1) == 0) {
+            return order[i];
+        }
+    }
+    return DO_WATCH;
+}
+
+static void show(void)
+{
+    uint8_t i;
+
+    printf("r%u t%u p%u ram%u tr%u :", m.room, m.turn, m.phase, m.ram,
+           c.trace);
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        printf(" %u", c.squad[i].hp);
+    }
+    printf(" /");
+    for (i = 0; i < MIS_FOES; ++i) {
+        printf(" %u", m.foe[i].hp);
+    }
+    printf(" /%u %u :", m.turret_hp, m.vip_hp);
+    for (i = 0; i < m.events; ++i) {
+        printf(" %u.%u.%u.%u", m.event[i].type, m.event[i].a, m.event[i].b,
+               m.event[i].v);
+    }
+    printf("\n");
+}
+
+static void job(uint8_t n)
+{
+    static BitJumperResult r;
+    static Tally t;
+    static const char *name[4] = { "A", "B", "C", "D" };
+    static const uint8_t act[6] = { 0, 0, 1, 3, 4, 5 };
+    static const uint8_t part[6] = { 0, 0, 1, 2, 1, 2 };
+    static const uint8_t sec[6] = { 2, 8, 2, 6, 8, 10 };
+    static const uint8_t corp[6] = { 0, 3, 0, 2, 3, 3 };
+    uint8_t i, level = (uint8_t)((sec[n] + 1) / 2), guard = 0;
+
+    campaign_new(&c, "TRACE", BJ_SKILL_CARRIER_STAB,
+                 (uint8_t)(n == 1 ? DIFF_HARD : DIFF_EASY),
+                 (uint16_t)(0x1234u + n));
+    c.vehicle.chassis = 2;
+    c.deck.gear = PG_GEAR(GEAR_DECK, level, BJ_COND_WORN);
+    c.deck.roms |= (1u << ROM_OPTIC_GLITCH) | (1u << ROM_SERVO_LOCK);
+    for (i = 0; i < 4; ++i) {
+        campaign_hire(&c, name[i], level);
+        c.squad[i].weapon = PG_GEAR(GEAR_WEAPON, level,
+                                    n == 1 ? BJ_COND_JUNK : BJ_COND_MINT);
+        c.squad[i].armor = PG_GEAR(GEAR_ARMOR, level, BJ_COND_MINT);
+    }
+    for (i = 1; i < ITEM_COUNT; ++i) {
+        c.items[i] = 2;
+    }
+    c.job.active = 1;
+    c.job.corp = corp[n];
+    c.job.sec = sec[n];
+    c.job.seed = (uint16_t)(77u * n + 5u);
+    c.job.story = act[n];
+    if (act[n]) {
+        c.story_done = (uint8_t)(act[n] - 1);
+        c.story_active = 1;
+        c.story_part = part[n];
+    }
+
+    mission_start(&m, &c);
+    printf("job %u: ram %u mishap %u rule %u rooms %u\n", n, m.ram,
+           c.vehicle.mishap, m.rule, m.def.room_count);
+    hack(&r, BJ_CTX_PRE_SCOUT);
+    mission_scout(&m, &c, &r);
+    printf("scout %u %u mapped %u alert %u\n", r.raw_d20, r.outcome_tier,
+           m.mapped, m.alert);
+    while ((m.phase == MIS_COMBAT || m.phase == MIS_CLEARED) && ++guard < 80) {
+        if (m.phase == MIS_CLEARED) {
+            mission_next_room(&m, &c);
+        } else {
+            uint8_t a = pick();
+
+            if (mission_is_hack(a)) {
+                hack(&r, BJ_CTX_LIVE_HACK);
+                mission_turn(&m, &c, a, &r);
+            } else {
+                mission_turn(&m, &c, a, 0);
+            }
+        }
+        show();
+    }
+    mission_settle(&m, &c, &t);
+    printf("won %u pay %lu %lu %lu cuts %lu %lu %lu nuyen %lu\n", t.won,
+           (unsigned long)t.pay, (unsigned long)t.vault,
+           (unsigned long)t.bonus, (unsigned long)t.fixer,
+           (unsigned long)t.crew, (unsigned long)t.medivac,
+           (unsigned long)c.nuyen);
+}
+
+int main(void)
+{
+    uint8_t n;
+
+    for (n = 0; n < 6; ++n) {
+        job(n);
+    }
+    return 0;
+}

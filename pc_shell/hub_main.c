@@ -7,7 +7,7 @@
  *   --mute          no sound
  *   --keys LIST     press keys before showing anything, comma separated:
  *                   up down left right ok back erase win cash cred
- *                   type:TEXT
+ *                   type:TEXT, jump (tap Up at the deck), wait:FRAMES
  *   --shot PATH     write a picture and exit, without opening a window
  */
 #include <stdio.h>
@@ -34,9 +34,13 @@ static void audio_frame(void)
     sid_audio_tick(0);
 }
 
-/* The title tune plays on the title and options screens only. */
+/* The title tune plays on the title and options screens, and the deck's own
+ * tune while a hack is on. */
 static uint8_t wanted_track(void)
 {
+    if (app.screen == SCR_MISSION && mission_ui_hacking(&app.mission)) {
+        return app.c.deck.sid_track;
+    }
     return app.screen == SCR_TITLE || app.screen == SCR_OPTIONS
         ? app.title_track : BJ_SID_SFX_ONLY;
 }
@@ -72,6 +76,18 @@ static void script(const char *list)
         n = strcspn(list, ",");
         snprintf(word, sizeof word, "%.*s", (int)n, list);
         list += n + (list[n] == ',');
+        if (!strcmp(word, "jump")) {
+            app.pad_tapped = BJ_IN_UP;
+            hub_ui_tick(&app);
+            hub_ui_tick(&app);
+            continue;
+        }
+        if (!strncmp(word, "wait:", 5)) {
+            for (i = (size_t)atoi(word + 5); i; --i) {
+                hub_ui_tick(&app);
+            }
+            continue;
+        }
         if (!strncmp(word, "type:", 5)) {
             for (i = 5; word[i]; ++i) {
                 hub_ui_key(&app, UI_CHAR, word[i]);
@@ -117,6 +133,42 @@ static int screenshot(const char *path)
     ok = ExportImage(big, path);
     UnloadImage(big);
     return ok ? 0 : 1;
+}
+
+/* The minigame wants to know what is held down, not just what was pressed. */
+static void read_pad(void)
+{
+    static const struct {
+        int key, alt, pad;
+        uint8_t bit;
+    } binds[] = {
+        { KEY_UP, KEY_W, GAMEPAD_BUTTON_LEFT_FACE_UP, BJ_IN_UP },
+        { KEY_DOWN, KEY_S, GAMEPAD_BUTTON_LEFT_FACE_DOWN, BJ_IN_DOWN },
+        { KEY_LEFT, KEY_A, GAMEPAD_BUTTON_LEFT_FACE_LEFT, BJ_IN_LEFT },
+        { KEY_RIGHT, KEY_D, GAMEPAD_BUTTON_LEFT_FACE_RIGHT, BJ_IN_RIGHT },
+        { KEY_SPACE, KEY_F, GAMEPAD_BUTTON_RIGHT_FACE_DOWN, BJ_IN_FIRE },
+        { KEY_ENTER, KEY_KP_ENTER, GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
+          BJ_IN_FIRE },
+        { KEY_ESCAPE, KEY_ESCAPE, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
+          BJ_IN_ABORT }
+    };
+    size_t i;
+    int pad = IsGamepadAvailable(0);
+
+    app.pad_held = 0;
+    for (i = 0; i < sizeof binds / sizeof binds[0]; ++i) {
+        if (IsKeyDown(binds[i].key) || IsKeyDown(binds[i].alt) ||
+            (pad && IsGamepadButtonDown(0, binds[i].pad))) {
+            app.pad_held |= binds[i].bit;
+        }
+        if (IsKeyPressed(binds[i].key) || IsKeyPressed(binds[i].alt) ||
+            (pad && IsGamepadButtonPressed(0, binds[i].pad))) {
+            app.pad_tapped |= binds[i].bit;
+        }
+    }
+    if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+        app.pad_held |= BJ_IN_FIRE;
+    }
 }
 
 /* Moving and erasing repeat when held; choosing must not, or holding Enter
@@ -254,6 +306,7 @@ int main(int argc, char **argv)
             applied = scale;
         }
         read_input(scale);
+        read_pad();
         hub_ui_tick(&app);
         if (sound && wanted_track() != playing) {
             playing = wanted_track();

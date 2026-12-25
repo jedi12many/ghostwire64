@@ -416,8 +416,7 @@ static void test_screens(void)
     CHECK(strstr(hub_ui_selected(&app), "TAKE THE JOB"));
     key(UI_OK);
     CHECK(app.c.job.active);
-    CHECK(strstr(hub_ui_selected(&app), "DROP") ||
-          strstr(hub_ui_selected(&app), "BACK"));
+    CHECK(strstr(hub_ui_selected(&app), "ROLL OUT"));
     key(UI_BACK);
     key(UI_BACK);
     CHECK(app.screen == SCR_HUB);
@@ -484,6 +483,134 @@ static void test_screens(void)
     CHECK(app.screen == SCR_HUB && !strcmp(app.c.netrunner.handle, "ZERO"));
 }
 
+static void frames(int n)
+{
+    while (n--) {
+        hub_ui_tick(&app);
+    }
+    hub_ui_draw(&app);
+}
+
+static void tap(uint8_t bits)
+{
+    app.pad_tapped = bits;
+    frames(2);
+}
+
+/* Hire three, take Vex's first job and drive up to it. */
+static void roll_out(uint16_t seed)
+{
+    int i;
+
+    remove(SAVE);
+    hub_ui_init(&app, SAVE, seed);
+    CHECK(choose("NEW GAME"));
+    CHECK(choose("JACK IN"));
+    CHECK(choose("SLICK-RICK"));
+    for (i = 0; i < 6; ++i) {
+        key(UI_OK);
+        key(UI_DOWN);
+    }
+    key(UI_BACK);
+    CHECK(choose("CONTRACT BOARD"));
+    CHECK(choose("VEX"));
+    CHECK(choose("TAKE THE JOB"));
+    CHECK(choose("ROLL OUT"));
+    CHECK(app.screen == SCR_MISSION && app.mission.m.phase == MIS_SCOUT);
+    CHECK(saved_matches());
+}
+
+/* Sit in the van until the job is over, then settle and come home. */
+static void sit_it_out(void)
+{
+    uint32_t won = app.c.contracts_won;
+    uint16_t day = app.c.day;
+    int i;
+
+    for (i = 0; i < 200 && app.mission.view != MV_TALLY; ++i) {
+        if (app.mission.view == MV_FEED) {
+            key(UI_OK);                       /* skip the playback */
+        } else if (app.mission.m.phase == MIS_CLEARED) {
+            CHECK(choose("PUSH ON"));
+        } else if (app.mission.m.phase == MIS_COMBAT) {
+            CHECK(choose("WATCH"));
+        } else {
+            CHECK(choose("DEBRIEF"));
+        }
+    }
+    CHECK(app.mission.view == MV_TALLY);
+    CHECK(!app.c.job.active && app.c.day == day + 1);
+    CHECK(app.c.contracts_won == won + app.mission.tally.won);
+    CHECK(saved_matches());
+    CHECK(choose("BACK TO THE DEAD DROP"));
+    CHECK(app.screen == SCR_HUB);
+}
+
+static void test_mission_screens(void)
+{
+    uint8_t ram;
+    int i;
+
+    /* The macro does the scouting. */
+    roll_out(11);
+    CHECK(choose("AUTORUN"));
+    CHECK(app.mission.view == MV_HACK && bj_result.used_autorun);
+    key(UI_OK);
+    CHECK(app.mission.view == MV_MENU && app.mission.m.phase == MIS_COMBAT);
+    sit_it_out();
+
+    /* Playing the scout by hand: back out once, then jack in and let go. */
+    roll_out(12);
+    CHECK(choose("JACK IN"));
+    CHECK(app.mission.view == MV_HACK && app.mission.sh.phase == PHASE_READY);
+    frames(30);
+    CHECK(app.mission.sh.phase == PHASE_READY);     /* waits for the player */
+    key(UI_BACK);
+    CHECK(app.mission.view == MV_MENU && app.mission.m.phase == MIS_SCOUT);
+    CHECK(choose("JACK IN"));
+    frames(2);
+    tap(BJ_IN_UP);
+    CHECK(app.mission.sh.phase == PHASE_RUN);
+    for (i = 0; i < 4000 && app.mission.sh.phase == PHASE_RUN; ++i) {
+        frames(1);
+    }
+    CHECK(app.mission.sh.phase == PHASE_RESULT);
+    frames(120);
+    tap(BJ_IN_FIRE);
+    CHECK(app.mission.view == MV_MENU && app.mission.m.phase == MIS_COMBAT);
+
+    /* A live hack spends RAM either way. */
+    ram = app.mission.m.ram;
+    if (mission_can(&app.mission.m, &app.c, DO_IFF)) {
+        CHECK(choose("IFF_FLIP"));
+        CHECK(app.mission.view == MV_HACK);
+        hub_ui_key(&app, UI_CHAR, 'a');
+        frames(2);
+        key(UI_OK);
+        CHECK(app.mission.m.ram < ram);
+    }
+
+    /* Pulling out takes two presses. */
+    if (app.mission.view == MV_FEED) {
+        key(UI_OK);
+    }
+    if (app.mission.m.phase == MIS_COMBAT) {
+        CHECK(choose("PULL THEM OUT"));
+        CHECK(app.mission.m.phase == MIS_COMBAT);
+        key(UI_OK);
+        CHECK(app.mission.m.phase == MIS_LOST);
+    }
+    sit_it_out();
+
+    /* Going in blind. */
+    roll_out(13);
+    CHECK(choose("BLIND"));
+    CHECK(app.mission.m.phase == MIS_COMBAT && !app.mission.m.mapped);
+    sit_it_out();
+    remove(SAVE);
+    remove(SAVE ".cfg");
+}
+
 /* Mash keys and clicks; every state reached must still save and load. */
 static void test_random_play(void)
 {
@@ -509,6 +636,15 @@ static void test_random_play(void)
             hub_ui_click(&app, rand() % SCREEN_W, rand() % SCREEN_H);
         } else {
             hub_ui_key(&app, k, 0);
+        }
+        if (app.screen == SCR_MISSION) {       /* the deck needs time */
+            if (rand() % 3 == 0) {
+                hub_ui_key(&app, UI_CHAR, 'a');
+            }
+            app.pad_tapped = rand() % 4 ? 0 : BJ_IN_UP;
+            for (n = (uint16_t)(rand() % 40); n; --n) {
+                hub_ui_tick(&app);
+            }
         }
         app.quit = 0;
         seen[app.screen] = 1;
@@ -538,6 +674,7 @@ int main(void)
     test_shops();
     test_software();
     test_screens();
+    test_mission_screens();
     test_random_play();
     if (failures) {
         printf("%d hub checks failed\n", failures);

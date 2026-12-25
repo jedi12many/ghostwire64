@@ -25,7 +25,7 @@ static void draw_top(const Shell *sh)
     snprintf(buf, sizeof buf, "R%u", ui->rep);
     gfx_cells(17, 0, buf, C_CYAN, C_BLUE);
     snprintf(buf, sizeof buf, GLYPH_YEN "%u", (unsigned)ui->nuyen);
-    gfx_cells(21, 0, buf, C_YELLOW, C_BLUE);
+    gfx_cells(21, 0, sh->nuyen_text ? sh->nuyen_text : buf, C_YELLOW, C_BLUE);
     gfx_cells(27, 0, ui->arc, C_LGREEN, C_BLUE);
     gfx_cells(33, 0, "T", hot ? C_LRED : C_LBLUE, C_BLUE);
     bar(34 * 8, 0, 23, ui->trace_pct, 100, hot ? C_LRED : C_ORANGE);
@@ -80,8 +80,11 @@ static void draw_slot(const Shell *sh, int slot, int row)
         snprintf(buf, sizeof buf, "%d %-5s%2d/%-2d", slot, r->name, r->hp,
                  r->hp_max);
         gfx_cells(28, row, buf, fg, bg);
-        snprintf(buf, sizeof buf, " %-6s", r->hp ? r->intent : "DOWN");
-        gfx_cells(28, row + 1, buf, r->hp ? C_CYAN : C_LRED, C_BLACK);
+        /* No hp_max means nobody is in the slot. */
+        snprintf(buf, sizeof buf, " %-6s",
+                 r->hp || !r->hp_max ? r->intent : "DOWN");
+        gfx_cells(28, row + 1, buf,
+                  r->hp ? C_CYAN : r->hp_max ? C_LRED : C_DGREY, C_BLACK);
         bar(35 * 8 + 4, (row + 1) * 8, 34, r->hp, r->hp_max, color);
     }
 }
@@ -119,16 +122,18 @@ static void draw_bottom(const Shell *sh)
 
     gfx_rect(0, 176, SCREEN_W, 8, C_BLUE);
     gfx_text(0, 176, "MU", C_WHITE);
-    bar(2 * 8, 176, 46, ui->mu_used, ui->mu_max, C_CYAN);
+    bar(2 * 8, 176, 34, ui->mu_used, ui->mu_max, C_CYAN);
     snprintf(buf, sizeof buf, "%u/%u", ui->mu_used, ui->mu_max);
-    gfx_text(8 * 8, 176, buf, C_WHITE);
+    gfx_text(6 * 8 + 4, 176, buf, C_WHITE);   /* room for "40/40" */
     gfx_text(12 * 8, 176, "HEAT", hot ? C_LRED : C_WHITE);
     bar(16 * 8, 176, 38, ui->heat_pct, 100, hot ? C_LRED : C_ORANGE);
     snprintf(buf, sizeof buf, "%u%%", ui->heat_pct);
     gfx_text(21 * 8, 176, buf, C_WHITE);
-    snprintf(buf, sizeof buf, "COOL:%u", ui->cool);
+    snprintf(buf, sizeof buf, "%s:%u",
+             sh->cool_label ? sh->cool_label : "COOL", ui->cool);
     gfx_text(27 * 8, 176, buf, C_LGREEN);
-    snprintf(buf, sizeof buf, "CAP:%u", ui->cap);
+    snprintf(buf, sizeof buf, "%s:%u",
+             sh->cap_label ? sh->cap_label : "CAP", ui->cap);
     gfx_text(34 * 8, 176, buf, C_YELLOW);
 
     gfx_rect(0, 184, SCREEN_W, 16, C_BLACK);

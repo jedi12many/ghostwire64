@@ -3,7 +3,8 @@
 #
 #   make run        The Dead Drop hub (build Raylib first: see bit_jumper/)
 #   make debug      the same, with F5 win job, F6 cash, F7 Street Cred
-#   make test       mission generator, campaign, hub and save tests
+#   make balance    mission win rates by security level
+#   make test       generator, campaign, hub, save and mission tests
 #   make contracts  print ten sample contracts
 #   make check6502  compile for the C64 and compare PC runs with sim65
 #   make clean
@@ -20,13 +21,18 @@ SIM65   = cl65 -t sim6502 -O -Icore -I$(BJ)
 PROCGEN  = core/procgen.c
 CAMPAIGN = core/campaign.c $(BJ)/bit_jumper_core.c
 HUB      = core/hub.c core/story.c
-SCREENS  = pc_shell/hub_ui.c pc_shell/title.c pc_shell/savefile.c $(GFXDIR)/gfx.c
-SOUND    = $(BJ)/sid_audio.c $(GFXDIR)/sid_synth.c
-HEADERS  = core/procgen.h core/campaign.h core/hub.h $(BJ)/bit_jumper_core.h \
+MISSION  = core/mission.c core/story_maps.c
+SCREENS  = pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/title.c \
+           pc_shell/savefile.c $(GFXDIR)/gfx.c $(GFXDIR)/draw_pane.c \
+           $(GFXDIR)/draw_ui.c $(BJ)/sid_audio.c $(MISSION)
+SOUND    = $(GFXDIR)/sid_synth.c
+HEADERS  = core/procgen.h core/campaign.h core/hub.h core/mission.h \
+           $(BJ)/bit_jumper_core.h $(BJ)/ui_state.h $(GFXDIR)/shell.h \
+           pc_shell/mission_ui.h pc_shell/ui_keys.h \
            pc_shell/savefile.h pc_shell/hub_ui.h pc_shell/title.h $(GFXDIR)/gfx.h \
            $(BJ)/sid_audio.h $(GFXDIR)/sid_synth.h
 
-.PHONY: all run debug test contracts check6502 clean
+.PHONY: all run debug test balance contracts check6502 clean
 
 all: build/deaddrop.exe
 
@@ -38,6 +44,9 @@ build/test_procgen.exe: $(PROCGEN) tests/test_procgen.c $(HEADERS) | build
 
 build/test_campaign.exe: $(CAMPAIGN) pc_shell/savefile.c tests/test_campaign.c $(HEADERS) | build
 	$(CC) $(CFLAGS) $(CAMPAIGN) pc_shell/savefile.c tests/test_campaign.c -o $@
+
+build/test_mission.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/test_mission.c $(HEADERS) | build
+	$(CC) $(CFLAGS) $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/test_mission.c -o $@
 
 build/test_hub.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) tests/test_hub.c $(HEADERS) | build
 	$(CC) $(CFLAGS) $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) tests/test_hub.c -o $@
@@ -54,10 +63,15 @@ debug: build/deaddrop.exe
 build/contracts.exe: $(PROCGEN) tools/contracts.c $(HEADERS) | build
 	$(CC) $(CFLAGS) $(PROCGEN) tools/contracts.c -o $@
 
-test: build/test_procgen.exe build/test_campaign.exe build/test_hub.exe
+test: build/test_procgen.exe build/test_campaign.exe build/test_hub.exe \
+      build/test_mission.exe
 	$(CURDIR)/build/test_procgen.exe
 	$(CURDIR)/build/test_campaign.exe
 	$(CURDIR)/build/test_hub.exe
+	$(CURDIR)/build/test_mission.exe
+
+balance: build/test_mission.exe
+	$(CURDIR)/build/test_mission.exe --balance
 
 contracts: build/contracts.exe
 	$(CURDIR)/build/contracts.exe
@@ -82,6 +96,13 @@ check6502: | build
 	$(SIM65) -o build/trace_hub.sim65 $(PROCGEN) $(CAMPAIGN) $(HUB) tests/trace_hub.c
 	sim65 build/trace_hub.sim65 > build/hub_6502.txt
 	git diff --no-index --ignore-space-at-eol build/hub_pc.txt build/hub_6502.txt
+	$(CC65) -o build/mission.c64.o core/mission.c
+	$(CC65) -o build/story_maps.c64.o core/story_maps.c
+	$(CC) $(CFLAGS) $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/trace_mission.c -o build/trace_mission.exe
+	"$(CURDIR)/build/trace_mission.exe" > build/mission_pc.txt
+	$(SIM65) -o build/trace_mission.sim65 $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/trace_mission.c
+	sim65 build/trace_mission.sim65 > build/mission_6502.txt
+	git diff --no-index --ignore-space-at-eol build/mission_pc.txt build/mission_6502.txt
 	@echo PC and 6502 runs match
 
 clean:
