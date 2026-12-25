@@ -23,7 +23,8 @@ typedef struct {
     uint8_t phase;
     uint16_t phase_ticks;    /* ticks since the phase began                 */
     uint16_t clock;          /* free-running, for animation                 */
-    uint8_t puff_ticks;      /* thruster exhaust after an air hop           */
+    uint8_t shock_ticks;     /* slam shockwave on screen                    */
+    uint8_t strike_ticks;    /* highlight on the Sys-Op's last target       */
 
     uint8_t roll_d20;
     uint8_t roll_total;

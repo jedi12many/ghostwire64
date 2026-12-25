@@ -13,21 +13,29 @@
 #define RUNWAY_CELLS 10
 #define TAIL_CELLS   8
 #define MIN_GRAVITY  8
+#define PATIENCE     100     /* ticks the Sys-Op waits before picking again */
+/* A target cell must start inside the pane, so the player sees it. */
+#define STRIKE_FAR_X (BJ_PANE_W - BJ_CELL_W)
 
 BitJumperState bj;
 BitJumperResult bj_result;
-BitJumperTuning bj_tuning = { 46, 0, 560 };
+BitJumperTuning bj_tuning = { 46, 0, 96, 384 };
+
+/* 10 * sin(2 pi i / 32) */
+static const int8_t ice_wave[32] = {
+    0, 2, 4, 6, 7, 8, 9, 10, 10, 10, 9, 8, 7, 6, 4, 2,
+    0, -2, -4, -6, -7, -8, -9, -10, -10, -10, -9, -8, -7, -6, -4, -2
+};
 
 static const int16_t jump_by_tier[5] = { 720, 755, 790, 825, 860 };
 static const uint8_t cooldown_by_tier[5] = { 22, 18, 14, 11, 8 };
-
-static uint16_t lfsr;
 
 void bit_jumper_reset_tuning(void)
 {
     bj_tuning.gravity = 46;
     bj_tuning.jump_adjust = 0;
-    bj_tuning.air_hop = 560;
+    bj_tuning.thrust_accel = 96;
+    bj_tuning.thrust_climb = 384;
 }
 
 /* 16-bit Galois LFSR, stepped once per bit. */
@@ -37,10 +45,10 @@ static uint8_t rand8(void)
     uint8_t out = 0;
 
     for (i = 0; i < 8; ++i) {
-        uint8_t bit = (uint8_t)(lfsr & 1u);
-        lfsr >>= 1;
+        uint8_t bit = (uint8_t)(bj.lfsr & 1u);
+        bj.lfsr >>= 1;
         if (bit) {
-            lfsr ^= 0xB400u;
+            bj.lfsr ^= 0xB400u;
         }
         out = (uint8_t)((out << 1) | bit);
     }
@@ -55,6 +63,8 @@ static uint8_t clamp_u8(uint8_t v, uint8_t lo, uint8_t hi)
     return v > hi ? hi : v;
 }
 
+/* --- track ---------------------------------------------------------------- */
+
 static void lay_high(uint16_t *at, uint8_t n, uint8_t pulse)
 {
     uint8_t cell = (uint8_t)(BJ_CELL_HIGH |
@@ -66,7 +76,7 @@ static void lay_high(uint16_t *at, uint8_t n, uint8_t pulse)
     }
 }
 
-/* Plateaus separated by pits of one or two cells. Never more than two. */
+/* Plateaus separated by pits of one or two cells. */
 static void build_track(void)
 {
     uint16_t i;
@@ -79,6 +89,9 @@ static void build_track(void)
 
     for (i = 0; i < BJ_MAX_CELLS; ++i) {
         bj.segments[(uint8_t)i] = 0;
+    }
+    for (i = 0; i < BJ_MAX_CELLS / 8; ++i) {
+        bj.tall[(uint8_t)i] = 0;
     }
 
     len = (uint16_t)(96u + (uint16_t)(sec - 1u) * 16u);
@@ -106,6 +119,51 @@ static void build_track(void)
     bj.segments[bj.goal_cell] |= BJ_CELL_BIN;
 }
 
+static uint8_t is_high(uint8_t cell)
+{
+    return (uint8_t)(bj.segments[cell] & BJ_CELL_HIGH);
+}
+
+uint8_t bit_jumper_wall_height(uint8_t cell)
+{
+    if (!(bj.segments[cell] & BJ_CELL_WALL)) {
+        return 0;
+    }
+    return (bj.tall[cell >> 3] & (uint8_t)(1u << (cell & 7u))) ? 2 : 1;
+}
+
+uint8_t bit_jumper_erect_firewall(uint8_t cell, uint8_t blocks)
+{
+    if (cell >= bj.goal_cell ||
+        (bj.segments[cell] & (BJ_CELL_HIGH | BJ_CELL_WALL)) != BJ_CELL_HIGH) {
+        return 0;
+    }
+    bj.segments[cell] |= BJ_CELL_WALL;
+    if (blocks > 1) {
+        bj.tall[cell >> 3] |= (uint8_t)(1u << (cell & 7u));
+    }
+    return 1;
+}
+
+/* Remove a whole firewall. */
+static void shatter(uint8_t cell)
+{
+    bj.segments[cell] &= (uint8_t)~BJ_CELL_WALL;
+    bj.tall[cell >> 3] &= (uint8_t)~(1u << (cell & 7u));
+}
+
+/* One hit takes one block off. */
+static void chip(uint8_t cell)
+{
+    if (bit_jumper_wall_height(cell) == 2) {
+        bj.tall[cell >> 3] &= (uint8_t)~(1u << (cell & 7u));
+    } else {
+        shatter(cell);
+    }
+}
+
+/* --- setup ---------------------------------------------------------------- */
+
 int16_t bit_jumper_jump_impulse(void)
 {
     return (int16_t)(jump_by_tier[bj.cfg.deck_tier - 1] +
@@ -116,8 +174,8 @@ int16_t bit_jumper_jump_impulse(void)
 void bit_jumper_init(const BitJumperConfig *cfg)
 {
     uint8_t i;
+    uint8_t tier;
     uint8_t penalty;
-    uint8_t cd;
 
     bj.cfg.context = cfg->context ? BJ_CTX_LIVE_HACK : BJ_CTX_PRE_SCOUT;
     bj.cfg.sec_level = clamp_u8(cfg->sec_level, 1, 10);
@@ -127,9 +185,11 @@ void bit_jumper_init(const BitJumperConfig *cfg)
     bj.cfg.runner_ref = clamp_u8(cfg->runner_ref, 1, 6);
     bj.cfg.skill_flags = cfg->skill_flags;
     bj.cfg.heat_pct = clamp_u8(cfg->heat_pct, 0, 100);
+    bj.cfg.attack_program = clamp_u8(cfg->attack_program, 0, BJ_ATK_COUNT - 1);
     bj.cfg.prng_seed = cfg->prng_seed;
+    tier = bj.cfg.deck_tier;
 
-    lfsr = cfg->prng_seed ? cfg->prng_seed : 0xACE1u;
+    bj.lfsr = cfg->prng_seed ? cfg->prng_seed : 0xACE1u;
     build_track();
 
     penalty = bj.cfg.deck_cond;   /* MINT 0, WORN 1, JUNK 2 */
@@ -141,38 +201,67 @@ void bit_jumper_init(const BitJumperConfig *cfg)
     if (bj.cfg.context == BJ_CTX_LIVE_HACK) {
         bj.scroll_spd = (uint16_t)(bj.scroll_spd + (bj.cfg.heat_pct >> 1));
     }
+    bj.speed = bj.scroll_spd;
 
-    bj.shield = bj.cfg.deck_tier >= 3 && bj.cfg.deck_cond != BJ_COND_JUNK;
-    bj.air_hops_max = bj.cfg.deck_tier >= 3 ? 1 : 0;
-    if (bj.cfg.skill_flags & BJ_SKILL_RIG_JOCKEY) {
-        ++bj.air_hops_max;
+    /* 240 ticks at SEC 3 down to 100 at SEC 10. */
+    bj.sys_period = bj.cfg.sec_level >= BJ_SYS_MIN_LEVEL
+        ? (uint8_t)(240u - (bj.cfg.sec_level - BJ_SYS_MIN_LEVEL) * 20u) : 0;
+    bj.sys_timer = bj.sys_period;
+    bj.sys_pending = BJ_SYS_NONE;
+    bj.sys_wait = 0;
+    bj.sys_action = BJ_SYS_NONE;
+    bj.sys_cell = 0;
+    bj.sys_span = 0;
+    bj.warn_ticks = 0;
+    bj.invert_cell = 0;
+    bj.surge_ticks = 0;
+    for (i = 0; i < BJ_MAX_ICE; ++i) {
+        bj.ice[i].active = 0;
     }
-    bj.air_hops = bj.air_hops_max;
+    for (i = 0; i < BJ_MAX_BOLTS; ++i) {
+        bj.bolts[i].active = 0;
+    }
 
-    cd = cooldown_by_tier[bj.cfg.deck_tier - 1];
-    bj.cooldown_max = (uint8_t)(cd - bj.cfg.runner_ref);
+    /* T1 = 60 up to T5 = 140, plus 8 per point of REF. */
+    bj.fuel_max = (uint8_t)(40u + tier * 20u + bj.cfg.runner_ref * 8u);
+    if (bj.cfg.skill_flags & BJ_SKILL_RIG_JOCKEY) {
+        bj.fuel_max = (uint8_t)(bj.fuel_max + 40u);
+    }
+    bj.fuel = bj.fuel_max;
+    bj.recharge = tier >= 3 ? 2 : 1;
+
+    bj.daemon_slots = tier >= 4 ? 3 : tier >= 2 ? 2 : 1;
+    for (i = 0; i < BJ_DMN_COUNT; ++i) {
+        bj.daemon_cool[i] = 0;
+    }
+    bj.slip_ticks = 0;
+    bj.dash_ticks = 0;
+    bj.invuln_ticks = 0;
+
+    bj.shield = tier >= 3 && bj.cfg.deck_cond != BJ_COND_JUNK;
+    bj.cooldown_max =
+        (uint8_t)(cooldown_by_tier[tier - 1] - bj.cfg.runner_ref);
     if (bj.cooldown_max < 2) {
         bj.cooldown_max = 2;
     }
     bj.cooldown = 0;
 
-    for (i = 0; i < BJ_MAX_BOLTS; ++i) {
-        bj.bolts[i].active = 0;
-    }
-
     bj.scroll_px = 0;
     bj.scroll_sub = 0;
+    bj.step = 0;
     bj.ticks = 0;
     bj.y = Y_HIGH_FP;
     bj.vy = 0;
     bj.grounded = 1;
     bj.bouncing = 0;
     bj.leaped = 0;
+    bj.slamming = 0;
+    bj.thrusting = 0;
     bj.coyote = 0;
     bj.jump_buffer = 0;
     bj.events = 0;
     /* A button already held when the run starts is not a fresh press. */
-    bj.prev_input = BJ_IN_JUMP | BJ_IN_FIRE | BJ_IN_ABORT;
+    bj.prev_input = 0xFF;
 
     bj_result.done = 0;
     bj_result.reached_bin = 0;
@@ -184,20 +273,10 @@ void bit_jumper_init(const BitJumperConfig *cfg)
 
     bj.next_cell = (uint8_t)(BJ_FOOT_MID / BJ_CELL_W);
     for (i = bj.next_cell; i <= bj.goal_cell; ++i) {
-        if (bj.segments[i] & BJ_CELL_HIGH) {
+        if (is_high(i)) {
             ++bj_result.total_pulses;
         }
     }
-}
-
-uint8_t bit_jumper_erect_firewall(uint8_t cell)
-{
-    if (cell >= bj.goal_cell ||
-        (bj.segments[cell] & (BJ_CELL_HIGH | BJ_CELL_WALL)) != BJ_CELL_HIGH) {
-        return 0;
-    }
-    bj.segments[cell] |= BJ_CELL_WALL;
-    return 1;
 }
 
 static void finish(uint8_t fail_reason, uint8_t reached)
@@ -228,18 +307,344 @@ static void finish(uint8_t fail_reason, uint8_t reached)
     bj.events |= BJ_EV_DONE;
 }
 
+/* --- the Sys-Op ----------------------------------------------------------- */
+
+void bit_jumper_queue_countermeasure(uint8_t kind)
+{
+    bj.sys_pending = kind;
+    bj.sys_wait = 0;
+}
+
+/* Are cells from..to all plateau, with no firewall on them? */
+static uint8_t open_ground(uint8_t from, uint8_t to)
+{
+    uint8_t i;
+
+    for (i = from; i <= to; ++i) {
+        if ((bj.segments[i] & (BJ_CELL_HIGH | BJ_CELL_WALL)) !=
+            BJ_CELL_HIGH) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static uint8_t no_walls(uint8_t from, uint8_t to)
+{
+    uint8_t i;
+
+    for (i = from; i <= to; ++i) {
+        if (bj.segments[i] & BJ_CELL_WALL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Leave alone any cells that an announced inversion is about to flip. */
+static uint8_t claimed(uint8_t cell)
+{
+    return bj.warn_ticks && (uint8_t)(cell + 4) >= bj.invert_cell &&
+           cell <= (uint8_t)(bj.invert_cell + BJ_INVERT_CELLS + 3);
+}
+
+/* Widen or open a pit by collapsing n cells from c. The result must be a
+ * moat (2..4 cells) with ground to take off from and to land on. */
+static uint8_t carve(uint8_t c, uint8_t n)
+{
+    uint8_t first = c;
+    uint8_t after = (uint8_t)(c + n);
+    uint8_t width;
+    uint8_t i;
+
+    if (!open_ground(c, (uint8_t)(after - 1))) {
+        return 0;
+    }
+    while (!is_high((uint8_t)(first - 1)) && first > RUNWAY_CELLS) {
+        --first;
+    }
+    while (!is_high(after) && after < bj.goal_cell) {
+        ++after;
+    }
+    width = (uint8_t)(after - first);
+    if (width < 2 || width > BJ_MOAT_MAX ||
+        !open_ground((uint8_t)(first - 3), (uint8_t)(first - 1)) ||
+        !open_ground(after, (uint8_t)(after + 2))) {
+        return 0;
+    }
+    for (i = 0; i < n; ++i) {
+        bj.segments[(uint8_t)(c + i)] &= (uint8_t)~BJ_CELL_HIGH;
+        --bj_result.total_pulses;   /* that pulse no longer exists */
+    }
+    bj.sys_cell = c;
+    bj.sys_span = n;
+    return 1;
+}
+
+/* Would flipping 6 cells from c still leave a track that can be crossed? */
+static uint8_t fair_invert(uint8_t c)
+{
+    uint8_t i;
+    uint8_t high;
+    uint8_t run = 0;
+
+    if (!no_walls((uint8_t)(c - 2),
+                  (uint8_t)(c + BJ_INVERT_CELLS + 2))) {
+        return 0;
+    }
+    for (i = (uint8_t)(c - BJ_MOAT_MAX);
+         i < (uint8_t)(c + BJ_INVERT_CELLS + BJ_MOAT_MAX); ++i) {
+        high = is_high(i);
+        if (i >= c && i < (uint8_t)(c + BJ_INVERT_CELLS)) {
+            high = !high;
+        }
+        run = high ? 0 : (uint8_t)(run + 1);
+        if (run > BJ_MOAT_MAX) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static uint8_t dispatch_ice(void)
+{
+    uint8_t i;
+    BitJumperIce *e;
+
+    for (i = 0; i < BJ_MAX_ICE; ++i) {
+        e = &bj.ice[i];
+        if (!e->active) {
+            e->active = 1;
+            e->hp = bj.cfg.sec_level >= 8 ? 2 : 1;
+            e->x = (uint8_t)(BJ_ANCHOR_X + BJ_SYS_NEAR - BJ_ICE_W / 2 +
+                             (rand8() % (BJ_SYS_FAR - BJ_SYS_NEAR + 1)));
+            e->base = (rand8() & 1u) ? BJ_ICE_HIGH_Y : BJ_ICE_LOW_Y;
+            e->phase = (uint8_t)(rand8() & 31u);
+            e->y = (uint8_t)(e->base + ice_wave[e->phase]);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Cast a countermeasure if there is a fair target in range. */
+static uint8_t strike(uint8_t kind)
+{
+    uint16_t cell;
+    uint16_t last;
+    uint8_t c;
+    uint8_t n;
+
+    if (kind == BJ_SYS_ICE) {
+        return dispatch_ice();
+    }
+    if (kind == BJ_SYS_SURGE) {
+        if (bj.surge_ticks) {
+            return 0;
+        }
+        bj.surge_ticks = BJ_SURGE_TICKS;
+        return 1;
+    }
+    if (kind == BJ_SYS_INVERT && bj.warn_ticks) {
+        return 0;
+    }
+
+    cell = (uint16_t)((bj.scroll_px + BJ_ANCHOR_X + BJ_SYS_NEAR +
+                       BJ_CELL_W - 1) >> 4);
+    last = (uint16_t)((bj.scroll_px + STRIKE_FAR_X) >> 4);
+    for (; cell <= last; ++cell) {
+        /* Leave the run-in to the .BIN alone. */
+        if (cell + BJ_INVERT_CELLS >= bj.goal_cell) {
+            break;
+        }
+        c = (uint8_t)cell;
+        if (claimed(c)) {
+            continue;
+        }
+        if (kind == BJ_SYS_MOAT) {
+            n = (rand8() & 1u) ? 2 : 1;
+            if (carve(c, n) || carve(c, (uint8_t)(3 - n))) {
+                return 1;
+            }
+        } else if (kind == BJ_SYS_WALL) {
+            n = bj.cfg.sec_level >= 7 && (rand8() & 1u) ? 2 : 1;
+            /* Room to jump from and land on, clear of the last wall. */
+            if (open_ground((uint8_t)(c - 2), (uint8_t)(c + 1)) &&
+                no_walls((uint8_t)(c - 4), (uint8_t)(c + 4))) {
+                bit_jumper_erect_firewall(c, n);
+                bj.sys_cell = c;
+                bj.sys_span = 1;
+                return 1;
+            }
+        } else if (fair_invert(c)) {
+            bj.warn_ticks = BJ_WARN_TICKS;
+            bj.invert_cell = c;
+            bj.sys_cell = c;
+            bj.sys_span = BJ_INVERT_CELLS;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void land_inversion(void)
+{
+    uint8_t i;
+    uint8_t c;
+
+    for (i = 0; i < BJ_INVERT_CELLS; ++i) {
+        c = (uint8_t)(bj.invert_cell + i);
+        /* Cells already behind the runner keep their score. */
+        if (c < bj.next_cell) {
+            continue;
+        }
+        if (is_high(c)) {
+            --bj_result.total_pulses;
+        } else {
+            ++bj_result.total_pulses;
+        }
+        bj.segments[c] ^= BJ_CELL_HIGH;
+    }
+    bj.events |= BJ_EV_INVERTED;
+}
+
+static void update_sysop(void)
+{
+    uint8_t kinds;
+
+    if (bj.warn_ticks && !--bj.warn_ticks) {
+        land_inversion();
+    }
+
+    if (!bj.sys_pending) {
+        if (!bj.sys_period || --bj.sys_timer) {
+            return;
+        }
+        /* The higher the level, the more programs they have loaded. */
+        kinds = bj.cfg.sec_level >= 7 ? 5
+                : bj.cfg.sec_level >= 5 ? 4
+                : bj.cfg.sec_level >= 4 ? 3 : 2;
+        bj.sys_pending = (uint8_t)(1u + rand8() % kinds);
+        bj.sys_wait = 0;
+    }
+
+    if (strike(bj.sys_pending)) {
+        bj.sys_action = bj.sys_pending;
+        bj.sys_pending = BJ_SYS_NONE;
+        bj.sys_timer = bj.sys_period;
+        bj.events |= BJ_EV_SYSOP;
+    } else if (++bj.sys_wait >= PATIENCE) {
+        /* No fair target in all that time: think again. */
+        bj.sys_pending = BJ_SYS_NONE;
+        bj.sys_timer = 1;
+    }
+}
+
+/* --- daemons -------------------------------------------------------------- */
+
+/* Break every firewall from the body out to BJ_SLAM_REACH ahead of it. */
+static void shockwave(void)
+{
+    uint16_t cell = (uint16_t)((bj.scroll_px + BJ_BODY_X0) >> 4);
+    uint16_t limit = (uint16_t)(bj.scroll_px + BJ_BODY_X1 + BJ_SLAM_REACH);
+    uint8_t c;
+
+    for (; cell < bj.cell_count &&
+           (uint16_t)((cell << 4) + BJ_WALL_DX) < limit; ++cell) {
+        c = (uint8_t)cell;
+        if (bj.segments[c] & BJ_CELL_WALL) {
+            shatter(c);
+            bj.events |= BJ_EV_WALL_DOWN;
+        }
+    }
+    bj.events |= BJ_EV_SHOCKWAVE;
+}
+
+static uint8_t daemon_ready(uint8_t which, uint8_t pressed, uint8_t button)
+{
+    return (uint8_t)((pressed & button) && which < bj.daemon_slots &&
+                     !bj.daemon_cool[which]);
+}
+
+static void update_daemons(uint8_t pressed)
+{
+    uint8_t i;
+
+    for (i = 0; i < BJ_DMN_COUNT; ++i) {
+        if (bj.daemon_cool[i]) {
+            --bj.daemon_cool[i];
+        }
+    }
+    if (bj.slip_ticks) {
+        --bj.slip_ticks;
+    }
+    if (bj.surge_ticks) {
+        --bj.surge_ticks;
+    }
+    if (bj.invuln_ticks) {
+        --bj.invuln_ticks;
+    }
+
+    if (daemon_ready(BJ_DMN_SLAM, pressed, BJ_IN_DOWN)) {
+        bj.daemon_cool[BJ_DMN_SLAM] = BJ_SLAM_COOLDOWN;
+        bj.events |= BJ_EV_SLAM;
+        if (bj.grounded) {
+            shockwave();
+        } else {
+            bj.slamming = 1;
+            bj.bouncing = 0;
+            bj.vy = MAX_FALL_FP;
+        }
+    }
+    if (daemon_ready(BJ_DMN_SLIP, pressed, BJ_IN_LEFT)) {
+        bj.daemon_cool[BJ_DMN_SLIP] = BJ_SLIP_COOLDOWN;
+        bj.slip_ticks = BJ_SLIP_TICKS;
+        bj.events |= BJ_EV_SLIP;
+    }
+    if (daemon_ready(BJ_DMN_DASH, pressed, BJ_IN_RIGHT)) {
+        bj.daemon_cool[BJ_DMN_DASH] = BJ_DASH_COOLDOWN;
+        bj.dash_ticks = BJ_DASH_TICKS;
+        bj.invuln_ticks = BJ_INVULN_TICKS;
+        bj.slamming = 0;
+        bj.events |= BJ_EV_DASH;
+    }
+}
+
+static void scroll(void)
+{
+    uint16_t spd = bj.scroll_spd;
+    uint16_t sub;
+
+    if (bj.surge_ticks) {
+        spd = (uint16_t)(spd + ((uint16_t)(spd * 29u) >> 6));   /* +45% */
+    }
+    if (bj.slip_ticks) {
+        spd = (uint16_t)(spd - ((uint16_t)(spd * 51u) >> 7));   /* -40% */
+    }
+    bj.speed = spd;
+
+    sub = (uint16_t)(bj.scroll_sub + (spd & 0xFFu));
+    bj.step = (uint8_t)((spd >> 8) + (sub >> 8));
+    if (bj.dash_ticks) {
+        bj.step = (uint8_t)(bj.step + BJ_DASH_STEP);
+    }
+    bj.scroll_px = (uint16_t)(bj.scroll_px + bj.step);
+    bj.scroll_sub = (uint8_t)sub;
+}
+
+/* --- the runner ----------------------------------------------------------- */
+
 static uint8_t cell_is_high(uint16_t world_x)
 {
     uint16_t cell = world_x >> 4;
 
-    return cell < bj.cell_count &&
-           (bj.segments[(uint8_t)cell] & BJ_CELL_HIGH);
+    return (uint8_t)(cell < bj.cell_count && is_high((uint8_t)cell));
 }
 
 static uint8_t foot_over_high(void)
 {
-    return cell_is_high((uint16_t)(bj.scroll_px + BJ_FOOT_X0)) ||
-           cell_is_high((uint16_t)(bj.scroll_px + BJ_FOOT_X1 - 1));
+    return (uint8_t)(cell_is_high((uint16_t)(bj.scroll_px + BJ_FOOT_X0)) ||
+                     cell_is_high((uint16_t)(bj.scroll_px + BJ_FOOT_X1 - 1)));
 }
 
 /* Velocity that carries the sprite from the trough back over the plateau.
@@ -263,49 +668,77 @@ static void land(void)
     bj.grounded = 1;
     bj.bouncing = 0;
     bj.coyote = 0;
-    bj.air_hops = bj.air_hops_max;
+    if (bj.slamming) {
+        bj.slamming = 0;
+        shockwave();
+    }
+}
+
+/* Signal lost below the plateau: the shield bounces it back once. */
+static void drop(int16_t gravity)
+{
+    if (bj.shield) {
+        bj.shield = 0;
+        bj.vy = bounce_velocity(gravity);
+        bj.bouncing = 1;
+        bj.leaped = 1;
+        bj.slamming = 0;
+        bj.coyote = 0;
+        bj.fuel = bj.fuel_max;
+        bj.events |= BJ_EV_SHIELD;
+    } else {
+        finish(BJ_FAIL_DROPPED_0V, 0);
+    }
 }
 
 static void steer_jump(uint8_t input, uint8_t pressed)
 {
-    uint8_t can_ground_jump = bj.grounded || bj.coyote;
-
-    if (pressed & BJ_IN_JUMP) {
+    if (pressed & BJ_IN_UP) {
         bj.jump_buffer = BUFFER_TICKS;
+        bj.slamming = 0;          /* a fresh press pulls out of a slam */
     }
-    if (bj.jump_buffer && can_ground_jump) {
+    if (bj.jump_buffer && (bj.grounded || bj.coyote)) {
         bj.vy = (int16_t)-bit_jumper_jump_impulse();
         bj.grounded = 0;
         bj.leaped = 1;
         bj.coyote = 0;
         bj.jump_buffer = 0;
         bj.events |= BJ_EV_JUMP;
-    } else if ((pressed & BJ_IN_JUMP) && bj.air_hops) {
-        bj.vy = (int16_t)-bj_tuning.air_hop;
-        bj.bouncing = 0;
-        bj.leaped = 1;
-        --bj.air_hops;
-        bj.jump_buffer = 0;
-        bj.events |= BJ_EV_AIR_HOP;
     }
     if (bj.jump_buffer) {
         --bj.jump_buffer;
     }
 
     /* Variable height: letting go early trims the climb. */
-    if (!(input & BJ_IN_JUMP) && !bj.bouncing && bj.vy < -CUT_VEL_FP) {
+    if (!(input & BJ_IN_UP) && !bj.bouncing && bj.vy < -CUT_VEL_FP) {
         bj.vy = -CUT_VEL_FP;
     }
 }
 
-static void fall(void)
+static void fall(uint8_t input)
 {
     int16_t gravity = bj_tuning.gravity < MIN_GRAVITY
                           ? MIN_GRAVITY : bj_tuning.gravity;
     int16_t prev_y;
 
+    bj.thrusting = 0;
+    if (bj.dash_ticks) {          /* a dash flies level */
+        --bj.dash_ticks;
+        bj.vy = 0;
+        if (bj.grounded && !foot_over_high()) {
+            bj.grounded = 0;
+            bj.leaped = 1;
+        }
+        return;
+    }
+
     if (bj.grounded) {
         if (foot_over_high()) {
+            if (bj.fuel < bj.fuel_max) {
+                bj.fuel = (uint8_t)(bj.fuel_max - bj.fuel > bj.recharge
+                                        ? bj.fuel + bj.recharge
+                                        : bj.fuel_max);
+            }
             return;
         }
         bj.grounded = 0;          /* walked off the edge */
@@ -317,9 +750,24 @@ static void fall(void)
     }
 
     prev_y = bj.y;
-    bj.vy = (int16_t)(bj.vy + gravity);
-    if (bj.vy > MAX_FALL_FP) {
-        bj.vy = MAX_FALL_FP;
+    if (bj.bouncing && bj.vy >= 0) {
+        bj.bouncing = 0;
+    }
+    if ((input & BJ_IN_UP) && bj.fuel && !bj.slamming && !bj.bouncing &&
+        bj.vy >= -bj_tuning.thrust_climb) {
+        bj.thrusting = 1;
+        bj.leaped = 1;
+        bj.fuel = (uint8_t)(bj.fuel > BJ_THRUST_DRAIN
+                                ? bj.fuel - BJ_THRUST_DRAIN : 0);
+        bj.vy = (int16_t)(bj.vy - bj_tuning.thrust_accel);
+        if (bj.vy < -bj_tuning.thrust_climb) {
+            bj.vy = (int16_t)-bj_tuning.thrust_climb;
+        }
+    } else {
+        bj.vy = (int16_t)(bj.vy + gravity);
+        if (bj.vy > MAX_FALL_FP) {
+            bj.vy = MAX_FALL_FP;
+        }
     }
     bj.y = (int16_t)(bj.y + bj.vy);
     if (bj.y < Y_CEIL_FP) {
@@ -337,17 +785,38 @@ static void fall(void)
 
     if (bj.y >= Y_LOW_FP) {
         bj.y = Y_LOW_FP;
-        if (bj.shield) {
-            bj.shield = 0;
-            bj.vy = bounce_velocity(gravity);
-            bj.bouncing = 1;
-            bj.leaped = 1;
-            bj.coyote = 0;
-            bj.air_hops = bj.air_hops_max;
-            bj.events |= BJ_EV_SHIELD;
-        } else {
-            finish(BJ_FAIL_DROPPED_0V, 0);
+        drop(gravity);
+        return;
+    }
+
+    /* Too low to step up and the leading foot has reached a plateau: that is
+     * the face of the trace, and there is no flying on underneath it. */
+    if (!bj.bouncing && bj.y > Y_HIGH_FP + STEP_UP_FP &&
+        cell_is_high((uint16_t)(bj.scroll_px + BJ_FOOT_X1 - 1))) {
+        drop(gravity);
+    }
+}
+
+/* --- attack program and ICE ---------------------------------------------- */
+
+static void update_ice(void)
+{
+    uint8_t i;
+    uint8_t dx = (uint8_t)(bj.step + BJ_ICE_SPD);
+    BitJumperIce *e;
+
+    for (i = 0; i < BJ_MAX_ICE; ++i) {
+        e = &bj.ice[i];
+        if (!e->active) {
+            continue;
         }
+        if (e->x < dx) {
+            e->active = 0;      /* flew off the left edge */
+            continue;
+        }
+        e->x = (uint8_t)(e->x - dx);
+        e->phase = (uint8_t)((e->phase + 1u) & 31u);
+        e->y = (uint8_t)(e->base + ice_wave[e->phase]);
     }
 }
 
@@ -370,11 +839,65 @@ static uint8_t wall_in_span(uint16_t x0, uint16_t x1, uint8_t *cell_out)
     return 0;
 }
 
+static uint8_t wall_top(uint8_t cell)
+{
+    return (uint8_t)(bit_jumper_wall_height(cell) == 2
+                         ? BJ_Y_HIGH - 2 * BJ_WALL_H : BJ_Y_HIGH - BJ_WALL_H);
+}
+
+/* Apply one bolt's damage to whatever it now overlaps. */
+static void bolt_hits(BitJumperBolt *b)
+{
+    uint8_t program = bj.cfg.attack_program;
+    uint8_t width = program == BJ_ATK_PIERCE ? BJ_BEAM_W : BJ_BOLT_W;
+    /* The shot covers [top, bottom). */
+    uint8_t top = b->y;
+    uint8_t bottom = (uint8_t)(b->y + 2);
+    uint8_t cell;
+    uint8_t i;
+    uint8_t bit;
+    uint16_t x0;
+    BitJumperIce *e;
+
+    if (program == BJ_ATK_ARC) {
+        top = (uint8_t)(b->y > 9 ? b->y - 9 : 0);
+        bottom = (uint8_t)(b->y + 11);
+    }
+
+    x0 = (uint16_t)(bj.scroll_px + b->x);
+    if (wall_in_span(x0, (uint16_t)(x0 + width), &cell) &&
+        bottom > wall_top(cell) && top < BJ_Y_HIGH) {
+        chip(cell);
+        bj.events |= BJ_EV_WALL_DOWN;
+        if (program != BJ_ATK_PIERCE) {
+            b->active = 0;
+            return;
+        }
+    }
+
+    for (i = 0; i < BJ_MAX_ICE; ++i) {
+        e = &bj.ice[i];
+        bit = (uint8_t)(1u << i);
+        if (e->active && !(b->hit_mask & bit) &&
+            b->x < e->x + BJ_ICE_W && b->x + width > e->x &&
+            top < e->y + BJ_ICE_H / 2 && bottom > e->y - BJ_ICE_H / 2) {
+            b->hit_mask |= bit;
+            if (--e->hp == 0) {
+                e->active = 0;
+                ++bj_result.ice_purged;
+                bj.events |= BJ_EV_ICE_DOWN;
+            }
+            if (program != BJ_ATK_PIERCE) {
+                b->active = 0;
+                return;
+            }
+        }
+    }
+}
+
 static void update_blaster(uint8_t pressed)
 {
     uint8_t i;
-    uint8_t cell;
-    uint16_t x0;
     BitJumperBolt *b;
 
     /* A JUNK deck drops one cooldown tick in eight. */
@@ -390,6 +913,7 @@ static void update_blaster(uint8_t pressed)
                 b->active = 1;
                 b->x = BJ_BODY_X1;
                 b->y = (uint8_t)((bj.y >> 8) - 10);
+                b->hit_mask = 0;
                 bj.cooldown = bj.cooldown_max;
                 bj.events |= BJ_EV_SHOT;
                 break;
@@ -403,36 +927,66 @@ static void update_blaster(uint8_t pressed)
             continue;
         }
         b->x = (uint8_t)(b->x + BJ_BOLT_SPD);
-        x0 = (uint16_t)(bj.scroll_px + b->x);
-        if (b->y >= BJ_Y_HIGH - BJ_WALL_H && b->y < BJ_Y_HIGH &&
-            wall_in_span(x0, (uint16_t)(x0 + BJ_BOLT_W), &cell)) {
-            bj.segments[cell] &= (uint8_t)~BJ_CELL_WALL;
-            b->active = 0;
-            bj.events |= BJ_EV_WALL_DOWN;
-        } else if (b->x >= BJ_PANE_W) {
+        bolt_hits(b);
+        if (b->x >= BJ_PANE_W) {
             b->active = 0;
         }
     }
 }
+
+/* --- collisions and progress --------------------------------------------- */
 
 static void check_walls(void)
 {
     uint8_t cell;
     int16_t feet = (int16_t)(bj.y >> 8);
 
-    if (feet <= BJ_Y_HIGH - BJ_WALL_H || feet - BJ_BODY_H >= BJ_Y_HIGH) {
+    if (bj.invuln_ticks || feet - BJ_BODY_H >= BJ_Y_HIGH) {
         return;
     }
     if (!wall_in_span((uint16_t)(bj.scroll_px + BJ_BODY_X0),
-                      (uint16_t)(bj.scroll_px + BJ_BODY_X1), &cell)) {
+                      (uint16_t)(bj.scroll_px + BJ_BODY_X1), &cell) ||
+        feet <= wall_top(cell)) {
         return;
     }
-    if (bj.shield) {
+    if (bj.slamming) {
+        shatter(cell);
+        bj.events |= BJ_EV_WALL_DOWN;
+    } else if (bj.shield) {
         bj.shield = 0;
-        bj.segments[cell] &= (uint8_t)~BJ_CELL_WALL;
+        shatter(cell);
         bj.events |= BJ_EV_SHIELD;
     } else {
         finish(BJ_FAIL_HIT_WALL, 0);
+    }
+}
+
+static void check_ice(void)
+{
+    uint8_t i;
+    int16_t feet = (int16_t)(bj.y >> 8);
+    BitJumperIce *e;
+
+    if (bj.invuln_ticks) {
+        return;
+    }
+    for (i = 0; i < BJ_MAX_ICE; ++i) {
+        e = &bj.ice[i];
+        if (!e->active ||
+            e->x >= BJ_BODY_X1 || e->x + BJ_ICE_W <= BJ_BODY_X0 ||
+            e->y - BJ_ICE_H / 2 >= feet ||
+            e->y + BJ_ICE_H / 2 <= feet - BJ_BODY_H) {
+            continue;
+        }
+        if (bj.shield) {
+            /* Vaporised by the shield: not counted as a kill. */
+            bj.shield = 0;
+            e->active = 0;
+            bj.events |= BJ_EV_SHIELD;
+        } else {
+            finish(BJ_FAIL_HIT_ICE, 0);
+            return;
+        }
     }
 }
 
@@ -448,7 +1002,7 @@ static void count_progress(void)
 
     while (bj.next_cell <= bj.goal_cell &&
            (uint16_t)(((uint16_t)bj.next_cell + 1u) << 4) <= foot) {
-        if (bj.segments[bj.next_cell] & BJ_CELL_HIGH) {
+        if (is_high(bj.next_cell)) {
             ++bj_result.pulses_crossed;
         }
         ++bj.next_cell;
@@ -463,7 +1017,6 @@ static void count_progress(void)
 void bit_jumper_update(uint8_t input)
 {
     uint8_t pressed;
-    uint16_t sub;
 
     bj.events = 0;
     if (bj_result.done) {
@@ -478,18 +1031,21 @@ void bit_jumper_update(uint8_t input)
     }
 
     ++bj.ticks;
-    sub = (uint16_t)(bj.scroll_sub + (bj.scroll_spd & 0xFFu));
-    bj.scroll_px = (uint16_t)(bj.scroll_px + (bj.scroll_spd >> 8) +
-                              (sub >> 8));
-    bj.scroll_sub = (uint8_t)sub;
-
+    update_daemons(pressed);
+    scroll();
     steer_jump(input, pressed);
-    fall();
+    fall(input);
     if (bj_result.done) {
         return;
     }
+    update_sysop();
+    update_ice();
     update_blaster(pressed);
     check_walls();
+    if (bj_result.done) {
+        return;
+    }
+    check_ice();
     if (bj_result.done) {
         return;
     }

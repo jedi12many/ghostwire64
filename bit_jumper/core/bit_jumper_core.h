@@ -34,9 +34,7 @@
 #define BJ_BODY_H    18
 #define BJ_WALL_DX   5               /* firewall offset inside its cell     */
 #define BJ_WALL_W    6
-#define BJ_WALL_H    14
-#define BJ_BOLT_W    4
-#define BJ_BOLT_SPD  5
+#define BJ_WALL_H    14              /* one block; SEC 7+ can stack two     */
 
 /* --- track --------------------------------------------------------------- */
 #define BJ_MAX_CELLS  256            /* one 6502 page                       */
@@ -45,12 +43,65 @@
 #define BJ_CELL_BIN   0x04
 #define BJ_CELL_PULSE_SHIFT 3        /* bits 3-7: rolling plateau index     */
 
-#define BJ_MAX_BOLTS  2
-
-/* --- input bits (held state; the core finds the edges itself) ------------ */
-#define BJ_IN_JUMP   0x01
-#define BJ_IN_FIRE   0x02
+/* --- input bits (held state; the core finds the edges itself) -------------
+ * C64 port 2: up = BJ_IN_UP, fire = BJ_IN_FIRE, and so on. */
+#define BJ_IN_UP     0x01            /* jump, then hold to thrust           */
+#define BJ_IN_FIRE   0x02            /* attack program                      */
 #define BJ_IN_ABORT  0x04
+#define BJ_IN_DOWN   0x08            /* GROUND_SLAM.EXE                     */
+#define BJ_IN_LEFT   0x10            /* CLOCK_SLIP.DAT                      */
+#define BJ_IN_RIGHT  0x20            /* PHASE_DASH.SYS                      */
+
+/* --- attack programs ----------------------------------------------------- */
+#define BJ_ATK_PULSE    0            /* PULSE_SHOT: stops at first target   */
+#define BJ_ATK_PIERCE   1            /* PIERCE_BEAM: goes through           */
+#define BJ_ATK_ARC      2            /* ARC_WAVE: 20 px tall                */
+#define BJ_ATK_COUNT    3
+#define BJ_MAX_BOLTS    2
+#define BJ_BOLT_W       4            /* pulse and arc; the beam is longer   */
+#define BJ_BEAM_W       10
+#define BJ_BOLT_SPD     5
+
+/* --- counter-daemons ----------------------------------------------------- */
+#define BJ_DMN_SLAM     0            /* slot 1: T1 and up                   */
+#define BJ_DMN_SLIP     1            /* slot 2: T2 and up                   */
+#define BJ_DMN_DASH     2            /* slot 3: T4 and up                   */
+#define BJ_DMN_COUNT    3
+#define BJ_SLAM_COOLDOWN  200
+#define BJ_SLIP_COOLDOWN  300
+#define BJ_DASH_COOLDOWN  250
+#define BJ_SLAM_REACH     24         /* shockwave range ahead, px           */
+#define BJ_SLIP_TICKS     125
+#define BJ_DASH_TICKS     8
+#define BJ_DASH_STEP      4          /* extra px per tick: 32 in all        */
+#define BJ_INVULN_TICKS   24
+
+/* --- thrust -------------------------------------------------------------- */
+#define BJ_THRUST_DRAIN   2
+
+/* --- ICE ----------------------------------------------------------------- */
+#define BJ_MAX_ICE    3              /* VIC-II sprites 2-4                  */
+#define BJ_ICE_W      12
+#define BJ_ICE_H      10
+#define BJ_ICE_LOW_Y  44             /* hits a runner on the +5V line       */
+#define BJ_ICE_HIGH_Y 18             /* hits a runner hovering up high      */
+#define BJ_ICE_SPD    1              /* px per tick on top of the scroll    */
+
+/* --- Sys-Op (SEC 3 and up) ----------------------------------------------- */
+#define BJ_SYS_NONE      0
+#define BJ_SYS_MOAT      1           /* CARVE_MOAT.SYS        SEC 3+        */
+#define BJ_SYS_WALL      2           /* FIREWALL_BLK.EXE      SEC 3+        */
+#define BJ_SYS_ICE       3           /* HUNTER_ICE.BIN        SEC 4+        */
+#define BJ_SYS_SURGE     4           /* CLOCK_SURGE.OVR       SEC 5+        */
+#define BJ_SYS_INVERT    5           /* SIGNAL_INVERT.DAT     SEC 7+        */
+#define BJ_SYS_COUNT     6
+#define BJ_SYS_MIN_LEVEL 3
+#define BJ_SYS_NEAR      120         /* strikes land this far ahead of the  */
+#define BJ_SYS_FAR       160         /* sprite anchor, and start on screen  */
+#define BJ_MOAT_MAX      4           /* widest pit any strike leaves, cells */
+#define BJ_SURGE_TICKS   150
+#define BJ_WARN_TICKS    50
+#define BJ_INVERT_CELLS  6
 
 /* --- config values ------------------------------------------------------- */
 #define BJ_CTX_PRE_SCOUT  0
@@ -59,7 +110,7 @@
 #define BJ_COND_WORN      1
 #define BJ_COND_JUNK      2
 #define BJ_SKILL_CARRIER_STAB  0x01
-#define BJ_SKILL_RIG_JOCKEY    0x02
+#define BJ_SKILL_RIG_JOCKEY    0x02  /* +40 thrust fuel                     */
 
 /* --- fail reasons -------------------------------------------------------- */
 #define BJ_FAIL_NONE        0
@@ -68,13 +119,19 @@
 #define BJ_FAIL_HIT_ICE     3
 #define BJ_FAIL_JACKED_OUT  4
 
-/* --- per-tick events, for sound and effects ------------------------------ */
-#define BJ_EV_JUMP       0x01
-#define BJ_EV_AIR_HOP    0x02
-#define BJ_EV_SHOT       0x04
-#define BJ_EV_SHIELD     0x08        /* ECC charge spent                    */
-#define BJ_EV_WALL_DOWN  0x10        /* firewall shot down                  */
-#define BJ_EV_DONE       0x20
+/* --- per-tick events, for sound, effects and the log --------------------- */
+#define BJ_EV_JUMP       0x0001
+#define BJ_EV_SHOT       0x0002
+#define BJ_EV_SHIELD     0x0004      /* ECC charge spent                    */
+#define BJ_EV_WALL_DOWN  0x0008
+#define BJ_EV_ICE_DOWN   0x0010
+#define BJ_EV_DONE       0x0020
+#define BJ_EV_SYSOP      0x0040      /* a cast: see sys_action              */
+#define BJ_EV_INVERTED   0x0080      /* the telegraphed inversion landed    */
+#define BJ_EV_SLAM       0x0100
+#define BJ_EV_SLIP       0x0200
+#define BJ_EV_DASH       0x0400
+#define BJ_EV_SHOCKWAVE  0x0800
 
 typedef struct {
     uint8_t context;        /* BJ_CTX_*                                     */
@@ -85,6 +142,7 @@ typedef struct {
     uint8_t runner_ref;     /* 1..6                                         */
     uint8_t skill_flags;    /* BJ_SKILL_*                                   */
     uint8_t heat_pct;       /* 0..100, only matters in a live hack          */
+    uint8_t attack_program; /* BJ_ATK_*                                     */
     uint16_t prng_seed;
 } BitJumperConfig;
 
@@ -102,19 +160,44 @@ typedef struct {
 typedef struct {
     int16_t gravity;           /* added to vy every tick                    */
     int16_t jump_adjust;       /* added to the tier's jump impulse          */
-    int16_t air_hop;           /* air-hop impulse (positive number)         */
+    int16_t thrust_accel;      /* upward push per tick while thrusting      */
+    int16_t thrust_climb;      /* fastest climb under thrust                */
 } BitJumperTuning;
 
 typedef struct {
     uint8_t active;
     uint8_t x;                 /* left edge, pane px                        */
     uint8_t y;                 /* pane px                                   */
+    uint8_t hit_mask;          /* ICE already hit by this piercing beam     */
 } BitJumperBolt;
 
 typedef struct {
+    uint8_t active;
+    uint8_t hp;
+    uint8_t x;                 /* left edge, pane px                        */
+    uint8_t y;                 /* centre, pane px                           */
+    uint8_t base;              /* BJ_ICE_LOW_Y or BJ_ICE_HIGH_Y             */
+    uint8_t phase;             /* position on the sine wave, 0..31          */
+} BitJumperIce;
+
+typedef struct {
     uint8_t segments[BJ_MAX_CELLS];
+    uint8_t tall[BJ_MAX_CELLS / 8];   /* bit set: firewall is two blocks    */
     BitJumperConfig cfg;       /* clamped copy                              */
     BitJumperBolt bolts[BJ_MAX_BOLTS];
+    BitJumperIce ice[BJ_MAX_ICE];
+    uint16_t lfsr;             /* one generator for track and Sys-Op        */
+
+    uint8_t sys_period;        /* ticks between casts, 0 = unmanned         */
+    uint8_t sys_timer;
+    uint8_t sys_pending;       /* BJ_SYS_* waiting for a fair target        */
+    uint8_t sys_wait;          /* how long it has waited                    */
+    uint8_t sys_action;        /* last BJ_SYS_* cast                        */
+    uint8_t sys_cell;          /* first cell it targeted                    */
+    uint8_t sys_span;          /* how many cells                            */
+    uint8_t warn_ticks;        /* > 0: an inversion is coming               */
+    uint8_t invert_cell;
+    uint8_t surge_ticks;
 
     uint8_t cell_count;        /* 96..240                                   */
     uint8_t goal_cell;
@@ -122,25 +205,38 @@ typedef struct {
 
     uint16_t scroll_px;        /* world x of the pane's left edge           */
     uint8_t scroll_sub;        /* 1/256 px                                  */
-    uint16_t scroll_spd;       /* 8.8 px per tick                           */
+    uint8_t step;              /* whole px scrolled by the last tick        */
+    uint16_t scroll_spd;       /* base speed, 8.8 px per tick               */
+    uint16_t speed;            /* speed this tick, after surge and slip     */
     uint16_t ticks;
 
     int16_t y;                 /* feet, 8.8                                 */
     int16_t vy;                /* 8.8 px per tick, negative is up           */
     uint8_t grounded;
-    uint8_t bouncing;          /* shield bounce: ignore jump release        */
+    uint8_t bouncing;          /* shield bounce: no release trim or thrust  */
     uint8_t leaped;            /* airborne by choice, not by walking off    */
+    uint8_t slamming;
+    uint8_t thrusting;
     uint8_t coyote;
     uint8_t jump_buffer;
-    uint8_t air_hops;
-    uint8_t air_hops_max;
+
+    uint8_t fuel;              /* thrust_fuel                               */
+    uint8_t fuel_max;
+    uint8_t recharge;          /* fuel per grounded tick                    */
+
+    uint8_t daemon_slots;      /* 1..3                                      */
+    uint16_t daemon_cool[BJ_DMN_COUNT];
+    uint8_t slip_ticks;
+    uint8_t dash_ticks;
+    uint8_t invuln_ticks;
+
     uint8_t shield;
-    uint8_t cooldown;
+    uint8_t cooldown;          /* attack program                            */
     uint8_t cooldown_max;
     uint8_t eff_cpu;
 
     uint8_t prev_input;
-    uint8_t events;            /* BJ_EV_* raised by the last update         */
+    uint16_t events;           /* BJ_EV_* raised by the last update         */
 } BitJumperState;
 
 extern BitJumperState bj;          /* read-only outside the core            */
@@ -151,9 +247,16 @@ void bit_jumper_reset_tuning(void);
 void bit_jumper_init(const BitJumperConfig *cfg);
 void bit_jumper_update(uint8_t input);
 
-/* Put a firewall on a high cell. Returns 1 if it was placed. The Sys-Op
- * (Milestone B) and the debug HUD both use this. */
-uint8_t bit_jumper_erect_firewall(uint8_t cell);
+/* Put a firewall of 1 or 2 blocks on a high cell. Returns 1 if it was placed.
+ * This is the raw primitive; the Sys-Op applies its own fairness rules. */
+uint8_t bit_jumper_erect_firewall(uint8_t cell, uint8_t blocks);
+
+/* 0, 1 or 2 blocks. */
+uint8_t bit_jumper_wall_height(uint8_t cell);
+
+/* Have the Sys-Op cast BJ_SYS_* as soon as a fair target is in range. Works
+ * at any security level; used by the debug HUD and the tests. */
+void bit_jumper_queue_countermeasure(uint8_t kind);
 
 /* Jump impulse for the current config, as a positive 8.8 number. */
 int16_t bit_jumper_jump_impulse(void);

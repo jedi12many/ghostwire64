@@ -40,7 +40,8 @@ static void new_run(void)
     sh.ui.heat_pct = sh.cfg.heat_pct;
     sh.phase = PHASE_READY;
     sh.phase_ticks = 0;
-    sh.puff_ticks = 0;
+    sh.shock_ticks = 0;
+    sh.strike_ticks = 0;
 }
 
 static void shell_init(void)
@@ -76,7 +77,7 @@ static void shell_init(void)
 
     new_run();
     ui_log("DECK ONLINE. SUBNET HANDSHAKE OK.");
-    ui_log("PRESS JUMP TO JACK IN.");
+    ui_log("PUSH UP TO JACK IN.");
 }
 
 static int roll_d20(void)
@@ -128,8 +129,48 @@ static void resolve_run(void)
     }
 }
 
-/* One 50 Hz step of the whole shell. */
-static void tick(uint8_t input, int jump_pressed)
+static void log_events(void)
+{
+    static const char *cast[BJ_SYS_COUNT] = {
+        "",
+        "SYS-OP > CARVE_MOAT.SYS",
+        "SYS-OP > FIREWALL_BLK.EXE",
+        "SYS-OP > HUNTER_ICE.BIN",
+        "SYS-OP > CLOCK_SURGE.OVR",
+        "SYS-OP > SIGNAL_INVERT.DAT"
+    };
+
+    if (bj.events & BJ_EV_SLAM) {
+        ui_log("DAEMON: GROUND_SLAM.EXE");
+    }
+    if (bj.events & BJ_EV_SLIP) {
+        ui_log("DAEMON: CLOCK_SLIP.DAT");
+    }
+    if (bj.events & BJ_EV_DASH) {
+        ui_log("DAEMON: PHASE_DASH.SYS");
+    }
+    if (bj.events & BJ_EV_SHIELD) {
+        ui_log("ECC SHIELD BURNED.");
+    }
+    if (bj.events & BJ_EV_WALL_DOWN) {
+        ui_log("FIREWALL PURGED.");
+    }
+    if (bj.events & BJ_EV_ICE_DOWN) {
+        ui_log("ICE PURGED.");
+    }
+    if (bj.events & BJ_EV_INVERTED) {
+        ui_log("CARRIER INVERTED!");
+    }
+    if (bj.events & BJ_EV_SYSOP) {
+        ui_log(cast[bj.sys_action]);
+        sh.strike_ticks = 40;
+        sh.ui.alert_color = C_LRED;
+        sh.ui.alert_ticks = 30;
+    }
+}
+
+/* One 50 Hz step of the whole shell. start_pressed is a fresh UP or FIRE. */
+static void tick(uint8_t input, int start_pressed)
 {
     ++sh.clock;
     if (sh.ui.alert_ticks) {
@@ -138,8 +179,11 @@ static void tick(uint8_t input, int jump_pressed)
     if (sh.ui.mode != UI_MODE_HACK) {
         return;                       /* the hack waits for you */
     }
-    if (sh.puff_ticks) {
-        --sh.puff_ticks;
+    if (sh.shock_ticks) {
+        --sh.shock_ticks;
+    }
+    if (sh.strike_ticks) {
+        --sh.strike_ticks;
     }
     if (sh.phase_ticks < 0xFFFF) {
         ++sh.phase_ticks;
@@ -147,46 +191,29 @@ static void tick(uint8_t input, int jump_pressed)
 
     switch (sh.phase) {
     case PHASE_READY:
-        if (jump_pressed) {
+        if (start_pressed) {
             sh.phase = PHASE_RUN;
             sh.phase_ticks = 0;
-            ui_log("JACKED IN. RIDE THE CARRIER.");
+            ui_log(bj.sys_period ? "JACKED IN. SYS-OP ON THE LINE."
+                                 : "JACKED IN. RIDE THE CARRIER.");
         }
         break;
     case PHASE_RUN:
         bit_jumper_update(input);
-        if (bj.events & BJ_EV_AIR_HOP) {
-            sh.puff_ticks = 8;
+        if (bj.events & BJ_EV_SHOCKWAVE) {
+            sh.shock_ticks = 12;
         }
-        if (bj.events & BJ_EV_SHIELD) {
-            ui_log("ECC SHIELD BURNED.");
-        }
-        if (bj.events & BJ_EV_WALL_DOWN) {
-            ui_log("FIREWALL PURGED.");
-        }
+        log_events();
         if (bj_result.done) {
             resolve_run();
         }
         break;
     default:
-        if (jump_pressed && sh.phase_ticks > RESTART_DELAY) {
+        if (start_pressed && sh.phase_ticks > RESTART_DELAY) {
             ++sh.cfg.prng_seed;
             new_run();
         }
         break;
-    }
-}
-
-static void plant_firewall(void)
-{
-    int cell = (bj.scroll_px + 170) / BJ_CELL_W;
-    int i;
-
-    for (i = 0; i < 6 && cell + i < 255; ++i) {
-        if (bit_jumper_erect_firewall((uint8_t)(cell + i))) {
-            ui_log("DEBUG: FIREWALL ERECTED.");
-            return;
-        }
     }
 }
 
@@ -260,6 +287,16 @@ static int cfg_row(int x, int y, const char *label, uint8_t *field, int lo,
 static void draw_hud(int x)
 {
     static const char *cond[3] = { "MINT", "WORN", "JUNK" };
+    static const char *program[BJ_ATK_COUNT] = { "PULSE", "PIERCE", "ARC" };
+    static const struct {
+        const char *label;
+        uint8_t kind;
+    } casts[5] = {
+        { "Moat (P)", BJ_SYS_MOAT }, { "Wall (B)", BJ_SYS_WALL },
+        { "ICE (I)", BJ_SYS_ICE }, { "Surge (O)", BJ_SYS_SURGE },
+        { "Invert (N)", BJ_SYS_INVERT }
+    };
+    int i;
     int y = 8;
     int d, restart = 0;
     uint8_t old_sec = sh.cfg.sec_level;
@@ -273,6 +310,8 @@ static void draw_hud(int x)
     ROW(cfg_row(x, y, "Condition", &sh.cfg.deck_cond, 0, 2, 1,
                 cond[sh.cfg.deck_cond]));
     ROW(cfg_row(x, y, "Runner REF", &sh.cfg.runner_ref, 1, 6, 1, 0));
+    ROW(cfg_row(x, y, "Attack program", &sh.cfg.attack_program, 0,
+                BJ_ATK_COUNT - 1, 1, program[sh.cfg.attack_program]));
     ROW(cfg_row(x, y, "Context", &sh.cfg.context, 0, 1, 1,
                 sh.cfg.context ? "LIVE-HACK" : "PRE-SCOUT"));
     ROW(cfg_row(x, y, "Heat %", &sh.cfg.heat_pct, 0, 100, 10, 0));
@@ -308,8 +347,15 @@ static void draw_hud(int x)
     bj_tuning.jump_adjust =
         (int16_t)bounded(bj_tuning.jump_adjust + d * 16, -320, 640);
     y += 20;
-    d = stepper(x, y, "Air hop", TextFormat("%d", bj_tuning.air_hop));
-    bj_tuning.air_hop = (int16_t)bounded(bj_tuning.air_hop + d * 16, 0, 1200);
+    d = stepper(x, y, "Thrust push",
+                TextFormat("%d", bj_tuning.thrust_accel));
+    bj_tuning.thrust_accel =
+        (int16_t)bounded(bj_tuning.thrust_accel + d * 8, 0, 320);
+    y += 20;
+    d = stepper(x, y, "Thrust climb",
+                TextFormat("%d", bj_tuning.thrust_climb));
+    bj_tuning.thrust_climb =
+        (int16_t)bounded(bj_tuning.thrust_climb + d * 32, 64, 1024);
     y += 26;
 
     DrawText("Parent game d20 roll", x, y, 10, SKYBLUE);
@@ -324,23 +370,32 @@ static void draw_hud(int x)
     if (button(x, y, 74, "Restart (R)")) {
         restart = 1;
     }
-    if (button(x + 78, y, 92, "Firewall (B)") && sh.phase == PHASE_RUN) {
-        plant_firewall();
+    if (button(x + 78, y, 92, "Reset physics")) {
+        bit_jumper_reset_tuning();
     }
     if (button(x + 174, y, 56, "Trace 0")) {
         sh.ui.trace_pct = 0;
     }
     y += 22;
-    if (button(x, y, 74, "Scale (F2)")) {
+    for (i = 0; i < 5; ++i) {
+        if (button(x + (i % 3) * 78, y + (i / 3) * 22, 74, casts[i].label) &&
+            sh.phase == PHASE_RUN) {
+            bit_jumper_queue_countermeasure(casts[i].kind);
+        }
+    }
+    if (button(x + 156, y + 22, 74, "Scale (F2)")) {
         scale = scale == 3 ? 4 : 3;
     }
-    if (button(x + 78, y, 92, "Reset physics")) {
-        bit_jumper_reset_tuning();
-    }
-    y += 26;
+    y += 48;
 
-    DrawText(TextFormat("feet y %d  vy %d  speed %d", bj.y >> 8, bj.vy,
-                        bj.scroll_spd),
+    DrawText(bj.sys_period
+                 ? TextFormat("sys-op: next cast in %d of %d ticks",
+                              bj.sys_timer, bj.sys_period)
+                 : "sys-op: unmanned router (SEC 1-2)",
+             x, y, 10, GRAY);
+    y += 14;
+    DrawText(TextFormat("feet y %d  vy %d  speed %d  fuel %d/%d", bj.y >> 8,
+                        bj.vy, bj.speed, bj.fuel, bj.fuel_max),
              x, y, 10, GRAY);
     y += 14;
     DrawText(TextFormat("cell %d/%d  time %.1fs  cooldown %d",
@@ -404,13 +459,55 @@ static int any_pressed(const int *keys)
     return 0;
 }
 
+/* The left stick or d-pad of a gamepad, as a C64 joystick. */
+static uint8_t read_pad(void)
+{
+    uint8_t bits = 0;
+    float x, y;
+
+    if (!IsGamepadAvailable(0)) {
+        return 0;
+    }
+    x = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_X);
+    y = GetGamepadAxisMovement(0, GAMEPAD_AXIS_LEFT_Y);
+    if (y < -0.5f || IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_UP))
+        bits |= BJ_IN_UP;
+    if (y > 0.5f || IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_DOWN))
+        bits |= BJ_IN_DOWN;
+    if (x < -0.5f || IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_LEFT))
+        bits |= BJ_IN_LEFT;
+    if (x > 0.5f || IsGamepadButtonDown(0, GAMEPAD_BUTTON_LEFT_FACE_RIGHT))
+        bits |= BJ_IN_RIGHT;
+    if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_RIGHT_FACE_DOWN) ||
+        IsGamepadButtonDown(0, GAMEPAD_BUTTON_RIGHT_FACE_LEFT))
+        bits |= BJ_IN_FIRE;
+    if (IsGamepadButtonDown(0, GAMEPAD_BUTTON_MIDDLE_LEFT))
+        bits |= BJ_IN_ABORT;
+    return bits;
+}
+
 /* held: bits down right now. tapped: bits pressed since the last frame. */
 static void read_input(uint8_t *held, uint8_t *tapped)
 {
-    static const int jump[] = { KEY_SPACE, KEY_W, KEY_UP, 0 };
-    static const int fire[] = { KEY_F, KEY_X, KEY_ENTER, KEY_KP_ENTER, 0 };
+    static const int up[] = { KEY_W, KEY_UP, 0 };
+    static const int down[] = { KEY_S, KEY_DOWN, 0 };
+    static const int left[] = { KEY_A, KEY_LEFT, 0 };
+    static const int right[] = { KEY_D, KEY_RIGHT, 0 };
+    static const int fire[] = {
+        KEY_F, KEY_SPACE, KEY_ENTER, KEY_KP_ENTER, 0
+    };
     static const int abort_keys[] = { KEY_ESCAPE, 0 };
+    static const struct {
+        const int *keys;
+        uint8_t bit;
+    } binds[] = {
+        { up, BJ_IN_UP }, { down, BJ_IN_DOWN }, { left, BJ_IN_LEFT },
+        { right, BJ_IN_RIGHT }, { fire, BJ_IN_FIRE },
+        { abort_keys, BJ_IN_ABORT }
+    };
     static const int mode_key[UI_MODE_COUNT] = { KEY_C, KEY_H, KEY_M, KEY_V };
+    static uint8_t pad_before;
+    uint8_t pad;
     int i;
 
     *held = 0;
@@ -429,44 +526,34 @@ static void read_input(uint8_t *held, uint8_t *tapped)
     if (IsKeyPressed(KEY_R)) {
         new_run();
     }
-    if (IsKeyPressed(KEY_B) && sh.phase == PHASE_RUN) {
-        plant_firewall();
+    if (sh.phase == PHASE_RUN) {
+        if (IsKeyPressed(KEY_P)) bit_jumper_queue_countermeasure(BJ_SYS_MOAT);
+        if (IsKeyPressed(KEY_B)) bit_jumper_queue_countermeasure(BJ_SYS_WALL);
+        if (IsKeyPressed(KEY_I)) bit_jumper_queue_countermeasure(BJ_SYS_ICE);
+        if (IsKeyPressed(KEY_O)) bit_jumper_queue_countermeasure(BJ_SYS_SURGE);
+        if (IsKeyPressed(KEY_N))
+            bit_jumper_queue_countermeasure(BJ_SYS_INVERT);
     }
     if (IsKeyPressed(KEY_F2)) {
         scale = scale == 3 ? 4 : 3;
     }
 
-    if (any_down(jump)) *held |= BJ_IN_JUMP;
-    if (any_pressed(jump)) *tapped |= BJ_IN_JUMP;
-    if (any_down(fire)) *held |= BJ_IN_FIRE;
-    if (any_pressed(fire)) *tapped |= BJ_IN_FIRE;
-    if (any_down(abort_keys)) *held |= BJ_IN_ABORT;
-    if (any_pressed(abort_keys)) *tapped |= BJ_IN_ABORT;
+    for (i = 0; i < (int)(sizeof binds / sizeof binds[0]); ++i) {
+        if (any_down(binds[i].keys)) *held |= binds[i].bit;
+        if (any_pressed(binds[i].keys)) *tapped |= binds[i].bit;
+    }
 
     if (mouse_in_pane()) {
-        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) *held |= BJ_IN_JUMP;
-        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) *tapped |= BJ_IN_JUMP;
-        if (IsMouseButtonDown(MOUSE_BUTTON_RIGHT)) *held |= BJ_IN_FIRE;
-        if (IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)) *tapped |= BJ_IN_FIRE;
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) *held |= BJ_IN_FIRE;
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) *tapped |= BJ_IN_FIRE;
     } else if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
         rail_click();
     }
 
-    if (IsGamepadAvailable(0)) {
-        const int a = GAMEPAD_BUTTON_RIGHT_FACE_DOWN;
-        const int up = GAMEPAD_BUTTON_LEFT_FACE_UP;
-        const int x = GAMEPAD_BUTTON_RIGHT_FACE_LEFT;
-        const int back = GAMEPAD_BUTTON_MIDDLE_LEFT;
-
-        if (IsGamepadButtonDown(0, a) || IsGamepadButtonDown(0, up))
-            *held |= BJ_IN_JUMP;
-        if (IsGamepadButtonPressed(0, a) || IsGamepadButtonPressed(0, up))
-            *tapped |= BJ_IN_JUMP;
-        if (IsGamepadButtonDown(0, x)) *held |= BJ_IN_FIRE;
-        if (IsGamepadButtonPressed(0, x)) *tapped |= BJ_IN_FIRE;
-        if (IsGamepadButtonDown(0, back)) *held |= BJ_IN_ABORT;
-        if (IsGamepadButtonPressed(0, back)) *tapped |= BJ_IN_ABORT;
-    }
+    pad = read_pad();
+    *held |= pad;
+    *tapped |= (uint8_t)(pad & ~pad_before);
+    pad_before = pad;
 }
 
 /* ---- screenshots -------------------------------------------------------- */
@@ -480,7 +567,7 @@ static void autoplay(int ticks)
     if (ticks <= 0) {
         return;
     }
-    tick(BJ_IN_JUMP, 1);
+    tick(BJ_IN_UP, 1);
     for (t = 0; t < ticks; ++t) {
         int cell = (bj.scroll_px + BJ_FOOT_X1 + 8) / BJ_CELL_W;
 
@@ -488,7 +575,8 @@ static void autoplay(int ticks)
             !(bj.segments[cell] & BJ_CELL_HIGH)) {
             hold = 10;
         }
-        tick(hold ? BJ_IN_JUMP : 0, 0);
+        tick((uint8_t)((hold ? BJ_IN_UP : 0) |
+                       (t % 8 == 0 ? BJ_IN_FIRE : 0)), 0);
         if (hold) {
             --hold;
         }
@@ -591,7 +679,8 @@ int main(int argc, char **argv)
             }
         }
         while (behind >= TICK_SECONDS) {
-            tick((uint8_t)(held | pending), pending & BJ_IN_JUMP);
+            tick((uint8_t)(held | pending),
+                 pending & (BJ_IN_UP | BJ_IN_FIRE));
             pending = 0;
             behind -= TICK_SECONDS;
         }

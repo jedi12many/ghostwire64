@@ -1,8 +1,9 @@
 # Bit Jumper
 
 The hacking minigame for GHOSTWIRE // 64, inside the 40x25 split-screen UI.
-This is Milestone A: the full UI shell plus platforming. The Sys-Op and ICE
-bots are Milestone B.
+Milestone A is the UI shell and platforming. Milestone B adds the C64 joystick
+control model, jet thrust, attack programs, three counter-daemons and a Sys-Op
+with five attacks.
 
 ## Build and play
 
@@ -22,17 +23,49 @@ and compares a PC run with a 6502 run in `sim65`.
 
 ## Controls
 
-| Action | Keys |
-| :--- | :--- |
-| Jump (hold for height), press again mid-air to hop | Space, W, Up, left-click in the pane, pad A |
-| Pulse blaster | F, X, Enter, right-click in the pane, pad X |
-| Jack out | Esc, pad Back |
-| Pane mode | C, H, M, V or click the rail |
-| Roster slot | 0-5 or click the rail |
-| Restart / plant a test firewall / 3x-4x scale | R / B / F2 |
+| Action | Joystick (port 2) | Keys and pad |
+| :--- | :--- | :--- |
+| Jump; hold in mid-air to thrust | Up | W, Up, stick or d-pad up |
+| Attack program | Fire | F, Space, Enter, left-click in the pane, pad A or X |
+| `GROUND_SLAM.EXE` | Down | S, Down, pad down |
+| `CLOCK_SLIP.DAT` | Left | A, Left, pad left |
+| `PHASE_DASH.SYS` | Right | D, Right, pad right |
+| Jack out | | Esc, pad Back |
 
-The debug HUD to the right of the screen changes the build (tier, condition,
-security level and so on) and tunes gravity and jump strength while you play.
+PC only: C/H/M/V or click the rail for the pane mode, 0-5 for the roster, R to
+restart, F2 for 3x/4x. Debug casts: P moat, B wall, I ICE, O surge, N invert.
+The HUD to the right of the screen changes the build (including the attack
+program) and tunes gravity, jump and thrust while you play.
+
+## The runner
+
+| Deck tier | 1 | 2 | 3 | 4 | 5 |
+| :--- | --: | --: | --: | --: | --: |
+| Thrust fuel (+ REF x 8) | 60 | 80 | 100 | 120 | 140 |
+| Fuel recharge per grounded tick | 1 | 1 | 2 | 2 | 2 |
+| Daemon slots | D | D L | D L | D L R | D L R |
+| ECC shield (not on a JUNK deck) | | | yes | yes | yes |
+
+| Attack program | What it does |
+| :--- | :--- |
+| `PULSE_SHOT` | Stops at the first thing it hits |
+| `PIERCE_BEAM` | Passes through walls and ICE, one hit each |
+| `ARC_WAVE` | 20 px tall, so it reaches ICE above and below the muzzle |
+
+One hit takes one block off a firewall and one HP off an ICE bot.
+
+## The Sys-Op (SEC 3 and up)
+
+Casts every 240 ticks at SEC 3, down to 100 at SEC 10, picking evenly among
+the programs that level has loaded.
+
+| Cast | From | Effect |
+| :--- | --: | :--- |
+| `CARVE_MOAT.SYS` | 3 | Collapses 1-2 cells into a pit 2-4 cells wide |
+| `FIREWALL_BLK.EXE` | 3 | Wall on a plateau, sometimes 2 blocks from SEC 7 |
+| `HUNTER_ICE.BIN` | 4 | Hovering bot, low or high; 2 HP from SEC 8 |
+| `CLOCK_SURGE.OVR` | 5 | +45% scroll speed for 150 ticks |
+| `SIGNAL_INVERT.DAT` | 7 | 50-tick warning, then flips 6 cells |
 
 ## Layout
 
@@ -45,13 +78,40 @@ security level and so on) and tunes gravity and jump strength while you play.
 
 ## Choices made where the spec was silent or disagreed
 
-- The top of the pane is a ceiling. A strong jump plus air hop would otherwise
-  leave the screen.
+The repo's spec document still describes the older jump-and-fire controls; the
+core follows the Milestone B brief.
+
+- Jet thrust replaces the air hop. Arena Rig-Jockey now gives +40 fuel.
+- The top of the pane is a ceiling.
+- Under a plateau there is nowhere to go: reaching its face more than 4 px
+  below the line counts as dropping to 0V.
 - Walking off a ledge always drops you. The 4 px ledge forgiveness applies to
   jumps only. There are also 4 ticks of late-jump grace.
+- ICE flies at two heights: low hits a runner on the line, high catches one
+  hovering.
+- A slam shatters walls within 24 px, and any it falls through. A fresh press
+  of UP pulls out of it.
+- Phase-dash flies level, and nothing solid can hurt you for 24 ticks.
 - Live-hack heat adds `heat_pct / 2` subpixels per tick to the scroll speed.
-- A JUNK deck skips one blaster cooldown tick in eight.
+- A JUNK deck skips one attack cooldown tick in eight.
 - The d20 roll's `ProgTier`, `Attr/Skill` and `NodeDC` come from the debug HUD.
   `NodeDC` defaults to 10 + security level, +1 in a live hack.
 - A failed roll adds 15 to `TRACE %`.
 - Leaving the `[H]` tab pauses the hack.
+
+## Sys-Op fairness rules
+
+Casts that change the track land 120-160 px ahead of the sprite, always with
+the first changed cell on screen. So that a run can always be beaten:
+
+- A firewall needs plateau on both sides and 4 cells from any other firewall.
+- A moat is never wider than 4 cells, with 3 cells of ground either side.
+- An inversion is only cast where the flipped track has no pit over 4 cells
+  and no firewalls nearby.
+- With no fair target in range the cast waits, and after 100 ticks the Sys-Op
+  picks again.
+- Nothing is changed in the last few cells before `.BIN`.
+- At most 3 ICE bots at once. One destroyed by the shield is not a kill.
+
+`make test` checks this by searching for a winning line through 400 generated
+runs, on the weakest and strongest builds, without the shield.

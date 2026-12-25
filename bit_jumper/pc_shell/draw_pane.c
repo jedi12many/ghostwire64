@@ -119,10 +119,14 @@ static int trace_y(int x)
     return (bj.segments[cell] & BJ_CELL_HIGH) ? BJ_Y_HIGH : BJ_Y_LOW;
 }
 
-static void draw_trace(void)
+/* During a clock surge the trace flashes warning colours. */
+static void draw_trace(uint16_t clock)
 {
     int x;
     int prev = trace_y(0);
+    int hot = bj.surge_ticks && ((clock / 6) & 1);
+    int core = hot ? C_LRED : C_WHITE;
+    int glow = hot ? C_RED : bj.surge_ticks ? C_ORANGE : C_YELLOW;
 
     for (x = 0; x < BJ_PANE_W; ++x) {
         int y = trace_y(x);
@@ -130,30 +134,216 @@ static void draw_trace(void)
         if (y < 0) {
             break;
         }
-        prect(x, y, 1, 1, C_WHITE);
-        prect(x, y + 1, 1, 2, C_YELLOW);
+        prect(x, y, 1, 1, core);
+        prect(x, y + 1, 1, 2, glow);
         if (prev >= 0 && y != prev) {
             /* A crisp 2px edge, on the plateau side of the step. */
             int edge = y > prev ? x - 2 : x;
 
-            prect(edge, BJ_Y_HIGH, 2, BJ_Y_LOW - BJ_Y_HIGH + 3, C_YELLOW);
-            prect(edge, BJ_Y_HIGH, 2, 1, C_WHITE);
+            prect(edge, BJ_Y_HIGH, 2, BJ_Y_LOW - BJ_Y_HIGH + 3, glow);
+            prect(edge, BJ_Y_HIGH, 2, 1, core);
         }
         prev = y;
     }
 }
 
-static void draw_wall(int x)
+static void draw_wall(int x, int blocks)
 {
-    int row;
-    int top = BJ_Y_HIGH - BJ_WALL_H;
+    int block, row, top;
 
-    prect(x, top, BJ_WALL_W, BJ_WALL_H, C_LRED);
-    for (row = 3; row < BJ_WALL_H; row += 4) {
-        prect(x, top + row, BJ_WALL_W, 1, C_RED);
+    for (block = 1; block <= blocks; ++block) {
+        top = BJ_Y_HIGH - block * BJ_WALL_H;
+        prect(x, top, BJ_WALL_W, BJ_WALL_H, C_LRED);
+        prect(x, top, BJ_WALL_W, 1, C_WHITE);
+        for (row = 3; row < BJ_WALL_H; row += 4) {
+            prect(x, top + row, BJ_WALL_W, 1, C_RED);
+        }
+        for (row = 0; row < BJ_WALL_H; row += 4) {
+            prect(x + ((row & 4) ? 1 : 4), top + row, 1, 3, C_RED);
+        }
     }
-    for (row = 0; row < BJ_WALL_H; row += 4) {
-        prect(x + ((row & 4) ? 1 : 4), top + row, 1, 3, C_RED);
+}
+
+/* Hunter-Seeker, 12x10: r = red, R = light red, w = white. */
+static void draw_ice(const BitJumperIce *e, uint16_t clock)
+{
+    static const char *art[BJ_ICE_H] = {
+        "r....rr....r",
+        ".r..rRRr..r.",
+        "..rrRRRRrr..",
+        ".rRwwRRwwRr.",
+        "rRRwRRRRwRRr",
+        "rRRRRRRRRRRr",
+        ".rRRrrrrRRr.",
+        "..rrRRRRrr..",
+        ".r..rrrr..r.",
+        "r..r....r..r"
+    };
+    int row, col;
+
+    for (row = 0; row < BJ_ICE_H; ++row) {
+        for (col = 0; col < BJ_ICE_W; ++col) {
+            int color;
+
+            switch (art[row][col]) {
+            case 'r': color = C_RED;  break;
+            case 'R': color = C_LRED; break;
+            case 'w':                 /* a tough one has flickering eyes */
+                color = e->hp > 1 && ((clock / 4) & 1) ? C_YELLOW : C_WHITE;
+                break;
+            default: continue;
+            }
+            prect(e->x + col, e->y - BJ_ICE_H / 2 + row, 1, 1, color);
+        }
+    }
+}
+
+/* Blinking brackets on whatever the Sys-Op just changed. */
+static void draw_strike(const Shell *sh)
+{
+    int x, w, top, bottom;
+
+    if (!sh->strike_ticks || !((sh->strike_ticks / 4) & 1) ||
+        (bj.sys_action != BJ_SYS_MOAT && bj.sys_action != BJ_SYS_WALL)) {
+        return;
+    }
+    x = bj.sys_cell * BJ_CELL_W - bj.scroll_px;
+    w = bj.sys_span * BJ_CELL_W;
+    if (bj.sys_action == BJ_SYS_WALL) {
+        top = BJ_Y_HIGH - 2 * BJ_WALL_H - 4;
+        bottom = BJ_Y_HIGH + 4;
+    } else {
+        top = BJ_Y_HIGH - 4;
+        bottom = BJ_Y_LOW + 6;
+    }
+    prect(x, top, 4, 1, C_LRED);
+    prect(x + w - 4, top, 4, 1, C_LRED);
+    prect(x, top, 1, 4, C_LRED);
+    prect(x + w - 1, top, 1, 4, C_LRED);
+    prect(x, bottom, 4, 1, C_LRED);
+    prect(x + w - 4, bottom, 4, 1, C_LRED);
+    prect(x, bottom - 3, 1, 4, C_LRED);
+    prect(x + w - 1, bottom - 3, 1, 4, C_LRED);
+}
+
+/* The telegraph before SIGNAL_INVERT: the doomed cells strobe, with a ghost
+ * of where the trace is about to be. */
+static void draw_warning(uint16_t clock)
+{
+    int i, x, k, ghost;
+    int color = (clock / 4) & 1 ? C_PURPLE : C_WHITE;
+
+    if (!bj.warn_ticks) {
+        return;
+    }
+    for (i = 0; i < BJ_INVERT_CELLS; ++i) {
+        x = (bj.invert_cell + i) * BJ_CELL_W - bj.scroll_px;
+        ghost = (bj.segments[bj.invert_cell + i] & BJ_CELL_HIGH)
+                    ? BJ_Y_LOW : BJ_Y_HIGH;
+        for (k = 0; k < BJ_CELL_W; k += 4) {
+            prect(x + k, ghost, 2, 1, color);
+        }
+        if ((clock / 4) & 1) {
+            for (k = BJ_Y_HIGH + 6; k < BJ_Y_LOW - 4; k += 8) {
+                prect(x + 7, k, 2, 3, C_PURPLE);
+            }
+        }
+    }
+    x = bj.invert_cell * BJ_CELL_W - bj.scroll_px;
+    ptext(x + 16, BJ_Y_LOW + 10, "INVERT", color);
+}
+
+static void draw_bolt(const BitJumperBolt *b)
+{
+    int dy, bend;
+
+    switch (bj.cfg.attack_program) {
+    case BJ_ATK_PIERCE:
+        prect(b->x, b->y, BJ_BEAM_W, 2, C_PURPLE);
+        prect(b->x + 4, b->y, 8, 1, C_WHITE);
+        break;
+    case BJ_ATK_ARC:
+        for (dy = -9; dy <= 10; ++dy) {
+            bend = (dy < 0 ? -dy : dy) / 2;
+            prect(b->x + 4 - bend, b->y + dy, 2, 1,
+                  (dy & 2) ? C_CYAN : C_LBLUE);
+            prect(b->x + 6 - bend, b->y + dy, 1, 1, C_WHITE);
+        }
+        break;
+    default:
+        prect(b->x, b->y, BJ_BOLT_W, 2, C_CYAN);
+        prect(b->x + BJ_BOLT_W, b->y, 2, 2, C_WHITE);
+        break;
+    }
+}
+
+/* GROUND_SLAM's ring running out along the trace. */
+static void draw_shockwave(const Shell *sh)
+{
+    int age, reach, x;
+
+    if (!sh->shock_ticks) {
+        return;
+    }
+    age = 12 - sh->shock_ticks;
+    reach = age * (BJ_SLAM_REACH + 8) / 11;
+    for (x = 0; x < 3; ++x) {
+        int h = 8 - age / 2 - x * 2;
+
+        if (h < 1) {
+            h = 1;
+        }
+        prect(BJ_BODY_X1 + reach - x * 5, BJ_Y_HIGH - h, 2, h,
+              x ? C_CYAN : C_WHITE);
+        prect(BJ_BODY_X0 - reach / 2 + x * 4, BJ_Y_HIGH - h / 2 - 1, 2,
+              h / 2 + 1, x ? C_CYAN : C_WHITE);
+    }
+}
+
+/* Jet exhaust, slam streaks and dash after-images around the sprite. */
+static void draw_motion(int top, uint16_t clock)
+{
+    int i;
+
+    if (bj.thrusting) {
+        for (i = 0; i < 10; ++i) {
+            unsigned h = hash2((unsigned)i, (unsigned)(clock / 2));
+            int fall = (int)((h >> 8) % 10u);
+
+            prect(BJ_ANCHOR_X + 3 + (int)(h % 12u) - fall / 2,
+                  top + BJ_SPRITE_H - 2 + fall, 2, 2,
+                  fall < 3 ? C_WHITE : fall < 6 ? C_YELLOW : C_ORANGE);
+        }
+    }
+    if (bj.slamming) {
+        for (i = 0; i < 4; ++i) {
+            prect(BJ_ANCHOR_X + 4 + i * 5, top - 12 + (i & 1) * 4, 1, 10,
+                  C_LBLUE);
+        }
+    }
+    if (bj.dash_ticks) {
+        for (i = 0; i < 7; ++i) {
+            prect(BJ_ANCHOR_X - 34 + (i & 1) * 6, top + 2 + i * 3, 28 + i % 3 * 4,
+                  1, (i & 1) ? C_CYAN : C_BLUE);
+        }
+    }
+}
+
+/* How close the Sys-Op is to its next move. */
+static void draw_sysop_meter(const Shell *sh)
+{
+    int fill;
+
+    if (!bj.sys_period) {
+        return;
+    }
+    fill = bj.sys_pending
+               ? 40 : 40 * (bj.sys_period - bj.sys_timer) / bj.sys_period;
+    ptext(68, 1, "OP", C_RED);
+    prect(87, 2, 42, 6, C_DGREY);
+    prect(88, 3, 40, 4, C_BLACK);
+    if (!bj.sys_pending || ((sh->clock / 4) & 1)) {
+        prect(88, 3, fill, 4, fill > 30 ? C_LRED : C_RED);
     }
 }
 
@@ -213,10 +403,40 @@ static const char *fail_text(uint8_t reason)
     }
 }
 
+/* [D] [L] [R]: green when ready, with a recharge bar while cooling, yellow
+ * while running, dark when this deck has no slot for it. */
+static void draw_daemons(uint16_t clock)
+{
+    static const char *name[BJ_DMN_COUNT] = { "[D]", "[L]", "[R]" };
+    static const int full[BJ_DMN_COUNT] = {
+        BJ_SLAM_COOLDOWN, BJ_SLIP_COOLDOWN, BJ_DASH_COOLDOWN
+    };
+    int i, x, color, active;
+
+    for (i = 0; i < BJ_DMN_COUNT; ++i) {
+        x = 132 + i * 25;
+        active = i == BJ_DMN_SLAM ? bj.slamming
+                 : i == BJ_DMN_SLIP ? bj.slip_ticks > 0 : bj.dash_ticks > 0;
+        if (i >= bj.daemon_slots) {
+            color = C_DGREY;
+        } else if (active) {
+            color = (clock / 4) & 1 ? C_YELLOW : C_WHITE;
+        } else {
+            color = bj.daemon_cool[i] ? C_MGREY : C_LGREEN;
+        }
+        ptext(x, 141, name[i], color);
+        if (i < bj.daemon_slots && bj.daemon_cool[i]) {
+            prect(x + 2, 150, 20, 1, C_DGREY);
+            prect(x + 2, 150, 20 - 20 * bj.daemon_cool[i] / full[i], 1,
+                  C_GREEN);
+        }
+    }
+}
+
 static void draw_status(const Shell *sh)
 {
     char buf[40];
-    int i, pct, done_w;
+    int pct, fill, low;
 
     snprintf(buf, sizeof buf, "SEC%d", bj.cfg.sec_level);
     ptext(2, 1, buf, C_MGREY);
@@ -225,12 +445,21 @@ static void draw_status(const Shell *sh)
     ptext(BJ_PANE_W - 2 - (int)strlen(buf) * 8, 1, buf,
           bj.cfg.context == BJ_CTX_LIVE_HACK ? C_LRED : C_CYAN);
 
-    ptext(2, 130, "ECC", bj.shield ? C_LGREEN : C_DGREY);
-    ptext(42, 130, "HOP", bj.air_hops_max ? C_CYAN : C_DGREY);
-    for (i = 0; i < bj.air_hops_max; ++i) {
-        prect(70 + i * 7, 132, 5, 5, i < bj.air_hops ? C_CYAN : C_DGREY);
+    if (bj.surge_ticks && ((sh->clock / 8) & 1)) {
+        ptext(60, 11, "SURGE", C_LRED);
     }
-    ptext(96, 130, "PULSE", C_MGREY);
+    if (bj.slip_ticks) {
+        ptext(112, 11, "SLIP", C_CYAN);
+    }
+
+    ptext(2, 130, "ECC", bj.shield ? C_LGREEN : C_DGREY);
+    low = bj.fuel < bj.fuel_max / 4;
+    ptext(32, 130, "THRUST", low ? C_LRED : C_CYAN);
+    fill = 60 * bj.fuel / bj.fuel_max;
+    prect(83, 131, 62, 7, C_DGREY);
+    prect(84, 132, 60, 5, C_BLACK);
+    prect(84, 132, fill, 5,
+          low ? C_LRED : bj.thrusting ? C_YELLOW : C_CYAN);
     snprintf(buf, sizeof buf, "%u/%u", (unsigned)bj_result.pulses_crossed,
              (unsigned)bj_result.total_pulses);
     ptext(BJ_PANE_W - 2 - (int)strlen(buf) * 8, 130, buf, C_LGREY);
@@ -240,13 +469,12 @@ static void draw_status(const Shell *sh)
     if (pct > 100) {
         pct = 100;
     }
-    ptext(2, 142, "BIN", C_GREEN);
-    done_w = 140 * pct / 100;
-    prect(30, 143, 140, 5, C_DGREY);
-    prect(30, 143, done_w, 5, C_LGREEN);
+    ptext(2, 141, "BIN", C_GREEN);
+    prect(28, 142, 62, 5, C_DGREY);
+    prect(28, 142, 62 * pct / 100, 5, C_LGREEN);
     snprintf(buf, sizeof buf, "%3d%%", pct);
-    ptext(BJ_PANE_W - 34, 142, buf, C_LGREY);
-    (void)sh;
+    ptext(93, 141, buf, C_LGREY);
+    draw_daemons(sh->clock);
 }
 
 static void draw_hack(const Shell *sh)
@@ -259,23 +487,31 @@ static void draw_hack(const Shell *sh)
     draw_graticule();
     ptext(2, BJ_Y_HIGH - 11, "+5V", C_MGREY);
     ptext(2, BJ_Y_LOW + 6, "0V", C_MGREY);
-    draw_trace();
+    draw_trace(sh->clock);
+    draw_warning(sh->clock);
 
     for (i = bj.scroll_px / BJ_CELL_W;
          i < bj.cell_count && i * BJ_CELL_W - bj.scroll_px < BJ_PANE_W; ++i) {
         x = i * BJ_CELL_W - bj.scroll_px;
         if (bj.segments[i] & BJ_CELL_WALL) {
-            draw_wall(x + BJ_WALL_DX);
+            draw_wall(x + BJ_WALL_DX, bit_jumper_wall_height((uint8_t)i));
         }
         if (bj.segments[i] & BJ_CELL_BIN) {
             draw_cartridge(x, sh->clock);
         }
     }
 
+    draw_strike(sh);
+    draw_shockwave(sh);
+    for (i = 0; i < BJ_MAX_ICE; ++i) {
+        if (bj.ice[i].active) {
+            draw_ice(&bj.ice[i], sh->clock);
+        }
+    }
+
     for (i = 0; i < BJ_MAX_BOLTS; ++i) {
         if (bj.bolts[i].active) {
-            prect(bj.bolts[i].x, bj.bolts[i].y, BJ_BOLT_W, 2, C_CYAN);
-            prect(bj.bolts[i].x + BJ_BOLT_W, bj.bolts[i].y, 2, 2, C_WHITE);
+            draw_bolt(&bj.bolts[i]);
         }
     }
 
@@ -289,36 +525,39 @@ static void draw_hack(const Shell *sh)
     }
     if (wiped) {
         burst = sh->phase_ticks < 40 ? 1 + sh->phase_ticks : 40;
+    } else {
+        draw_motion(top, sh->clock);
     }
-    draw_runner(BJ_ANCHOR_X, top, frame, burst);
+    /* Flickers while nothing can touch it. */
+    if (wiped || !bj.invuln_ticks || ((sh->clock / 2) & 1)) {
+        draw_runner(BJ_ANCHOR_X, top, frame, burst);
+    }
     if (bj.shield && !wiped) {
         draw_shield(BJ_ANCHOR_X, top, sh->clock);
     }
-    if (sh->puff_ticks) {
-        for (i = 0; i < 6; ++i) {
-            unsigned h = hash2((unsigned)i, sh->puff_ticks);
-
-            prect(BJ_ANCHOR_X + 4 + (int)(h % 12u),
-                  top + BJ_SPRITE_H + (int)((h >> 8) % 6u), 2, 2,
-                  (i & 1) ? C_WHITE : C_LGREY);
-        }
-    }
 
     draw_status(sh);
+    draw_sysop_meter(sh);
 
     if (sh->phase == PHASE_READY) {
         centred(20, "BIT JUMPER", C_YELLOW);
         if ((sh->clock / 25) & 1) {
-            centred(82, "JUMP TO JACK IN", C_WHITE);
+            centred(72, "PUSH UP TO JACK IN", C_WHITE);
         }
-        centred(96, "F:PULSE  ESC:OUT", C_MGREY);
+        centred(86, "UP JUMP/THRUST  F FIRE", C_LGREY);
+        centred(99, "DN SLAM LT SLIP RT DASH", C_MGREY);
     } else if (sh->phase == PHASE_RESULT && sh->phase_ticks > 20) {
         prect(12, 58, 184, 72, bj_result.reached_bin ? C_GREEN : C_RED);
         prect(13, 59, 182, 70, C_BLACK);
         centred(64, fail_text(bj_result.fail_reason),
                 bj_result.reached_bin ? C_LGREEN : C_LRED);
-        snprintf(buf, sizeof buf, "WAVE BONUS %+d",
-                 bj_result.wave_skill_bonus);
+        if (bj.sys_period) {
+            snprintf(buf, sizeof buf, "WAVE %+d  ICE %d",
+                     bj_result.wave_skill_bonus, bj_result.ice_purged);
+        } else {
+            snprintf(buf, sizeof buf, "WAVE BONUS %+d",
+                     bj_result.wave_skill_bonus);
+        }
         centred(78, buf, C_YELLOW);
         snprintf(buf, sizeof buf, "D20:%d  %d VS DC%d", sh->roll_d20,
                  sh->roll_total, sh->roll_dc);
@@ -326,7 +565,7 @@ static void draw_hack(const Shell *sh)
         centred(106, sh->roll_ok ? "NODE BREACHED" : "ACCESS DENIED",
                 sh->roll_ok ? C_LGREEN : C_LRED);
         if (sh->phase_ticks > RESTART_DELAY) {
-            centred(118, "JUMP TO RETRY", C_MGREY);
+            centred(118, "UP/FIRE TO RETRY", C_MGREY);
         }
     }
 }
@@ -340,6 +579,9 @@ static void draw_dossier(const Shell *sh)
     prect(8, 18, 192, 1, C_DGREY);
     if (slot == UI_SLOT_DECK) {
         static const char *cond[3] = { "MINT", "WORN", "JUNK" };
+        static const char *program[BJ_ATK_COUNT] = {
+            "PULSE_SHOT.BIN", "PIERCE_BEAM.BIN", "ARC_WAVE.BIN"
+        };
 
         ptext(8, 28, "CYBERDECK", C_CYAN);
         snprintf(buf, sizeof buf, "TIER %d  %s", sh->cfg.deck_tier,
@@ -350,6 +592,10 @@ static void draw_dossier(const Shell *sh)
         snprintf(buf, sizeof buf, "MEMORY %d/%d MU", sh->ui.mu_used,
                  sh->ui.mu_max);
         ptext(8, 68, buf, C_WHITE);
+        ptext(8, 84, program[sh->cfg.attack_program], C_LGREEN);
+        snprintf(buf, sizeof buf, "DAEMON SLOTS %d/%d", bj.daemon_slots,
+                 BJ_DMN_COUNT);
+        ptext(8, 96, buf, C_LGREEN);
     } else {
         const UiRunner *r = &sh->ui.crew[slot - 1];
 
