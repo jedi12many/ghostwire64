@@ -60,7 +60,7 @@ static const uint8_t hack_turns[DO_COUNT] = { 0, 2, 1, 1, 0, 0, 0, 0, 0 };
 
 /* Archetypes with habits of their own. */
 #define ARCH_SONIC     11
-#define ARCH_GHOST     13      /* these four fight hand to hand            */
+#define ARCH_GHOST     13      /* these and the blades fight hand to hand  */
 #define ARCH_HOUND     17
 #define ARCH_BRUTE     19
 #define ARCH_JUGGER    20
@@ -453,6 +453,7 @@ static void enter_room(Mission *m, const Campaign *c)
 
     memset(m->foe, 0, sizeof m->foe);
     m->turn = 0;
+    m->hiding = 0;
     m->turret_stun = 0;
     m->turret_ours = 0;
     memset(m->up, 0, sizeof m->up);
@@ -1169,7 +1170,8 @@ static uint8_t foes_at(const Mission *m, uint8_t *out)
 }
 
 /* Pushers close in, the medic and the talker hang back, and a medic with a
- * hypo left goes to whoever is down. */
+ * hypo left goes to whoever is down. Nobody gives up cover they can shoot
+ * from, and somebody with a blade beside them counts as no cover at all. */
 static void merc_move(Mission *m, Campaign *c, uint8_t seat)
 {
     uint8_t enemy[MIS_FOES];
@@ -1187,6 +1189,8 @@ static void merc_move(Mission *m, Campaign *c, uint8_t seat)
     if (spec == SPEC_MEDIC && m->revives && down != MIS_NONE) {
         to = field_toward(m->ground, taken, m->at[seat], m->at[down],
                           MOVE_CREW + 1, 1);
+    } else if (field_holds(m->ground, m->at[seat], enemy, n)) {
+        return;
     } else {
         to = field_choose(m->ground, taken, m->at[seat], MOVE_CREW, enemy, n,
                           want, (uint8_t)(m->total_turns * 3 + seat));
@@ -1214,6 +1218,60 @@ static uint8_t aim_at(const Mission *m, uint8_t seat)
     return seen;
 }
 
+static uint8_t badly_hurt(const Campaign *c, uint8_t seat)
+{
+    return (uint16_t)c->squad[seat].hp * 100 <=
+           (uint16_t)campaign_max_hp(c->squad[seat].level) * MIS_HURT_PCT;
+}
+
+/* The badly hurt sit the fight out when somebody fitter can finish it and
+ * there is somewhere to do it. A medic with someone to get up carries on.
+ * 1 if this one is lying low. */
+static uint8_t lie_low(Mission *m, const Campaign *c, uint8_t seat)
+{
+    uint8_t enemy[MIS_FOES];
+    uint8_t n, i, to, fit = 0, bit = (uint8_t)(1 << seat);
+
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        fit |= i != seat && seat_up(c, i) && !badly_hurt(c, i);
+    }
+    n = foes_at(m, enemy);
+    if (fit && n && badly_hurt(c, seat) &&
+        !(campaign_specialty(c->squad[seat].name) == SPEC_MEDIC &&
+          m->revives && first_down(c) != MIS_NONE)) {
+        crowd(m, c, seat);
+        to = field_refuge(m->ground, taken, m->at[seat], MOVE_CREW, enemy, n);
+        if (to != FIELD_NONE) {
+            move_to(m, seat, to);
+            if (!(m->hiding & bit)) {
+                say(m, EV_HIDE, seat, 0, 0);
+            }
+            m->hiding |= bit;
+            return 1;
+        }
+    }
+    m->hiding &= (uint8_t)~bit;
+    return 0;
+}
+
+/* The room is quiet: a medic on their feet brings the hurt up to half. */
+static void patch_up(Mission *m, Campaign *c)
+{
+    uint8_t i, medic = 0, half;
+
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        medic |= seat_up(c, i) &&
+                 campaign_specialty(c->squad[i].name) == SPEC_MEDIC;
+    }
+    for (i = 0; medic && i < CAM_SQUAD_MAX; ++i) {
+        half = (uint8_t)(campaign_max_hp(c->squad[i].level) / 2);
+        if (seat_up(c, i) && c->squad[i].hp < half) {
+            c->squad[i].hp = half;
+            say(m, EV_PATCH, 0, i, half);
+        }
+    }
+}
+
 static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
 {
     const SquadMember *s = &c->squad[seat];
@@ -1222,6 +1280,9 @@ static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
     uint8_t there, cover = FIELD_NONE;
     int8_t total, dc;
 
+    if (lie_low(m, c, seat)) {
+        return;
+    }
     merc_move(m, c, seat);
     target = first_foe(m);
     if (target == MIS_NONE && (!m->turret_hp || m->turret_ours)) {
@@ -1392,10 +1453,10 @@ static uint8_t shielded(const Mission *m, const Campaign *c, uint8_t seat,
     return dmg;
 }
 
-static uint8_t rusher(uint8_t arch)
+uint8_t mission_melee(uint8_t arch)
 {
     return arch == ARCH_GHOST || arch == ARCH_HOUND || arch == ARCH_BRUTE ||
-           arch == ARCH_JUGGER;
+           arch == ARCH_JUGGER || arch >= PG_BLADES;
 }
 
 static void foe_move(Mission *m, Campaign *c, uint8_t i)
@@ -1412,7 +1473,7 @@ static void foe_move(Mission *m, Campaign *c, uint8_t i)
     if (!n) {
         return;
     }
-    if (rusher(m->foe[i].archetype)) {
+    if (mission_melee(m->foe[i].archetype)) {
         steps = MOVE_RUSH;
         want = WANT_MELEE;
     } else if (CORP_ENEMY_TABLE[m->foe[i].archetype].tier == PG_BOSS_TIER) {
@@ -1438,7 +1499,7 @@ static void foe_turn(Mission *m, Campaign *c, uint8_t i)
         foe_move(m, c, i);
     }
     from = m->at[MIS_BODY_FOE + i];
-    close = rusher(f->archetype);
+    close = mission_melee(f->archetype);
     seat = pick_victim(m, c, from, close ? REACH_HAND : REACH_SIGHT);
     if (seat == MIS_NONE) {
         return;
@@ -1455,6 +1516,9 @@ static void foe_turn(Mission *m, Campaign *c, uint8_t i)
         total = (int8_t)(total + HIGH_BONUS);
     }
     dc = seat_defense(c, seat);
+    if (seat != MIS_VIP && (m->hiding & (1 << seat))) {
+        dc = (int8_t)(dc + MIS_HUNKER_BONUS);
+    }
     cover = field_cover(m->ground, m->at[seat], from);
     if (cover == FIELD_NONE) {
         total = (int8_t)(total + FOE_FLANK);
@@ -1500,6 +1564,9 @@ static void turret_turn(Mission *m, Campaign *c)
         total = (int8_t)(total - 1);
     }
     dc = seat_defense(c, seat);
+    if (seat != MIS_VIP && (m->hiding & (1 << seat))) {
+        dc = (int8_t)(dc + MIS_HUNKER_BONUS);
+    }
     cover = field_cover(m->ground, m->at[seat], MIS_TURRET_CELL);
     if (cover != FIELD_NONE) {
         dc = (int8_t)(dc + COVER_BONUS);
@@ -1788,10 +1855,12 @@ void mission_crack(Mission *m, Campaign *c)
     }
 }
 
-static void end_room(Mission *m, const Campaign *c)
+static void end_room(Mission *m, Campaign *c)
 {
     cancel_uploads(m);
     say(m, EV_ROOM_CLEAR, 0, 0, 0);
+    m->hiding = 0;
+    patch_up(m, c);
     search_room(m, c);
     if (m->room + 1 < m->def.room_count) {
         m->phase = MIS_CLEARED;

@@ -55,7 +55,7 @@ enum LedgerPage {
 
 /* Gunfire, blasts, hacks, splinters and the damage done. */
 enum FxKind { FX_NONE = 0, FX_SHOT, FX_MISS, FX_RING, FX_BOOM, FX_HACK,
-              FX_FAIL, FX_POP, FX_CHIP, FX_HURT };
+              FX_FAIL, FX_POP, FX_CHIP, FX_HURT, FX_SLASH };
 
 typedef struct {
     uint8_t kind;        /* enum FxKind                                     */

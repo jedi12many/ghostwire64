@@ -42,6 +42,17 @@ uint8_t field_cover(const uint8_t *ground, uint8_t target, uint8_t from);
 uint8_t field_toward(const uint8_t *ground, const uint8_t *taken,
                      uint8_t from, uint8_t to, uint8_t steps, uint8_t stop_at);
 
+/* 1 if somebody at from has a shot at one of these enemies and cover from all
+ * who can see them, which is a place worth keeping. */
+uint8_t field_holds(const uint8_t *ground, uint8_t from, const uint8_t *enemy,
+                    uint8_t enemies);
+
+/* The cell within steps of from to lie low in: covered from everyone who can
+ * see it, seen by as few as possible. FIELD_NONE if there is no such place. */
+uint8_t field_refuge(const uint8_t *ground, const uint8_t *taken,
+                     uint8_t from, uint8_t steps, const uint8_t *enemy,
+                     uint8_t enemies);
+
 /* The best cell within steps of from, against these enemies. taken marks the
  * cells with somebody or something in them; salt breaks ties. */
 uint8_t field_choose(const uint8_t *ground, const uint8_t *taken,

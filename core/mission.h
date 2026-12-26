@@ -64,6 +64,11 @@ enum MisRule {
 /* Hidden loot. When a room is won the best searcher standing turns it over:
  * d20 + search. A locker falls to the best hand with locks, d20 + locks; a
  * safe only to the netrunner, for RAM and a quick-hack's roll. */
+/* At this much of their health or less, a merc would rather lie low than
+ * fight, so long as somebody fitter can carry on. Keeping their head down
+ * makes them this much harder to hit. */
+#define MIS_HURT_PCT     35
+#define MIS_HUNKER_BONUS 3
 #define MIS_STASH_PCT    40    /* of rooms hide something                  */
 #define MIS_SAFE_PCT     35    /* of those hide it in a safe               */
 #define MIS_SEARCH_DC    15
@@ -143,7 +148,9 @@ enum MisEventType {
     EV_NOTHING,          /* and seat a comes up empty                     */
     EV_FOUND,            /* seat a finds enum StashKind v at cell b       */
     EV_OPENED,           /* haul b is out: seat a, or MIS_NONE: the deck  */
-    EV_STUCK             /* seat a, or MIS_NONE, failed to open it        */
+    EV_STUCK,            /* seat a, or MIS_NONE, failed to open it        */
+    EV_HIDE,             /* seat a is badly hurt and takes cover          */
+    EV_PATCH             /* the medic sees to seat b, up to v HP          */
 };
 
 typedef struct {
@@ -213,6 +220,7 @@ typedef struct {
     uint8_t scout_bonus; /* earned at the curb, added to every quick-hack   */
     uint8_t kit;         /* bit n: SPEC_n's gear is in use                  */
     uint8_t revives;     /* the medic's, left                               */
+    uint8_t hiding;      /* bit n: seat n is badly hurt and keeping down    */
     uint8_t frags;       /* in the heavy's pack                             */
     uint8_t vip_hp;
     uint8_t vip_max;     /* 0 = nobody to rescue here                       */
@@ -256,6 +264,8 @@ void mission_backdoor(Campaign *c, const BitJumperResult *r);
 /* Leave the curb. r is the scout's result, or 0 to go in blind. */
 void mission_scout(Mission *m, Campaign *c, const BitJumperResult *r);
 
+/* 1 for the defenders who have to get beside somebody to hurt them. */
+uint8_t mission_melee(uint8_t arch);
 uint8_t mission_is_quickhack(uint8_t action);
 uint8_t mission_cost(const Mission *m, uint8_t action);          /* MU      */
 /* Whether the action is open at all; for a quick-hack, on any target. */

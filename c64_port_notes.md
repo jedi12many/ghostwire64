@@ -93,6 +93,10 @@ Missing from `c64_shell/`:
   only the screens need, so it can load from disk or REU.
 - Hidden loot on screen: the two new skills, the locker and safe on the cam,
   the safe prompt and the finds page. The rules are in `core/`.
+- The new runner (`.BIN` on legs, still one 12x21 sprite) and the system core
+  wall it walks into, drawn in `bit_jumper/pc_shell/draw_pane.c`.
+- The swordsmen and their swing, and the dimmed mark for somebody lying low.
+- The picture of The Dead Drop over the phone (`pc_shell/deaddrop.c`).
 - Movement, terrain and the twelve places. The rules in `core/` already use
   them; the C64 cam does not draw them.
 
@@ -104,6 +108,8 @@ Memory:
 - The rules and the minigame, built as one plain 6502 program, now come to about
   70 KB. That is why `make check6502` stands in for the deck when it compares
   the mission (`tests/trace_deck_stub.c`). Hidden loot pushed it over again, so
-  that comparison now leaves out the story text too.
+  that comparison now leaves out the story text too. With the swordsmen and the
+  wounded it no longer fits as plain 6502 code either, so it runs as 65C02 code.
+  The game's own resident and overlay budget will feel the same growth.
 - `core/` is kept clean for cc65, and `core/field.c` is already in
   `c64_shell/build.mk`.

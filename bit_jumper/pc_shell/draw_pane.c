@@ -6,22 +6,22 @@
 #include "shell.h"
 #include "sid_audio.h"
 
-/* Netrunner, multicolour style: 12x21 double-wide pixels.
- * c = cyan, b = light blue, w = white. */
+/* The runner is the .BIN itself, on legs. Multicolour style: 12x21
+ * double-wide pixels. g = the file, k = its lettering, w = white, c = cyan. */
 static const char *runner_top[13] = {
-    "....bbbb....",
-    "...bbbbbb...",
-    "..bbbbccc...",
-    "..bbbcwwwc..",
-    "..bbbbccc...",
-    "...bbbbb....",
-    "....cc......",
-    "...bccb.....",
-    "..bbccbb....",
-    ".cbbcccbcc..",
-    ".cbbccccccww",
-    ".cbbccc...w.",
-    "..bbbbbb...."
+    "gggggggg....",
+    "gggggggggw..",
+    "ggwwgggwwww.",
+    "ggwkgggwkggg",
+    "gggggggggggg",
+    "gkkggkgkggkg",
+    "gkgkgkgkkgkg",
+    "gkkggkgkgkkg",
+    "gkgkgkgkggkg",
+    "gkkggkgkggkg",
+    "gggggggggggg",
+    "gggggggggggg",
+    ".gg.gg.gg.gg"
 };
 
 static const char *runner_legs[3][8] = {
@@ -32,6 +32,9 @@ static const char *runner_legs[3][8] = {
     { "...ccccc....", "...cc.cccc..", "..cc.....cc.", ".cc......cc.",
       ".cc.....ww..", "ww..........", "............", "............" }
 };
+
+/* Ticks the .BIN takes to walk into their core. */
+#define PLUG_TICKS 30
 
 static void ptext(int x, int y, const char *s, int color)
 {
@@ -60,8 +63,9 @@ static unsigned hash2(unsigned a, unsigned b)
     return h ^ (h >> 16);
 }
 
-/* burst > 0 scatters the pixels: the wipe-out dissolve. */
-static void draw_runner(int x, int top, int frame, int burst)
+/* burst > 0 scatters the pixels: the wipe-out dissolve. Nothing from column
+ * end on is drawn: that much of them is already inside the core. */
+static void draw_runner(int x, int top, int frame, int burst, int end)
 {
     int row, col;
 
@@ -76,7 +80,12 @@ static void draw_runner(int x, int top, int frame, int burst)
             case 'c': color = C_CYAN;  break;
             case 'b': color = C_LBLUE; break;
             case 'w': color = C_WHITE; break;
+            case 'g': color = C_LGREEN; break;
+            case 'k': color = C_BLACK; break;
             default: continue;
+            }
+            if (px >= end) {
+                continue;
             }
             if (burst) {
                 unsigned h = hash2((unsigned)col, (unsigned)row);
@@ -348,28 +357,65 @@ static void draw_sysop_meter(const Shell *sh)
     }
 }
 
-static void draw_cartridge(int x, uint16_t clock)
+/* Where the face of their core stands: it meets the runner's nose just as
+ * the bus is done. Past the right of the pane until the last stretch. */
+static int core_x(void)
 {
-    static const char *letters[5] = {
-        "##..###.#..#", "#.#..#..##.#", "##...#..#.##",
-        "#.#..#..#..#", "##..###.#..#"
-    };
-    int top = BJ_Y_HIGH - 18;
-    int row, col;
+    int x = bj.goal_cell * BJ_CELL_W + 4 - bj.scroll_px - BJ_FOOT_MID +
+            BJ_ANCHOR_X + BJ_SPRITE_W - 2;
+    int near = BJ_ANCHOR_X + BJ_SPRITE_W - 4;
 
-    prect(x, top, 16, 15, (clock / 12) & 1 ? C_WHITE : C_LGREEN);
-    prect(x + 1, top + 1, 14, 13, C_GREEN);
-    prect(x + 2, top + 3, 12, 9, C_BLACK);
-    for (row = 0; row < 5; ++row) {
-        for (col = 0; col < 12; ++col) {
-            if (letters[row][col] == '#') {
-                prect(x + 2 + col, top + 5 + row, 1, 1, C_LGREEN);
-            }
+    return x < near ? near : x;
+}
+
+/* Their system core: a wall from the floor of the pane to the roof of it,
+ * with one socket in it at running height. taken lights it up once the .BIN
+ * is inside. */
+static void draw_core(int x, uint16_t clock, int taken)
+{
+    int w = BJ_PANE_W - x;
+    int y, i, dx, dy;
+
+    if (w <= 0) {
+        return;
+    }
+    prect(x, 0, w, BJ_PANE_H, C_BLUE);
+    prect(x, 0, w < 3 ? w : 3, BJ_PANE_H, C_LBLUE);
+    if (w > 3) {
+        prect(x + 3, 0, 1, BJ_PANE_H, C_WHITE);
+    }
+    /* its own bus lines, kept clear of the readouts top and bottom */
+    for (y = 20; y < 125; y += 14) {
+        if (w > 4) {
+            prect(x + 4, y, w - 4, 1, C_PURPLE);
+        }
+        for (i = x + 10 + (y % 3) * 5; i < BJ_PANE_W - 3; i += 17) {
+            prect(i, y - 2, 3, 3,
+                  (clock / 8 + (unsigned)(i - x + y)) % 7 ? C_LBLUE : C_WHITE);
         }
     }
-    for (col = 3; col < 13; col += 3) {
-        prect(x + col, top + 15, 2, 3, C_LGREEN);
+    /* the eye of it, beating; green once it is ours */
+    for (dy = -18; dy <= 18; ++dy) {
+        for (dx = -18; dx <= 18; ++dx) {
+            int d = dx * dx + dy * dy;
+            int beat = (int)((clock / 6) % 4) * 12;
+            int color;
+
+            if (d > 324 || x + 34 + dx >= BJ_PANE_W) {
+                continue;
+            }
+            color = d > 256 ? (taken ? C_LGREEN : C_LRED)
+                  : d > 144 ? C_BLACK
+                  : d > 100 ? (taken ? C_GREEN : C_ORANGE)
+                  : d > 30 + beat ? (taken ? C_GREEN : C_RED)
+                  : taken ? C_WHITE : C_YELLOW;
+            prect(x + 34 + dx, 92 + dy, 1, 1, color);
+        }
     }
+    prect(x - 1, BJ_Y_HIGH - 22, 9, 24,
+          taken && ((clock / 4) & 1) ? C_WHITE : C_BLACK);
+    prect(x - 1, BJ_Y_HIGH - 24, 9, 2, taken ? C_LGREEN : C_YELLOW);
+    prect(x - 1, BJ_Y_HIGH + 2, 9, 2, taken ? C_LGREEN : C_YELLOW);
 }
 
 static void draw_shield(int x, int top, uint16_t clock)
@@ -400,7 +446,7 @@ static const char *fail_text(uint8_t reason)
     case BJ_FAIL_HIT_WALL:   return "FLATLINE: FIREWALL";
     case BJ_FAIL_HIT_ICE:    return "FLATLINE: ICE";
     case BJ_FAIL_JACKED_OUT: return "JACKED OUT";
-    default:                 return ".BIN CAPTURED";
+    default:                 return "CORE BREACHED";
     }
 }
 
@@ -441,7 +487,7 @@ static void draw_marks(int pct)
 {
     static const char *next[BJ_MARKS] = {
         "NEXT 25% WHO TO BRING", "NEXT 50% TWIST, HALF RAM",
-        "NEXT 75% THE VAULT", "NEXT .BIN: A PAYLOAD"
+        "NEXT 75% THE VAULT", "NEXT CORE: A PAYLOAD"
     };
     int i;
 
@@ -495,7 +541,7 @@ static void draw_status(const Shell *sh)
     if (pct > 100) {
         pct = 100;
     }
-    ptext(2, 141, "BIN", C_GREEN);
+    ptext(2, 141, "BUS", C_GREEN);
     prect(28, 142, 62, 5, C_DGREY);
     prect(28, 142, 62 * pct / 100, 5, C_LGREEN);
     if (bj.cfg.dash) {
@@ -605,7 +651,10 @@ static void draw_banked(const Shell *sh)
 static void draw_hack(const Shell *sh)
 {
     char buf[40];
-    int i, x, top, frame, burst = 0;
+    int i, x, top, frame, core, at = BJ_ANCHOR_X, end = BJ_PANE_W;
+    int burst = 0;
+    int plug = sh->phase == PHASE_RESULT && bj_result.reached_bin &&
+               !bj_result.used_autorun;
     int wiped = bj_result.completed && !bj_result.reached_bin &&
                 bj_result.fail_reason != BJ_FAIL_JACKED_OUT;
 
@@ -621,10 +670,9 @@ static void draw_hack(const Shell *sh)
         if (bj.segments[i] & BJ_CELL_WALL) {
             draw_wall(x + BJ_WALL_DX, bit_jumper_wall_height((uint8_t)i));
         }
-        if (bj.segments[i] & BJ_CELL_BIN) {
-            draw_cartridge(x, sh->clock);
-        }
     }
+    core = core_x();
+    draw_core(core, sh->clock, plug && sh->phase_ticks >= PLUG_TICKS);
 
     draw_strike(sh);
     draw_shockwave(sh);
@@ -635,7 +683,7 @@ static void draw_hack(const Shell *sh)
     }
 
     for (i = 0; i < BJ_MAX_BOLTS; ++i) {
-        if (bj.bolts[i].active) {
+        if (bj.bolts[i].active && bj.bolts[i].x < core) {
             draw_bolt(&bj.bolts[i]);
         }
     }
@@ -650,14 +698,23 @@ static void draw_hack(const Shell *sh)
     }
     if (wiped) {
         burst = sh->phase_ticks < 40 ? 1 + sh->phase_ticks : 40;
+    } else if (plug) {
+        /* into the socket: line up with it, then walk on in */
+        int t = sh->phase_ticks < PLUG_TICKS ? sh->phase_ticks : PLUG_TICKS;
+        int lined = t < PLUG_TICKS / 2 ? t : PLUG_TICKS / 2;
+
+        at += t;
+        top += (BJ_Y_HIGH - BJ_SPRITE_H - top) * lined / (PLUG_TICKS / 2);
+        frame = (sh->phase_ticks / 4) & 1;
+        end = core + 7;
     } else {
         draw_motion(top, sh->clock);
     }
     /* Flickers while nothing can touch it. */
-    if (wiped || !bj.invuln_ticks || ((sh->clock / 2) & 1)) {
-        draw_runner(BJ_ANCHOR_X, top, frame, burst);
+    if (wiped || plug || !bj.invuln_ticks || ((sh->clock / 2) & 1)) {
+        draw_runner(at, top, frame, burst, end);
     }
-    if (bj.shield && !wiped) {
+    if (bj.shield && !wiped && !plug) {
         draw_shield(BJ_ANCHOR_X, top, sh->clock);
     }
 
@@ -691,7 +748,8 @@ static void draw_hack(const Shell *sh)
     } else if (sh->phase == PHASE_RUN && sh->track_ticks) {
         centred(22, sid_audio_track_name(sh->cfg.sid_track_id), C_LBLUE);
     } else if (sh->phase == PHASE_RESULT &&
-               (sh->phase_ticks > 20 || bj_result.used_autorun)) {
+               (sh->phase_ticks > (plug ? PLUG_TICKS + 30 : 20) ||
+                bj_result.used_autorun)) {
         if (bj.cfg.dash) {
             draw_banked(sh);
         } else {

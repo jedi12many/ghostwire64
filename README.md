@@ -24,7 +24,9 @@ make run
 ```
 
 The hub sits in the same frame as a job: the list in the middle with an icon on
-each row, your deck, crew and driver down the right, the log underneath.
+each row, your deck, crew and driver down the right, the log underneath. Home is
+your phone, under a view of the bar (`pc_shell/deaddrop.c`): rain at the window,
+the neon over the counter and Booth Four.
 
 | At the Dead Drop | Keys | Mouse |
 | :--- | :--- | :--- |
@@ -160,16 +162,29 @@ everybody who can moves first, up to two cells, then shoots.
   chews up everything near the defenders.
 - **Caught in the open**, a target is easier to hit. So is anyone below you on
   stairs or a platform.
-- **Rushers** (hounds, brutes, ghost-blades, the juggernaut) move further, only
-  fight hand to hand, and hit harder when they get there. Bosses are slow.
+- **Rushers** (hounds, brutes, ghost-blades, the juggernaut and the swordsmen)
+  move further, only fight hand to hand, and hit harder when they get there.
+  Bosses are slow.
+- **Swordsmen.** From security 3 each corp can field one: the Iron Ronin, Mirror
+  Blade, Bone Saber or Vault Duelist, in 4 or 5 armor, which most guns barely
+  scratch. Breachers cut through it and frags ignore it. The intel report warns
+  you once you have data.
 - **Your crew** pick their own spots. Breachers and heavies push up, the medic
   and the face hang back, and after the first exchange they all press forward.
-  A captive keeps out of sight.
+  Nobody gives up cover they can shoot from. A captive keeps out of sight.
+- **Badly hurt.** At 35% health or less a merc gets into cover and holds their
+  fire, and is harder to hit there, as long as somebody fitter is standing and
+  there is cover in reach. A won room gets everyone still under half patched up
+  to half, if the medic is on their feet.
+
+The clock speed you choose is kept from job to job.
 
 ### Backdoor Dash
 
 The netrunner always gets the backdoor in. How far along the databus they get
-decides what comes with it, and each mark is kept as it is passed.
+decides what comes with it, and each mark is kept as it is passed. You run as
+the `.BIN` itself, on legs, and the bus ends at their system core: a wall from
+the floor of the screen to the roof, with a socket to walk into.
 
 | Reached | What you learn (each row adds to the ones above) | Quick-hack roll |
 | :--- | :--- | :--- |
@@ -177,13 +192,13 @@ decides what comes with it, and each mark is kept as it is passed.
 | 25% | Bots and turrets, and who to bring | +1 |
 | 50% | The twist and what to pack; quick-hacks cost half RAM | +2 |
 | 75% | What is in the vault rack | +3 |
-| `.BIN` | Install a payload | +5 |
+| Their core | Install a payload | +5 |
 
 * **Push or pull.** Esc jacks out and keeps what you have. A crash keeps it too,
   and adds trace.
 * **Head start.** The deck's CPU and program tier, the van and a driver's perks
   are worth 5% a point, up to 25%; a worn or junk deck takes some back. It
-  never carries you to `.BIN`.
+  never carries you to the core.
 * **`AUTORUN.SH`** V1, V2 and V3 run to 25, 50 and 75%, never to the end.
 
 ### Payloads
@@ -362,14 +377,14 @@ phone before hiring strangers.
 | Difficulty | Finished | Jobs won | Days to finish | Story missions it loses most |
 | :--- | :--- | :--- | :--- | :--- |
 | Easy | 100% | 99% | 26 | None |
-| Normal | 100% | 97% | 28 | Iron Manifest 3% |
-| Hard | 100% | 91% | 31 | Iron Manifest 27%, the finale 17%, Pier Zero Burn 9% |
-| Cyberpsychosis | 100% | 70% | 51 | The finale 61%, Iron Manifest 60%, Thorne's lab 50% |
+| Normal | 100% | 97% | 29 | Iron Manifest 6% |
+| Hard | 100% | 90% | 32 | The finale 25%, Iron Manifest 23%, Pier Zero Burn 15% |
+| Cyberpsychosis | 100% | 69% | 50 | The finale 62%, Iron Manifest 62%, Pier Zero Burn 49% |
 
-The bot's dash reaches `.BIN` one time in seven and gets past halfway most of
+The bot's dash reaches the core one time in seven and gets past halfway most of
 the others; a real player's numbers will differ. The campaign is easier than the
 five-act one was (the bot won 74% of jobs on Hard then). Hidden loot made it
-easier again, most on Cyberpsychosis (60 days before, 51 now). Going broke costs
+easier again, most on Cyberpsychosis (60 days before, 50 now). Going broke costs
 nothing beyond what you have: the medics take it and you can still work.
 
 Some rooms in the story sites have fewer guards or turrets than the fixer bible
@@ -393,6 +408,7 @@ The design documents do not cover these, so they are stand-ins:
 | Enemy strength | A per-security-level percentage evens out the simulator's swings |
 | Captive (Vat Grown Ghosts) | One captive with 18 HP, not three, only in the last room, and no merc gives up a seat |
 | Slow-crew penalty (Dead Man's Tape) | Trace goes up after 12 turns; no reinforcements arrive |
+| Swordsmen and the wounded | Their numbers in `core/procgen.c`; when the hurt hide, at the top of `core/mission.h` |
 | Hidden loot | The chances, rolls, safe cost and contents, at the top of `core/mission.h` and in `hide_stash()` |
 | Turned turret | Fires on its owners for 3 turns, then burns out |
 | Quick-hack costs, upload times, RAM trickle | The table above; the documents give a RAM pool but no upload times |
@@ -494,7 +510,9 @@ make contracts
 `make check6502` compiles the core for the C64 and checks that a PC run and a
 6502 run give the same results. The mission comparison stands in for the deck
 and leaves out the story text (`tests/trace_deck_stub.c` and
-`trace_story_stub.c`), because it no longer fits a 64K machine with them.
+`trace_story_stub.c`), because it no longer fits a 64K machine with them. It
+also runs as 65C02 code with static locals, which is smaller; the other
+comparisons are plain 6502.
 
 The design lives in the `ghostwire_64_*` documents. The balance simulator
 (`ghostwire_64_milestone_1_simulation_harness.html`) supplies the combat numbers.

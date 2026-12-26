@@ -1507,16 +1507,18 @@ static int events_of(const Mission *m, uint8_t type, uint8_t a)
     return n;
 }
 
-/* Ghost-Blade, Cyber-Hound, Vat-Brute and Juggernaut fight hand to hand. */
+/* Ghost-Blade, Cyber-Hound, Vat-Brute, Juggernaut and each corp's armoured
+ * swordsman fight hand to hand. */
 static void test_rushers(void)
 {
-    static const uint8_t arch[4] = { 13, 17, 19, 20 };
+    static const uint8_t arch[8] = { 13, 17, 19, 20, 28, 29, 30, 31 };
     static Campaign c;
     static Mission m;
     int a, i, turn, attacks;
     uint16_t seed;
 
-    for (a = 0; a < 4; ++a) {
+    for (a = 0; a < 8; ++a) {
+        CHECK(mission_melee(arch[a]));
         /* held at the far end, with all the sight in the world: nothing */
         crew(&c, 3, 3, 0, 11);
         take(&c, CORP_KUROGANE, 3, 101);
@@ -1553,6 +1555,91 @@ static void test_rushers(void)
     m.foe[0].blinded = 1;
     mission_turn(&m, &c, DO_WATCH, 0);
     CHECK(events_of(&m, EV_FOE_HIT, 0) + events_of(&m, EV_FOE_MISS, 0) == 1);
+}
+
+/* Somebody with a shot from behind cover stays there; in the open, or with a
+ * blade at their side, they move. */
+static void test_cover_kept(void)
+{
+    static Campaign c;
+    static Mission m;
+    uint8_t at;
+    int turn;
+
+    crew(&c, 3, 3, 0, 13);
+    c.squad[1].level = c.squad[2].level = c.squad[3].level = 0;
+    take(&c, CORP_KUROGANE, 3, 103);
+    bare(&m, &c, 0, FIELD_CELL(9, 2));
+    m.foe[0].blinded = 1;                        /* holds where they are */
+    m.ground[FIELD_CELL(4, 2)] = CELL_COVER;
+    m.at[0] = FIELD_CELL(3, 2);
+    CHECK(field_holds(m.ground, m.at[0], &m.at[MIS_BODY_FOE], 1));
+    for (turn = 0; turn < 3; ++turn) {
+        mission_turn(&m, &c, DO_WATCH, 0);
+        CHECK(m.at[0] == FIELD_CELL(3, 2) ||
+              m.ground[FIELD_CELL(4, 2)] != CELL_COVER);
+        m.foe[0].blinded = 1;
+    }
+
+    /* no cover, or somebody right beside them: not worth keeping */
+    at = FIELD_CELL(3, 2);
+    CHECK(!field_holds(m.ground, FIELD_CELL(3, 0), &m.at[MIS_BODY_FOE], 1));
+    m.ground[FIELD_CELL(4, 2)] = CELL_COVER;
+    CHECK(field_holds(m.ground, at, &m.at[MIS_BODY_FOE], 1));
+    m.at[MIS_BODY_FOE] = FIELD_CELL(3, 3);
+    CHECK(!field_holds(m.ground, at, &m.at[MIS_BODY_FOE], 1));
+    /* nor a corner nothing can be seen from */
+    m.at[MIS_BODY_FOE] = FIELD_CELL(9, 2);
+    m.ground[FIELD_CELL(4, 2)] = CELL_WALL;
+    CHECK(!field_holds(m.ground, at, &m.at[MIS_BODY_FOE], 1));
+}
+
+/* The badly hurt take cover and hold their fire while somebody fitter can
+ * finish, and a medic sees to them when the room is won. */
+static void clear_room(Mission *m, Campaign *c);
+
+static void test_lying_low(void)
+{
+    static Campaign c;
+    static Mission m;
+    uint8_t half;
+
+    crew(&c, 3, 3, 0, 14);
+    c.squad[2].level = c.squad[3].level = 0;      /* two of them */
+    take(&c, CORP_KUROGANE, 3, 104);
+    bare(&m, &c, 0, FIELD_CELL(9, 2));
+    m.foe[0].blinded = 1;
+    m.ground[FIELD_CELL(4, 1)] = CELL_COVER;
+    m.at[0] = FIELD_CELL(3, 1);
+    m.at[1] = FIELD_CELL(3, 3);
+    m.revives = 0;
+    c.squad[0].hp = 3;
+
+    mission_turn(&m, &c, DO_WATCH, 0);
+    CHECK(m.hiding == 1 && events_of(&m, EV_HIDE, 0) == 1);
+    CHECK(!events_of(&m, EV_SHOT, 0) && !events_of(&m, EV_MISS, 0));
+    CHECK(events_of(&m, EV_SHOT, 1) + events_of(&m, EV_MISS, 1) == 1);
+    CHECK(field_holds(m.ground, m.at[0], &m.at[MIS_BODY_FOE], 1) ||
+          !field_sees(m.ground, m.at[0], m.at[MIS_BODY_FOE]));
+
+    /* nobody fitter left: they fight */
+    c.squad[1].hp = 2;
+    m.foe[0].blinded = 1;
+    mission_turn(&m, &c, DO_WATCH, 0);
+    CHECK(!m.hiding);
+    CHECK(events_of(&m, EV_SHOT, 0) + events_of(&m, EV_MISS, 0) == 1);
+
+    /* and a won room gets them patched up, if the medic is standing */
+    c.squad[0].hp = 3;
+    c.squad[1].hp = campaign_max_hp(c.squad[1].level);
+    half = (uint8_t)(campaign_max_hp(c.squad[0].level) / 2);
+    clear_room(&m, &c);
+    CHECK(!m.hiding);
+    if (campaign_has_specialty(&c, SPEC_MEDIC)) {
+        CHECK(c.squad[0].hp == half);
+    } else {
+        CHECK(c.squad[0].hp == 3);
+    }
 }
 
 /* The medic has to get beside somebody to bring them round. They move three
@@ -1902,6 +1989,8 @@ int main(int argc, char **argv)
     test_moving();
     test_places();
     test_rushers();
+    test_cover_kept();
+    test_lying_low();
     test_medic_reach();
     test_high_ground();
     test_skills();

@@ -57,7 +57,12 @@ const ArchetypeDef CORP_ENEMY_TABLE[PG_ARCHETYPES] = {
     { "Sec-Walker",            2, 3, 21, 3, 1 },
     { "Vault Sergeant",        3, 5, 27, 4, 0 },
     { "Bipedal Sentry",        3, 5, 28, 5, 1 },
-    { "Apex Guard Captain",    4, 7, 38, 6, 0 }
+    { "Apex Guard Captain",    4, 7, 38, 6, 0 },
+    /* Armoured, and they come to you with a blade. One to each corp. */
+    { "Iron Ronin",            2, 3, 24, 5, 0 },
+    { "Mirror Blade",          2, 3, 20, 4, 0 },
+    { "Bone Saber",            2, 3, 24, 4, 0 },
+    { "Vault Duelist",         2, 3, 22, 5, 0 }
 };
 
 /* From the balance simulator: attack and damage grow with the level, and a
@@ -119,7 +124,7 @@ uint8_t procgen_max_tier(uint8_t sec_level)
 static uint8_t pick_unit(uint8_t corp, uint8_t sec, uint8_t lowest,
                          uint8_t highest)
 {
-    uint8_t pool[PG_CORP_UNITS];
+    uint8_t pool[PG_CORP_UNITS + 1];
     uint8_t n = 0;
     uint8_t i;
     uint8_t id = (uint8_t)(corp * PG_CORP_UNITS);
@@ -130,6 +135,12 @@ static uint8_t pick_unit(uint8_t corp, uint8_t sec, uint8_t lowest,
             CORP_ENEMY_TABLE[id].min_sec <= sec) {
             pool[n++] = id;
         }
+    }
+    id = (uint8_t)(PG_BLADES + corp);
+    if (CORP_ENEMY_TABLE[id].tier >= lowest &&
+        CORP_ENEMY_TABLE[id].tier <= highest &&
+        CORP_ENEMY_TABLE[id].min_sec <= sec) {
+        pool[n++] = id;
     }
     return pool[below(n)];
 }

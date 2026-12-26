@@ -230,8 +230,29 @@ static const char *const tag[PG_ARCHETYPES] = {
     "GUARD", "WELDER", "ENFRCR", "LOADER", "HEAVY", "DRONE", "ONI",
     "SENTRY", "CAM", "AGENT", "PULSE", "SONIC", "STROBE", "BLADE",
     "GUARD", "CHEM", "TROOPR", "HOUND", "TOXIN", "BRUTE", "JUGGER",
-    "GUARD", "TELLER", "OFFICR", "WALKER", "SARGE", "BIPED", "CAPTN"
+    "GUARD", "TELLER", "OFFICR", "WALKER", "SARGE", "BIPED", "CAPTN",
+    "RONIN", "MIRROR", "SABER", "DUELST"
 };
+
+/* The ones who carry a blade: the Ghost-Blade and every corp's swordsman. */
+static int swordsman(const Foe *f)
+{
+    return f->archetype >= PG_BLADES ||
+           (f->archetype == 13 && mission_melee(f->archetype));
+}
+
+/* Held up beside them: hilt, guard and a long edge. */
+static void sword(int x, int y)
+{
+    int i;
+
+    for (i = 0; i < 9; ++i) {
+        gfx_px(x + 4 + i / 2, y + 1 - i, C_WHITE);
+        gfx_px(x + 5 + i / 2, y + 1 - i, C_LGREY);
+    }
+    gfx_rect(x + 2, y + 2, 5, 1, C_YELLOW);
+    gfx_rect(x + 3, y + 3, 2, 2, C_BROWN);
+}
 
 /* A hit throws them off their feet for a moment. */
 static int stagger(const MissionUi *u, int who)
@@ -288,10 +309,13 @@ static void units(const MissionUi *u, const Campaign *c, int names)
         mission_ui_spot(u, (uint8_t)(WHO_SEAT + i), &x, &y);
         snprintf(short_name, sizeof short_name, "%.6s", s->name);
         if (names) {
-            tiny(x, y + 5, short_name, C_LGREEN);
+            tiny(x, y + 5, short_name,
+                 u->m.hiding & (1 << i) ? C_GREEN : C_LGREEN);
         } else {
             x += stagger(u, WHO_SEAT + i);
-            dot(PANE_X + x, PANE_Y + y, u->reel[i] > 10 ? C_WHITE : C_LGREEN);
+            /* somebody lying low is drawn low and dark */
+            dot(PANE_X + x, PANE_Y + y, u->reel[i] > 10 ? C_WHITE
+                : u->m.hiding & (1 << i) ? C_GREEN : C_LGREEN);
             hud_bar(PANE_X + x - 6, PANE_Y + y - 6, 13, 2, u->seat_hp[i],
                 campaign_max_hp(s->level),
                 hud_health_color(u->seat_hp[i], campaign_max_hp(s->level)));
@@ -334,6 +358,12 @@ static void units(const MissionUi *u, const Campaign *c, int names)
                  f->is_tech ? IC_MECH : IC_SKULL, 2, color);
         } else {
             dot(PANE_X + x, PANE_Y + y, color);
+        }
+        if (f->archetype >= PG_BLADES) {          /* plate */
+            hud_box(PANE_X + x - 5, PANE_Y + y - 4, 10, 9, C_LGREY);
+        }
+        if (swordsman(f)) {
+            sword(PANE_X + x, PANE_Y + y);
         }
         hud_bar(PANE_X + x - 6, PANE_Y + y - half - 3, 13, 2, u->foe_hp[i],
             f->max_hp, C_LRED);
@@ -452,6 +482,23 @@ static void effects(const MissionUi *u)
             }
             if (f->kind == FX_SHOT && a >= 7) {
                 cross(PANE_X + x, PANE_Y + y, a & 2 ? C_WHITE : C_ORANGE);
+            }
+            break;
+        }
+        case FX_SLASH: {                       /* a blade swung round them */
+            static const int8_t arc[8][2] = {
+                { -2, -9 }, { 3, -8 }, { 7, -5 }, { 9, 0 }, { 7, 5 },
+                { 3, 8 }, { -2, 9 }, { -6, 7 }
+            };
+            int side = x > f->x0 ? -1 : 1;     /* the side it comes from */
+
+            for (i = 0; i < 7; ++i) {
+                if (i > a || i + 4 < a) {
+                    continue;
+                }
+                line(x + side * arc[i][0], y + arc[i][1],
+                     x + side * arc[i + 1][0], y + arc[i + 1][1], 0, 16,
+                     a - i < 2 ? f->color : C_MGREY);
             }
             break;
         }

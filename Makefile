@@ -18,6 +18,9 @@ LDLIBS  = -L$(RAYLIB)/lib -lraylib -lopengl32 -lgdi32 -lwinmm -static
 GFXDIR  = bit_jumper/pc_shell
 CC65    = cl65 -t c64 -O -W error -Icore -I$(BJ) -c
 SIM65   = cl65 -t sim6502 -O -Icore -I$(BJ)
+# The mission comparison has outgrown the 64K a plain 6502 build takes: the
+# smaller 65C02 code, and static locals as on the C64, still fit.
+SIM65_TIGHT = cl65 -t sim65c02 -O -Cl -Icore -I$(BJ)
 
 PROCGEN  = core/procgen.c
 CAMPAIGN = core/campaign.c $(BJ)/bit_jumper_core.c
@@ -27,7 +30,7 @@ MISSION  = core/mission.c core/field.c core/story_maps.c
 TRACE_MISSION = $(PROCGEN) core/campaign.c core/hub.c $(MISSION) \
                 tests/trace_deck_stub.c tests/trace_story_stub.c \
                 tests/trace_mission.c
-SCREENS  = pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c pc_shell/scene.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
+SCREENS  = pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c pc_shell/scene.c pc_shell/deaddrop.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
            pc_shell/savefile.c $(GFXDIR)/gfx.c $(GFXDIR)/draw_pane.c \
            $(GFXDIR)/draw_ui.c $(BJ)/sid_audio.c $(MISSION) core/talk.c
 SOUND    = $(GFXDIR)/sid_synth.c
@@ -114,7 +117,7 @@ check6502: | build
 	$(CC65) -o build/story_maps.c64.o core/story_maps.c
 	$(CC) $(CFLAGS) $(TRACE_MISSION) -o build/trace_mission.exe
 	"$(CURDIR)/build/trace_mission.exe" > build/mission_pc.txt
-	$(SIM65) -Wl -D,__STACKSIZE__=0x200 -o build/trace_mission.sim65 $(TRACE_MISSION)
+	$(SIM65_TIGHT) -Wl -D,__STACKSIZE__=0x200 -o build/trace_mission.sim65 $(TRACE_MISSION)
 	sim65 build/trace_mission.sim65 > build/mission_6502.txt
 	git diff --no-index --ignore-space-at-eol build/mission_pc.txt build/mission_6502.txt
 	@echo PC and 6502 runs match

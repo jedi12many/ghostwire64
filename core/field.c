@@ -269,6 +269,63 @@ uint8_t field_toward(const uint8_t *ground, const uint8_t *taken,
     return best;
 }
 
+uint8_t field_holds(const uint8_t *ground, uint8_t from, const uint8_t *enemy,
+                    uint8_t enemies)
+{
+    uint8_t e, seen = 0;
+
+    for (e = 0; e < enemies; ++e) {
+        if (!field_sees(ground, from, enemy[e])) {
+            continue;
+        }
+        if (field_cover(ground, from, enemy[e]) == FIELD_NONE) {
+            return 0;
+        }
+        seen = 1;
+    }
+    return seen;
+}
+
+uint8_t field_refuge(const uint8_t *ground, const uint8_t *taken,
+                     uint8_t from, uint8_t steps, const uint8_t *enemy,
+                     uint8_t enemies)
+{
+    static uint8_t reach[FIELD_CELLS];
+    uint8_t i, e, d, range, seen, bare, best = FIELD_NONE;
+    int16_t score, best_score = -32000;
+
+    flood(ground, taken, from, steps, reach);
+    for (i = 0; i < FIELD_CELLS; ++i) {
+        if (reach[i] == FIELD_NONE) {
+            continue;
+        }
+        range = 99;
+        seen = bare = 0;
+        for (e = 0; e < enemies; ++e) {
+            d = field_dist(i, enemy[e]);
+            if (d < range) {
+                range = d;
+            }
+            /* a blade at your side is no place to lie down */
+            if (d < 2) {
+                bare = 1;
+            } else if (field_sees(ground, i, enemy[e])) {
+                ++seen;
+                bare |= field_cover(ground, i, enemy[e]) == FIELD_NONE;
+            }
+        }
+        if (bare) {
+            continue;
+        }
+        score = (int16_t)(2 * range - 30 * seen + (i == from ? 3 : 0));
+        if (score > best_score) {
+            best_score = score;
+            best = i;
+        }
+    }
+    return best;
+}
+
 uint8_t field_choose(const uint8_t *ground, const uint8_t *taken,
                      uint8_t from, uint8_t steps, const uint8_t *enemy,
                      uint8_t enemies, uint8_t want, uint8_t salt)

@@ -66,7 +66,8 @@ enum RomId {
 #define PG_MAX_ENEMIES  4
 #define PG_CORP_UNITS   7    /* two each of ranks 1-3, then one boss        */
 #define PG_BOSS_TIER    4    /* ArchetypeDef.tier of a boss                 */
-#define PG_ARCHETYPES   (CORP_COUNT * PG_CORP_UNITS)
+#define PG_BLADES       (CORP_COUNT * PG_CORP_UNITS)  /* first blade fighter */
+#define PG_ARCHETYPES   (PG_BLADES + CORP_COUNT)
 
 typedef struct {
     const char *name;
@@ -77,7 +78,8 @@ typedef struct {
     uint8_t is_tech;
 } ArchetypeDef;
 
-/* Indexed by EnemyUnit.archetype_id: corp * PG_CORP_UNITS + 0..6. */
+/* Indexed by EnemyUnit.archetype_id: corp * PG_CORP_UNITS + 0..6, then
+ * PG_BLADES + corp for each corp's armoured swordsman. */
 extern const ArchetypeDef CORP_ENEMY_TABLE[PG_ARCHETYPES];
 
 typedef struct {

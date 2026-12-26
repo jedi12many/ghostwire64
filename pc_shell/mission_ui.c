@@ -20,7 +20,8 @@ static const char *foe_name[PG_ARCHETYPES] = {
     "LAB GUARD", "CHEM-BOT", "BIO-TROOPER", "CYBER-HOUND", "TOXIN GUARD",
     "VAT-BRUTE", "JUGGERNAUT",
     "LOBBY GUARD", "TELLER-BOT", "VLT OFFICER", "SEC-WALKER", "VLT SARGE",
-    "BIPEDAL", "CAPTAIN"
+    "BIPEDAL", "CAPTAIN",
+    "IRON RONIN", "MIRRORBLADE", "BONE SABER", "DUELIST"
 };
 
 /* Frames a turn lasts at each speed, at 60 a second. */
@@ -222,7 +223,7 @@ static uint8_t *seen_seat(MissionUi *u, uint8_t seat)
 static Fx *effect_at(MissionUi *u, uint8_t kind, int x0, int y0, int x1,
                      int y1, int color)
 {
-    static const uint8_t life[] = { 0, 14, 14, 20, 26, 36, 36, 12, 14, 40 };
+    static const uint8_t life[] = { 0, 14, 14, 20, 26, 36, 36, 12, 14, 40, 12 };
     int i, use = 0;
 
     for (i = 0; i < MU_FX; ++i) {
@@ -363,14 +364,24 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         say(u, "%s HITS %s -%u", u->names[e->a], seat_name(c, e->b, who),
             e->v);
         take_off(seen_seat(u, e->b), e->v);
-        effect(u, FX_SHOT, who_target(e->a), who_seat(e->b), C_LRED);
+        if (mission_melee(u->m.foe[e->a].archetype)) {
+            effect(u, FX_SLASH, who_target(e->a), who_seat(e->b), C_WHITE);
+            sid_audio_sfx(SID_SFX_DASH);
+        } else {
+            effect(u, FX_SHOT, who_target(e->a), who_seat(e->b), C_LRED);
+            sid_audio_sfx(SID_SFX_SHOT);
+        }
         hurt(u, who_seat(e->b), e->v);
-        sid_audio_sfx(SID_SFX_SHOT);
         break;
     case EV_FOE_MISS:
         say(u, "%s MISSES", u->names[e->a]);
-        effect(u, FX_MISS, who_target(e->a), who_seat(e->b), C_MGREY);
-        sid_audio_sfx(SID_SFX_SHOT);
+        if (mission_melee(u->m.foe[e->a].archetype)) {
+            effect(u, FX_SLASH, who_target(e->a), who_seat(e->b), C_MGREY);
+            sid_audio_sfx(SID_SFX_DASH);
+        } else {
+            effect(u, FX_MISS, who_target(e->a), who_seat(e->b), C_MGREY);
+            sid_audio_sfx(SID_SFX_SHOT);
+        }
         break;
     case EV_TURRET_HIT:
         say(u, "TURRET HITS %s -%u", seat_name(c, e->b, who), e->v);
@@ -400,6 +411,14 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         say(u, "%s IS SEALED OUT.", u->names[e->b]);
         u->foe_hp[e->b] = 0;
         effect(u, FX_RING, who_target(e->b), who_target(e->b), C_CYAN);
+        break;
+    case EV_HIDE:
+        say(u, "%s IS HURT: TAKING COVER.", seat_name(c, e->a, who));
+        break;
+    case EV_PATCH:
+        say(u, "MEDIC PATCHES UP %s.", seat_name(c, e->b, who));
+        *seen_seat(u, e->b) = e->v;
+        effect(u, FX_RING, who_seat(e->b), who_seat(e->b), C_LGREEN);
         break;
     case EV_REVIVE:
         say(u, e->a ? "%s IS PATCHED UP." : "MEDIC: %s IS BACK UP!",

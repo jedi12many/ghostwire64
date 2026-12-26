@@ -81,7 +81,9 @@ static void check_level(int corp, int sec)
                 const EnemyUnit *e = &room->enemies[i];
                 const ArchetypeDef *a;
 
-                CHECK(e->archetype_id / PG_CORP_UNITS == corp,
+                CHECK(e->archetype_id < PG_BLADES
+                          ? e->archetype_id / PG_CORP_UNITS == corp
+                          : e->archetype_id == PG_BLADES + corp,
                       "foreign unit %d at corp %d", e->archetype_id, corp);
                 a = &CORP_ENEMY_TABLE[e->archetype_id % PG_ARCHETYPES];
                 ++seen[e->archetype_id % PG_ARCHETYPES];

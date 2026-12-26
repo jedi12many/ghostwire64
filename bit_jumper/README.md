@@ -78,7 +78,7 @@ the programs that level has loaded.
 
 ## Resolution
 
-The hack ends on `.BIN`, a wipeout, a jack-out or `AUTORUN.SH`, and the core
+The hack ends at the system core, a wipeout, a jack-out or `AUTORUN.SH`, and the core
 rolls at once:
 
 `d20 + CPU + ProgTier + wave + condition + van` against `NodeDC`
@@ -171,7 +171,7 @@ the first changed cell on screen. So that a run can always be beaten:
   and no firewalls nearby.
 - With no fair target in range the cast waits, and after 100 ticks the Sys-Op
   picks again.
-- Nothing is changed in the last few cells before `.BIN`.
+- Nothing is changed in the last few cells before the core.
 - At most 3 ICE bots at once. One destroyed by the shield is not a kill.
 
 `make test` checks this by searching for a winning line through 400 generated

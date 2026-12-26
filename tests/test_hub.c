@@ -977,10 +977,16 @@ static void test_options(void)
     CHECK(choose("SCANLINES"));
     CHECK(choose("SCANLINES"));
     CHECK(app.scanlines == SCAN_OFF);
+    CHECK(app.speed == 1);
+    app.speed = 3;                            /* as a job would leave it */
+    CHECK(choose("SCANLINES"));
+    CHECK(choose("SCANLINES"));
+    CHECK(choose("SCANLINES"));
+    CHECK(app.scanlines == SCAN_OFF);
     hub_ui_draw(&app);
     hub_ui_init(&app, SAVE, 7);
     CHECK(app.curve && app.border && app.window == WINDOW_MAX &&
-          app.scanlines == SCAN_OFF);
+          app.scanlines == SCAN_OFF && app.speed == 3);
     hub_ui_next_window(&app);                 /* F2 */
     CHECK(app.window == WINDOW_MIN);
     CHECK(hub_ui_border(&app) == C_LBLUE);

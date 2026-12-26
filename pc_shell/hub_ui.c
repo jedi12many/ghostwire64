@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "deaddrop.h"
 #include "gfx.h"
 #include "hud.h"
 #include "portrait.h"
@@ -686,6 +687,7 @@ typedef struct {
     int rooms, mapped, dark;             /* dark: an air-gapped last room  */
     int guards[PG_MAX_ROOMS], bots[PG_MAX_ROOMS], gun[PG_MAX_ROOMS];
     int humans, machines, turrets, crowd, armor, boss;
+    int blades;                          /* swordsmen among the guards     */
     int captive;                         /* a story captive to walk out    */
     int rule;                            /* the story's special rule       */
     int extraction;                      /* a paying VIP extraction        */
@@ -730,6 +732,7 @@ static const Site *survey(const Campaign *c)
             s.bots[r] += foe->is_tech != 0;
             s.guards[r] += foe->is_tech == 0;
             s.boss |= foe->tier == PG_BOSS_TIER;
+            s.blades |= kind >= PG_BLADES;
             if (foe->armor > s.armor) {
                 s.armor = foe->armor;
             }
@@ -832,7 +835,7 @@ static void build_payload(HubApp *app, int selected)
     int p, owned = 0;
 
     menu.title = "INSTALL A PAYLOAD";
-    TEXT(C_LGREEN, "YOU MADE .BIN. PICK ONE.");
+    TEXT(C_LGREEN, "CORE BREACHED. PICK ONE.");
     for (p = PAY_NONE + 1; p < PAY_COUNT; ++p) {
         if (c->payloads & (1u << p)) {
             ++owned;
@@ -888,6 +891,9 @@ static void build_intel(HubApp *app)
                  s->guards[r] == 1 ? "" : "S", s->bots[r],
                  s->bots[r] == 1 ? "" : "S", s->gun[r] ? " GUN" : "");
         }
+    }
+    if (s->blades && c->job.data >= 1) {
+        TEXT(C_LRED, "ARMORED BLADES. THEY CLOSE IN.");
     }
     if (c->job.intel & INTEL_ALERT) {
         TEXT(C_LRED, "THEY SAW YOU: MORE GUARDS");
@@ -1706,9 +1712,9 @@ static void save_options(const HubApp *app)
     options_path(app, path, sizeof path);
     f = fopen(path, "w");
     if (f) {
-        fprintf(f, "%u %u %u %u %u %u %u\n", app->difficulty,
+        fprintf(f, "%u %u %u %u %u %u %u %u\n", app->difficulty,
                 app->title_track, app->scanlines, app->title_style,
-                app->curve, app->border, app->window);
+                app->curve, app->border, app->window, app->speed);
         fclose(f);
     }
 }
@@ -1716,7 +1722,7 @@ static void save_options(const HubApp *app)
 static void load_options(HubApp *app)
 {
     char path[280];
-    unsigned diff, track, scan, style, curve, border, window;
+    unsigned diff, track, scan, style, curve, border, window, speed;
     FILE *f;
     int got;
 
@@ -1725,8 +1731,8 @@ static void load_options(HubApp *app)
     if (!f) {
         return;
     }
-    got = fscanf(f, "%u %u %u %u %u %u %u", &diff, &track, &scan, &style,
-                 &curve, &border, &window);
+    got = fscanf(f, "%u %u %u %u %u %u %u %u", &diff, &track, &scan, &style,
+                 &curve, &border, &window, &speed);
     /* The first four are all an older file has. */
     if (got >= 4 && diff < DIFF_COUNT && track < SID_TRACK_ALL &&
         scan < SCAN_COUNT && style < TITLE_STYLES) {
@@ -1735,11 +1741,14 @@ static void load_options(HubApp *app)
         app->scanlines = (uint8_t)scan;
         app->title_style = (uint8_t)style;
     }
-    if (got == 7 && curve < 2 && border < 2 && window >= WINDOW_MIN &&
+    if (got >= 7 && curve < 2 && border < 2 && window >= WINDOW_MIN &&
         window <= WINDOW_MAX) {
         app->curve = (uint8_t)curve;
         app->border = (uint8_t)border;
         app->window = (uint8_t)window;
+    }
+    if (got == 8 && speed < MU_SPEEDS) {
+        app->speed = (uint8_t)speed;
     }
     fclose(f);
 }
@@ -2010,12 +2019,14 @@ static void activate(HubApp *app, const Row *r)
     case A_PLANT:
     case A_PLANT_AUTO:
         mission_ui_backdoor(&app->mission, c, r->act == A_PLANT_AUTO);
+        app->mission.speed = app->speed;
         app->screen = SCR_MISSION;
         app->confirm = 0;
         save(app);                       /* the dice have moved on */
         break;
     case A_ROLL:
         mission_ui_begin(&app->mission, c);
+        app->mission.speed = app->speed;
         app->screen = SCR_MISSION;
         app->confirm = 0;
         save(app);                       /* the dice have moved on */
@@ -2268,6 +2279,10 @@ static void after_mission(HubApp *app, uint8_t view_before)
 {
     const Tally *t = &app->mission.tally;
 
+    if (app->mission.speed != app->speed) {   /* they changed the clock */
+        app->speed = app->mission.speed;
+        save_options(app);
+    }
     if (view_before != MV_TALLY && app->mission.view == MV_TALLY) {
         say(app, t->won ? "JOB DONE." : "THE JOB WENT BAD.");
         if (t->act_done && t->act_done < CAM_ARCS) {
@@ -2307,6 +2322,7 @@ void hub_ui_init(HubApp *app, const char *save_path, uint16_t new_seed)
     app->title_track = SID_TRACK_COBALT;
     app->scanlines = SCAN_LIGHT;
     app->window = WINDOW_DEF;
+    app->speed = 1;
     load_options(app);
     if (savefile_read(save_path, &probe) == CAM_LOAD_OK) {
         summarize(app, &probe);
@@ -2496,8 +2512,14 @@ void hub_ui_tick(HubApp *app)
 /* How tall a row is in the frame. The two menus of places have big icons. */
 static int row_height(const HubApp *app, int i)
 {
-    return (app->screen == SCR_PHONE || app->screen == SCR_SHOPS) &&
-           menu.row[i].act != A_TEXT ? 16 : 8;
+    return app->screen == SCR_SHOPS && menu.row[i].act != A_TEXT ? 16 : 8;
+}
+
+/* Pane-local y of the first row. Home has the bar's picture over it. */
+static int list_top(const HubApp *app)
+{
+    return app->screen == SCR_PHONE ? PANE_LIST_Y + DEADDROP_TALL + 2
+                                    : PANE_LIST_Y;
 }
 
 /* Pane-local y under the list: the details sit below it. */
@@ -2520,7 +2542,7 @@ static int rows_height(const HubApp *app, int from, int to)
 static void keep_in_view(HubApp *app)
 {
     int sel = app->cursor[app->screen];
-    int room = list_bottom() - PANE_LIST_Y;
+    int room = list_bottom() - list_top(app);
 
     if (!framed(app->screen)) {
         if (menu.n <= LIST_ROWS) {
@@ -2561,7 +2583,7 @@ static int row_at(const HubApp *app, int x, int y)
     if (px < 0 || px >= BJ_PANE_W) {
         return -1;
     }
-    for (i = app->scroll, top = PANE_LIST_Y; i < menu.n; ++i) {
+    for (i = app->scroll, top = list_top(app); i < menu.n; ++i) {
         int h = row_height(app, i);
 
         if (top + h > list_bottom()) {
@@ -2626,7 +2648,7 @@ uint8_t hub_ui_all_visible(HubApp *app)
 {
     build(app);
     return !framed(app->screen) ||
-           rows_height(app, 0, menu.n - 1) <= list_bottom() - PANE_LIST_Y;
+           rows_height(app, 0, menu.n - 1) <= list_bottom() - list_top(app);
 }
 
 const char *hub_ui_selected(HubApp *app)
@@ -2903,11 +2925,14 @@ static void draw_face(const HubApp *app, const Row *r)
 
 static void draw_pane_list(const HubApp *app, int sel)
 {
-    int i, y = PANE_LIST_Y;
+    int i, y = list_top(app);
 
     gfx_rect(PANE_X, PANE_Y, BJ_PANE_W, 8, C_BLUE);
     hud_icon(PANE_X + 1, PANE_Y, place_icon(app->screen), 1, C_YELLOW);
     gfx_text(PANE_X + 16, PANE_Y, menu.title, C_YELLOW);
+    if (app->screen == SCR_PHONE) {
+        deaddrop_draw(PANE_X, PANE_Y + PANE_LIST_Y, app->tick);
+    }
 
     for (i = app->scroll; i < menu.n; ++i) {
         const Row *r = &menu.row[i];
