@@ -120,6 +120,22 @@ static void test_scaling(void)
     c.context = BJ_CTX_LIVE_HACK;
     bit_jumper_init(&c);
     CHECK(bj.scroll_spd == 674, "live heat speed: %d", bj.scroll_spd);
+
+    /* The game's difficulty: speed and the Sys-Op, Normal as it was. */
+    c = base_config();
+    for (t = 0; t < BJ_PACE_COUNT; ++t) {
+        static const int speed[BJ_PACE_COUNT] = { 456, 401, 501, 547 };
+        static const int sysop[BJ_PACE_COUNT] = { 240, 312, 201, 168 };
+
+        c.sec_level = 3;
+        c.pace = (uint8_t)t;
+        bit_jumper_init(&c);
+        CHECK(bj.scroll_spd == speed[t] && bj.sys_period == sysop[t],
+              "pace %d: speed %d sysop %d", t, bj.scroll_spd, bj.sys_period);
+        c.sec_level = 2;
+        bit_jumper_init(&c);
+        CHECK(!bj.sys_period, "pace %d: no Sys-Op at SEC 2", t);
+    }
 }
 
 static void test_tracks(void)
@@ -1095,16 +1111,20 @@ static int search(int n_inputs, int limit)
     return 0;
 }
 
-/* Weakest and strongest builds, without the shield. */
+/* Weakest and strongest builds, without the shield, on every difficulty. */
 static void test_solvable(void)
 {
     BitJumperConfig c;
-    int sec, seed, build;
+    static const char *const pace_name[BJ_PACE_COUNT] = {
+        "normal", "easy", "hard", "max"
+    };
+    int sec, seed, build, pace;
     int unsolved_total = 0;
     int needed_daemons = 0;
     int found;
 
     printf("solvability and run length (Sys-Op active from sec 3):\n");
+    for (pace = 0; pace < BJ_PACE_COUNT; ++pace)
     for (sec = 1; sec <= 10; ++sec) {
         int shortest = 100000, longest = 0, solved = 0, tried = 0;
 
@@ -1112,6 +1132,7 @@ static void test_solvable(void)
         for (seed = 1; seed <= SEEDS; ++seed) {
             c = base_config();
             c.sec_level = (uint8_t)sec;
+            c.pace = (uint8_t)pace;
             c.prng_seed = (uint16_t)(seed * 977);
             if (build) {
                 c.deck_tier = 5;
@@ -1144,8 +1165,8 @@ static void test_solvable(void)
                 }
             }
         }
-        printf("  sec %2d: %d/%d solvable, %.1f-%.1f s\n", sec, solved, tried,
-               shortest / (double)BJ_TICK_HZ, longest / (double)BJ_TICK_HZ);
+        printf("  %-6s sec %2d: %d/%d solvable, %.1f-%.1f s\n", pace_name[pace],
+               sec, solved, tried, shortest / (double)BJ_TICK_HZ, longest / (double)BJ_TICK_HZ);
         CHECK(solved == tried, "sec %d has impossible runs", sec);
         CHECK(longest < 45 * BJ_TICK_HZ && shortest >= 12 * BJ_TICK_HZ,
               "sec %d run length out of range", sec);

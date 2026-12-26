@@ -162,6 +162,13 @@
 #define BJ_EV_SHOCKWAVE  0x0800
 #define BJ_EV_GLITCH     0x1000      /* JUNK deck: see glitch_daemon        */
 
+/* How hard the game is set. Zero is the dash as tuned. */
+#define BJ_PACE_NORMAL  0
+#define BJ_PACE_EASY    1          /* slower, and a lazier Sys-Op           */
+#define BJ_PACE_HARD    2
+#define BJ_PACE_MAX     3          /* cyberpsychosis                        */
+#define BJ_PACE_COUNT   4
+
 typedef struct {
     uint8_t context;        /* BJ_CTX_*                                     */
     uint8_t sec_level;      /* 1..10                                        */
@@ -184,6 +191,7 @@ typedef struct {
     uint16_t contract_pay;  /* a natural 20 siphons a quarter of it         */
     uint16_t prng_seed;     /* track, Sys-Op and dice                       */
     uint8_t dash;           /* the backdoor: distance decides, no d20       */
+    uint8_t pace;           /* BJ_PACE_*: the game's difficulty             */
 } BitJumperConfig;
 
 typedef struct {
@@ -249,8 +257,8 @@ typedef struct {
     BitJumperIce ice[BJ_MAX_ICE];
     uint16_t lfsr;             /* one generator for track and Sys-Op        */
 
-    uint8_t sys_period;        /* ticks between casts, 0 = unmanned         */
-    uint8_t sys_timer;
+    uint16_t sys_period;       /* ticks between casts, 0 = unmanned         */
+    uint16_t sys_timer;
     uint8_t sys_pending;       /* BJ_SYS_* waiting for a fair target        */
     uint8_t sys_wait;          /* how long it has waited                    */
     uint8_t sys_action;        /* last BJ_SYS_* cast                        */

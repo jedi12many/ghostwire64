@@ -201,6 +201,16 @@ the floor of the screen to the roof, with a socket to walk into.
   never carries you to the core.
 * **`AUTORUN.SH`** V1, V2 and V3 run to 25, 50 and 75%, never to the end.
 
+The game's difficulty sets the deck's pace too, on the dash and on the hacks
+during a mission:
+
+| Difficulty | Scroll | Time between Sys-Op moves |
+| :--- | :--- | :--- |
+| Easy | 12% slower | 30% longer |
+| Normal | As tuned | As tuned |
+| Hard | 10% faster | 16% shorter |
+| Cyberpsychosis | 20% faster | 30% shorter |
+
 ### Payloads
 
 A full dash installs one, from those the deck owns. Set it off on any turn: no

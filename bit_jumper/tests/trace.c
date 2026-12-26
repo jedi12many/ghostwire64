@@ -43,6 +43,7 @@ int main(void)
         cfg.skill_flags = (uint8_t)(run % 4);
         cfg.heat_pct = (uint8_t)(run * 11);
         cfg.attack_program = (uint8_t)(run % 3);
+        cfg.pace = (uint8_t)(run % BJ_PACE_COUNT);
         cfg.prng_seed = (uint16_t)(0x1111u * run);
         bit_jumper_init(&cfg);
         sid_audio_init(cfg.sid_track_id);

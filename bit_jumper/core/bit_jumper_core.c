@@ -214,6 +214,11 @@ int16_t bit_jumper_jump_impulse(void)
                      bj_tuning.jump_adjust);
 }
 
+/* By BJ_PACE_*, in fiftieths: the scroll speed, and how long the Sys-Op takes
+ * between moves. */
+static const uint8_t pace_speed[BJ_PACE_COUNT] = { 50, 44, 55, 60 };
+static const uint8_t pace_sysop[BJ_PACE_COUNT] = { 50, 65, 42, 35 };
+
 /* The campaign calls this with the minigame swapped out, so on the C64 it
  * stays in memory. */
 #ifdef GW_OVERLAYS
@@ -243,6 +248,7 @@ void bit_jumper_default_config(BitJumperConfig *cfg)
     cfg->contract_pay = 1200;      /* a SEC 1 contract */
     cfg->prng_seed = 0xACE1u;
     cfg->dash = 0;
+    cfg->pace = BJ_PACE_NORMAL;
 }
 #ifdef GW_OVERLAYS
 #pragma code-name(pop)
@@ -278,6 +284,7 @@ void bit_jumper_init(const BitJumperConfig *cfg)
     bj.cfg.contract_pay = cfg->contract_pay;
     bj.cfg.prng_seed = cfg->prng_seed;
     bj.cfg.dash = cfg->dash != 0;
+    bj.cfg.pace = clamp_u8(cfg->pace, 0, BJ_PACE_COUNT - 1);
     tier = bj.cfg.deck_tier;
     seed_dice(cfg->prng_seed);
     bj.glitch_ticks = 0;
@@ -288,6 +295,7 @@ void bit_jumper_init(const BitJumperConfig *cfg)
 
     bj.scroll_spd = (uint16_t)(384u + (uint16_t)bj.cfg.sec_level * 24u -
                                (uint16_t)bj.cfg.deck_cpu * 12u);
+    bj.scroll_spd = (uint16_t)(bj.scroll_spd * pace_speed[bj.cfg.pace] / 50u);
     if (bj.cfg.context == BJ_CTX_LIVE_HACK) {
         bj.scroll_spd = (uint16_t)(bj.scroll_spd + (bj.cfg.heat_pct >> 1));
     }
@@ -295,7 +303,9 @@ void bit_jumper_init(const BitJumperConfig *cfg)
 
     /* 240 ticks at SEC 3 down to 100 at SEC 10. */
     bj.sys_period = bj.cfg.sec_level >= BJ_SYS_MIN_LEVEL
-        ? (uint8_t)(240u - (bj.cfg.sec_level - BJ_SYS_MIN_LEVEL) * 20u) : 0;
+        ? (uint16_t)(240u - (bj.cfg.sec_level - BJ_SYS_MIN_LEVEL) * 20u) : 0;
+    bj.sys_period =
+        (uint16_t)(bj.sys_period * pace_sysop[bj.cfg.pace] / 50u);
     bj.sys_timer = bj.sys_period;
     bj.sys_pending = BJ_SYS_NONE;
     bj.sys_wait = 0;

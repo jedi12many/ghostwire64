@@ -8,6 +8,9 @@ taking a job, and adds a new kind of program.
 You run as the `.BIN` itself, on legs. The bus ends at their system core, a wall
 to the top of the screen with a socket in it: nothing is past it.
 
+The game's difficulty sets the pace: Easy scrolls slower with a lazier Sys-Op,
+Hard and Cyberpsychosis faster with a busier one. Normal is as first tuned.
+
 Every job starts with a run. The netrunner always drops the backdoor and always
 comes away with something. The further along the databus they get, the more they
 learn and the bigger the bonus. Reaching the end lets them install a payload to

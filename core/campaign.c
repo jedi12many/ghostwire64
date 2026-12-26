@@ -652,6 +652,9 @@ uint16_t campaign_contract_pay(const Campaign *c, uint16_t base_pay)
 void campaign_hack_config(Campaign *c, BitJumperConfig *cfg, uint8_t context,
                           uint8_t sec_level, uint16_t base_pay)
 {
+    static const uint8_t pace[DIFF_COUNT] = {
+        BJ_PACE_EASY, BJ_PACE_NORMAL, BJ_PACE_HARD, BJ_PACE_MAX
+    };
     uint8_t i;
     uint8_t live = context == BJ_CTX_LIVE_HACK;
 
@@ -665,6 +668,7 @@ void campaign_hack_config(Campaign *c, BitJumperConfig *cfg, uint8_t context,
     cfg->context = live ? BJ_CTX_LIVE_HACK : BJ_CTX_PRE_SCOUT;
     cfg->dash = !live;           /* the backdoor is a dash, not a roll */
     cfg->sec_level = sec_level;
+    cfg->pace = pace[c->difficulty];
     cfg->deck_tier = campaign_deck_tier(c);
     cfg->deck_cpu = campaign_deck_cpu(c);
     cfg->deck_condition = PG_GEAR_COND(c->deck.gear);

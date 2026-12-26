@@ -76,6 +76,10 @@ the programs that level has loaded.
 | `CLOCK_SURGE.OVR` | 5 | +45% scroll speed for 150 ticks |
 | `SIGNAL_INVERT.DAT` | 7 | 50-tick warning, then flips 6 cells |
 
+The campaign's difficulty sets the pace (`BitJumperConfig.pace`): Easy scrolls
+12% slower with a lazier Sys-Op, Hard 10% faster and Cyberpsychosis 20% faster
+with a busier one. `make test` proves every level beatable at each.
+
 ## Resolution
 
 The hack ends at the system core, a wipeout, a jack-out or `AUTORUN.SH`, and the core

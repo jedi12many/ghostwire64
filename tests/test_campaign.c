@@ -130,6 +130,11 @@ static void test_rig(void)
     campaign_hack_config(&c, &cfg, BJ_CTX_LIVE_HACK, 10, 22000);
     CHECK(cfg.daemon_slots[1] && cfg.daemon_slots[2] && cfg.node_dc == 24 &&
           cfg.van_scout_mod == 0 && cfg.contract_pay == 33000, "live config");
+    CHECK(cfg.pace == BJ_PACE_MAX, "the deck runs as hard as the game");
+    c.difficulty = DIFF_EASY;
+    campaign_hack_config(&c, &cfg, BJ_CTX_PRE_SCOUT, 3, 2600);
+    CHECK(cfg.pace == BJ_PACE_EASY, "easy pace");
+    c.difficulty = DIFF_CYBERPSYCHOSIS;
 
     c.deck.gear = CAM_STARTER_DECK;
     c.vehicle.mods = 0;
