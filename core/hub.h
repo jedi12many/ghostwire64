@@ -38,11 +38,12 @@ typedef struct {
 
 const char *hub_fixer_name(uint8_t fixer);
 uint8_t hub_fixer_cut(uint8_t fixer);           /* percent                  */
-/* Districts open (1..4): one to start, one more for each of Acts I-III. */
+/* Districts open (1..4): one to start, one more after the first story
+ * mission, after Vex's story and after Mama Zera's. */
 uint8_t hub_districts(const Campaign *c);
 /* Contract i (0..HUB_OFFERS-1) of the day; fixer f has the HUB_PER_FIXER from
- * f * HUB_PER_FIXER. 0 if nothing that hard is in the open districts yet, and
- * then *out is left alone. */
+ * f * HUB_PER_FIXER. 0 if the fixer is not picking up yet, or nothing that
+ * hard is in the open districts, and then *out is left alone. */
 uint8_t hub_offer(const Campaign *c, uint8_t i, Offer *out);
 /* Contract pay before the fixer and the squad take theirs. */
 uint16_t hub_pay(const Campaign *c, uint8_t sec);
@@ -53,23 +54,39 @@ void hub_next_day(Campaign *c);
 /* --- story --------------------------------------------------------------- */
 #define STORY_BRIEF_LINES 5
 
+/* A fixer's run of missions, or the finale all three share. */
 typedef struct {
     const char *title;
     uint8_t fixer;           /* who brokers it                              */
+    uint8_t parts;           /* missions in it                              */
+} StoryArc;
+
+typedef struct {
+    const char *title;       /* 18 columns at most                          */
     uint8_t corp;
     uint8_t sec;
-    uint8_t cred;            /* Street Cred that unlocks it                 */
-    uint8_t parts;           /* missions in the act                         */
-    uint16_t reward;         /* nuyen for finishing the act                 */
-    const char *prize;       /* and what comes with it                      */
+    uint16_t reward;         /* nuyen, on top of the contract's pay         */
+    const char *prize;       /* and what comes with it, or ""               */
     const char *brief[STORY_BRIEF_LINES];       /* 38 columns at most       */
-    const char *part_name[3];
-    const char *part_line[3];                   /* what the client says     */
-} StoryAct;
+    const char *line[3];     /* what the fixers say; the finale has three   */
+} StoryMission;
 
-extern const StoryAct STORY_ACTS[CAM_ACTS];
+/* Arcs count from 1: Vex, Mama Zera, Mr. Zero, the finale. Their missions lie
+ * in that order, CAM_ARC_PARTS to an arc. */
+extern const StoryArc STORY_ARCS[CAM_ARCS];
+extern const StoryMission STORY_MISSIONS[CAM_MISSIONS];
+uint8_t story_index(uint8_t arc, uint8_t part);
+const StoryMission *story_mission(uint8_t arc, uint8_t part);
 
-/* 1 and a filled offer when a story part can be taken now. */
+/* What a fixer says on the phone and after a job: two lines of 26 columns. */
+enum FixerTalk {
+    TALK_STRANGER = 0, TALK_TRUSTED, TALK_GREEN, TALK_GOOD, TALK_BAD,
+    TALK_COUNT
+};
+#define TALK_WAYS 4          /* ways each of them is put                    */
+extern const char *const FIXER_TALK[HUB_FIXERS][TALK_COUNT][TALK_WAYS][2];
+
+/* 1 and a filled offer when a story mission can be taken now. */
 uint8_t hub_story_offer(const Campaign *c, Offer *out);
 
 /* --- Slick-Rick's -------------------------------------------------------- */

@@ -12,6 +12,8 @@ int main(void)
 
     campaign_new(&c, "TRACE", BJ_SKILL_CARRIER_STAB, DIFF_HARD, 0xBEEF);
     c.cred = 100;
+    c.netrunner.level = CAM_FINALE_LEVEL;
+    c.trust[0] = 9;
     for (day = 0; day < 20; ++day) {
         c.story_done = day / 5;            /* open the districts in turn */
         for (i = 0; i < HUB_OFFERS; ++i) {

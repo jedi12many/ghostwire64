@@ -366,6 +366,7 @@ static void test_hack_round_trip(void)
 static void test_progress(void)
 {
     Campaign c;
+    int i;
 
     campaign_new(&c, "K", 1, DIFF_NORMAL, 1);
     campaign_hire(&c, "VEX", 1);
@@ -379,21 +380,61 @@ static void test_progress(void)
     CHECK(campaign_level_for_xp(89) == 4 && campaign_level_for_xp(90) == 5 &&
           campaign_level_for_xp(9999) == 5, "levels");
 
-    /* Act I in two parts, with an ordinary contract between them. */
-    CHECK(campaign_story_unlocked(&c) == 1 && campaign_story_begin(&c), "act I");
+    /* Vex picks up at once; the others wait for a bigger name. */
+    CHECK(campaign_fixer_answers(&c, 0) && !campaign_fixer_answers(&c, 1) &&
+          !campaign_fixer_answers(&c, 2), "who answers at level 2");
+
+    /* Vex's story: three jobs' trust, then three missions with ordinary work
+     * between them. */
+    campaign_trust_won(&c, 0);
+    campaign_trust_won(&c, 0);
+    CHECK(!campaign_story_unlocked(&c), "two jobs are not enough");
+    campaign_trust_won(&c, 0);
+    CHECK(campaign_story_unlocked(&c) == 1 && campaign_story_begin(&c), "arc 1");
     CHECK(!campaign_story_unlocked(&c), "two stories at once");
-    CHECK(!campaign_story_part_won(&c, 2) && c.story_part == 1, "part 1");
+    CHECK(!campaign_story_part_won(&c, 3) && c.story_part == 1, "mission 1");
     campaign_contract_won(&c, 2);
     CHECK(c.story_active && c.story_part == 1, "kept place");
-    CHECK(campaign_story_part_won(&c, 2) && c.story_done == 1 &&
-          !c.story_active && !c.story_part, "act done");
-    CHECK(!campaign_story_part_won(&c, 2), "no active story");
-    CHECK(!campaign_story_unlocked(&c), "act II needs 25");
-    c.cred = 25;
-    CHECK(campaign_story_unlocked(&c) == 2, "act II");
-    c.story_done = CAM_ACTS;
-    c.cred = 500;
+    CHECK(!campaign_story_part_won(&c, 3), "mission 2");
+    CHECK(campaign_story_part_won(&c, 3) && c.story_done == 1 &&
+          !c.story_active && !c.story_part, "arc done");
+    CHECK(!campaign_story_part_won(&c, 3), "no active story");
+
+    /* Mama Zera wants level 3 and four jobs; Mr. Zero level 4 and five. */
+    for (i = 0; i < 4; ++i) {
+        campaign_trust_won(&c, 1);
+    }
+    CHECK(!campaign_story_unlocked(&c), "Zera before level 3");
+    c.netrunner.level = 3;
+    CHECK(campaign_story_unlocked(&c) == 2, "arc 2");
+    c.story_done = 2;
+    for (i = 0; i < 4; ++i) {
+        campaign_trust_won(&c, 2);
+    }
+    c.netrunner.level = 4;
+    CHECK(!campaign_story_unlocked(&c), "four jobs for Zero");
+    campaign_trust_won(&c, 2);
+    CHECK(campaign_story_unlocked(&c) == 3, "arc 3");
+    c.story_done = 3;
+    CHECK(!campaign_story_unlocked(&c), "the finale wants level 5");
+    c.netrunner.level = 5;
+    CHECK(campaign_story_unlocked(&c) == CAM_ARCS, "finale");
+    c.story_done = CAM_ARCS;
     CHECK(!campaign_story_unlocked(&c), "campaign over");
+
+    /* The stories run in order, however well known you are. */
+    c.story_done = 0;
+    CHECK(campaign_story_unlocked(&c) == 1, "Vex first");
+    for (i = 0; i < 300; ++i) {
+        campaign_trust_won(&c, 0);
+    }
+    campaign_trust_won(&c, CAM_BROKERS);
+    CHECK(c.trust[0] == 255, "trust is capped");
+
+    /* Mr. Zero's cache is more room on the deck. */
+    i = campaign_ram(&c);
+    c.perks |= PERK_ZERO_CACHE;
+    CHECK(campaign_ram(&c) == i + CAM_CACHE_MU, "cache RAM");
 }
 
 static void busy_campaign(Campaign *c)
@@ -406,6 +447,9 @@ static void busy_campaign(Campaign *c)
     campaign_hire(c, "MOTH", 2);
     campaign_stash_add(c, PG_GEAR(GEAR_DECK, 3, 1));
     campaign_contract_won(c, 10);
+    campaign_trust_won(c, 0);
+    campaign_trust_won(c, 0);
+    campaign_trust_won(c, 0);
     campaign_story_begin(c);
     c->items[ITEM_EMP] = 2;
     c->trace = 40;
@@ -443,6 +487,9 @@ static void test_old_saves(void)
     CHECK(b.job.intel == (INTEL_DONE | INTEL_MAPPED) && b.job.edge == 2,
           "backdoor kept");
     CHECK(b.items[ITEM_CLOAK] == 1, "kit kept");
+
+    /* Version 7 lacks the three fixers' trust. */
+    len -= CAM_BROKERS;
 
     /* Version 6 lacks the dash: what is owned, reached and installed. */
     len -= 3;
@@ -531,6 +578,79 @@ static void test_old_saves(void)
           b.nuyen == 123456 && b.items[ITEM_EMP] == 2, "version 1 loads");
 }
 
+/* A save made to look like version 7, the five-act story's last. */
+static uint8_t load_as_v7(const Campaign *a, Campaign *b)
+{
+    uint8_t buf[CAM_SAVE_MAX];
+    uint16_t len = (uint16_t)(campaign_save(a, buf, sizeof buf) - CAM_BROKERS);
+    uint16_t sum;
+
+    buf[4] = 7;
+    buf[5] = (uint8_t)((len - 9) & 0xFF);
+    buf[6] = (uint8_t)((len - 9) >> 8);
+    sum = crc(buf + 9, (uint16_t)(len - 9));
+    buf[7] = (uint8_t)(sum & 0xFF);
+    buf[8] = (uint8_t)(sum >> 8);
+    return campaign_load(b, buf, len);
+}
+
+static void test_old_story(void)
+{
+    static const uint8_t arcs[6] = { 0, 0, 1, 2, 2, CAM_ARCS };
+    static Campaign a, b;
+    uint8_t acts;
+
+    for (acts = 0; acts <= 5; ++acts) {
+        busy_campaign(&a);
+        a.story_done = acts;
+        a.story_active = 0;
+        CHECK(load_as_v7(&a, &b) == CAM_LOAD_OK, "old act %u", acts);
+        CHECK(b.story_done == arcs[acts] && b.story_part == (acts == 1) &&
+              b.story_active == (acts == 1), "act %u maps", acts);
+    }
+
+    /* A story job on the books is torn up; an ordinary one is kept. */
+    busy_campaign(&a);
+    a.story_done = 2;
+    a.story_active = 1;
+    a.story_part = 1;
+    a.job.active = 1;
+    a.job.story = 3;
+    a.job.fixer = 1;
+    a.job.corp = 2;
+    a.job.sec = 6;
+    CHECK(load_as_v7(&a, &b) == CAM_LOAD_OK && !b.job.active && !b.job.story,
+          "old story job dropped");
+    a.job.story = 0;
+    CHECK(load_as_v7(&a, &b) == CAM_LOAD_OK && b.job.active && b.job.sec == 6,
+          "ordinary job kept");
+
+    /* Jobs already won count toward trust, up to what a story asks. */
+    busy_campaign(&a);
+    a.contracts_won = 40;
+    CHECK(load_as_v7(&a, &b) == CAM_LOAD_OK && b.trust[0] == 3 &&
+          b.trust[1] == 4 && b.trust[2] == 5, "trust credited");
+    a.contracts_won = 2;
+    CHECK(load_as_v7(&a, &b) == CAM_LOAD_OK && b.trust[0] == 2 &&
+          b.trust[2] == 2, "what there is");
+    a.story_done = 6;
+    CHECK(load_as_v7(&a, &b) == CAM_LOAD_DAMAGED, "act 6");
+
+    /* A version 8 save cannot be past the end of a story. */
+    busy_campaign(&a);
+    a.story_part = CAM_ARC_PARTS;
+    {
+        uint8_t buf[CAM_SAVE_MAX];
+        uint16_t len = campaign_save(&a, buf, sizeof buf);
+
+        CHECK(campaign_load(&b, buf, len) == CAM_LOAD_DAMAGED, "mission 4");
+        a.story_part = 0;
+        a.story_done = CAM_ARCS + 1;
+        len = campaign_save(&a, buf, sizeof buf);
+        CHECK(campaign_load(&b, buf, len) == CAM_LOAD_DAMAGED, "arc 5");
+    }
+}
+
 static void test_saves(void)
 {
     static Campaign a, b, keep;
@@ -596,6 +716,7 @@ int main(void)
     test_progress();
     test_saves();
     test_old_saves();
+    test_old_story();
     if (failures) {
         printf("%d checks failed\n", failures);
         return 1;

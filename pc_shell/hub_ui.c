@@ -83,10 +83,12 @@ static const char *short_corp[CORP_COUNT] = {
     "KUROGANE", "AETHER", "VANGUARD", "OMNIBANK"
 };
 static const char *fixer_what[HUB_FIXERS] = {
-    "STREET BROKER. BOOTH BY THE DOOR.",
-    "SHADOW-DOC. CHEAPER MEDIVAC.",
-    "ONLY EVER A TERMINAL."
+    "STREET BROKER.",
+    "SHADOW-DOC.",
+    "ONLY A TERMINAL."
 };
+/* The names their portraits go by. */
+static const char *fixer_face[HUB_FIXERS] = { "VEX", "ZERA", "ZERO" };
 static const char *district_name[CORP_COUNT] = {
     "THE RUST SPRAWL", "NEON BAZAAR", "SILICON FOUNDRY", "THE SPIRE"
 };
@@ -390,6 +392,27 @@ static int fixer_jobs(const Campaign *c, int fixer, int *story)
 }
 
 /* The netrunner's phone: where work comes from, and where a day ends. */
+/* What stands between the netrunner and the next story job. */
+static void story_hint(const Campaign *c)
+{
+    uint8_t next = c->story_done;
+    Offer o;
+
+    if (next >= CAM_ARCS) {
+        info(C_LGREEN, "THE PROTOCOL IS BROKEN. YOU WON.");
+    } else if (hub_story_offer(c, &o)) {
+        info(C_YELLOW, "%s HAS A STORY JOB.", hub_fixer_name(o.fixer));
+    } else if (next >= CAM_BROKERS) {
+        info(C_MGREY, "THE FINALE: LEVEL %u.", CAM_FINALE_LEVEL);
+    } else if (!campaign_fixer_answers(c, next)) {
+        info(C_MGREY, "%s PICKS UP AT LEVEL %u.", hub_fixer_name(next),
+             campaign_fixer_level(next));
+    } else {
+        info(C_MGREY, "%s'S TRUST: %u OF %u.", hub_fixer_name(next),
+             c->trust[next], campaign_fixer_needs(next));
+    }
+}
+
 static void build_phone(HubApp *app, int selected)
 {
     const Campaign *c = &app->c;
@@ -398,7 +421,10 @@ static void build_phone(HubApp *app, int selected)
     menu.title = "YOUR PHONE";
     for (f = 0; f < HUB_FIXERS; ++f) {
         n = fixer_jobs(c, f, &story);
-        if (n) {                         /* the rest are not dealing yet */
+        if (!campaign_fixer_answers(c, (uint8_t)f)) {
+            add(A_FIXER, f, C_MGREY, "%-9s LEVEL %u",
+                hub_fixer_name((uint8_t)f), campaign_fixer_level((uint8_t)f));
+        } else {
             add(A_FIXER, f, story ? C_YELLOW : C_WHITE, "%-9s %d JOB%s%s",
                 hub_fixer_name((uint8_t)f), n, n == 1 ? "" : "S",
                 story ? " *STORY" : "");
@@ -415,11 +441,8 @@ static void build_phone(HubApp *app, int selected)
     }
     if (c->job.active) {
         info(C_LGREEN, "JOB ON THE BOOKS: [J]");
-    } else if (c->story_done >= CAM_ACTS) {
-        info(C_LGREEN, "THE PROTOCOL IS BROKEN. YOU WON.");
-    } else if (!c->story_active && !campaign_story_unlocked(c)) {
-        info(C_MGREY, "ACT %u OPENS AT CRED %u", c->story_done + 1,
-             STORY_ACTS[c->story_done].cred);
+    } else {
+        story_hint(c);
     }
 }
 
@@ -427,16 +450,51 @@ static void build_fixer(HubApp *app, int selected)
 {
     const Campaign *c = &app->c;
     static MissionDef m;
+    uint8_t f = app->fixer, next = c->story_done;
+    uint8_t answers = campaign_fixer_answers(c, f);
+    uint8_t trusted = c->trust[f] >= campaign_fixer_needs(f);
+    const char *const *talk = FIXER_TALK[f]
+        [!answers ? TALK_GREEN : trusted ? TALK_TRUSTED : TALK_STRANGER]
+        [c->day % TALK_WAYS];
     Offer o;
     int i;
 
-    menu.title = hub_fixer_name(app->fixer);
-    TEXT(C_MGREY, "TAKES %u%% OF THE PAY.", hub_fixer_cut(app->fixer));
+    menu.title = hub_fixer_name(f);
+    /* Beside the face: the terms, and where you stand. */
+    TEXT(C_MGREY, "     TAKES %u%% OF THE PAY.", hub_fixer_cut(f));
+    TEXT(C_MGREY, "     %s", fixer_what[f]);
+    if (!answers) {
+        TEXT(C_LRED, "     ANSWERS AT LEVEL %u.", campaign_fixer_level(f));
+    } else if (trusted) {
+        TEXT(C_LGREEN, "     TRUSTS YOU.");
+    } else {
+        TEXT(C_WHITE, "     TRUST %u OF %u.", c->trust[f],
+             campaign_fixer_needs(f));
+    }
+    if (next > f) {
+        TEXT(C_LGREEN, "     STORY: DONE.");
+    } else if (next < f) {
+        TEXT(C_MGREY, "     %s GOES FIRST.", hub_fixer_name(next));
+    } else if (c->story_active) {
+        TEXT(C_YELLOW, "     STORY: %u OF %u DONE.", c->story_part,
+             STORY_ARCS[f].parts);
+    } else if (campaign_story_unlocked(c)) {
+        TEXT(C_YELLOW, "     STORY: READY.");
+    } else {
+        TEXT(C_MGREY, "     STORY: LATER.");
+    }
     BLANK();
-    if (hub_story_offer(c, &o) && o.fixer == app->fixer) {
-        add(A_OFFER, HUB_OFFERS, C_YELLOW, "ACT %u %s", o.story,
-            STORY_ACTS[o.story - 1].title);
+    TEXT(C_CYAN, "%s", talk[0]);
+    TEXT(C_CYAN, "%s", talk[1]);
+    if (!answers) {
         BLANK();
+        BACK();
+        return;
+    }
+    if (hub_story_offer(c, &o) && o.fixer == f) {
+        add(A_OFFER, HUB_OFFERS, C_YELLOW, "%u/%u %s", c->story_part + 1,
+            STORY_ARCS[o.story - 1].parts,
+            story_mission(o.story, c->story_part)->title);
     }
     TEXT(C_LBLUE, "  SEC TARGET      PAY");
     for (i = 0; i < HUB_PER_FIXER; ++i) {
@@ -447,19 +505,17 @@ static void build_fixer(HubApp *app, int selected)
                 "%3u %-8s %8u", o.sec, short_corp[o.corp], hub_pay(c, o.sec));
         }
     }
-    BLANK();
     BACK();
 
     if (menu.row[selected].act == A_OFFER &&
         row_offer(c, menu.row[selected].arg, &o)) {
         if (o.story) {
-            info(C_YELLOW, "STORY CONTRACT, SEC %u, %s", o.sec,
+            info(C_YELLOW, "STORY, SEC %u, %s", o.sec,
                  corp_name[o.corp]);
         } else {
             procgen_generate_mission(&m, o.corp, o.sec, o.seed);
             info(C_CYAN, "%s, %u ROOMS", objective_name[m.objective_type],
                  m.room_count);
-            info(C_CYAN, "%s", district_name[m.district_id]);
         }
         money_info(c, &o);
         if (c->job.active) {
@@ -478,20 +534,25 @@ static void build_brief(HubApp *app)
     int i;
 
     if (o->story) {
-        const StoryAct *a = &STORY_ACTS[o->story - 1];
-        int part = c->story_active ? c->story_part : 0;
+        const StoryArc *a = &STORY_ARCS[o->story - 1];
+        const StoryMission *job = story_mission(o->story, c->story_part);
 
         /* One paragraph, wrapped to the pane. */
         story[0] = 0;
-        for (i = 0; i < STORY_BRIEF_LINES && a->brief[i][0]; ++i) {
+        for (i = 0; i < STORY_BRIEF_LINES && job->brief[i][0]; ++i) {
             snprintf(story + strlen(story), sizeof story - strlen(story),
-                     "%s%s", i ? " " : "", a->brief[i]);
+                     "%s%s", i ? " " : "", job->brief[i]);
         }
-        menu.title = a->title;
+        menu.title = job->title;
         TEXT(C_WHITE, "%s", story);
-        TEXT(C_YELLOW, "%d/%u %s", part + 1, a->parts, a->part_name[part]);
-        TEXT(C_CYAN, "%s", a->part_line[part]);
-        TEXT(C_LGREEN, "BONUS " YEN "%u, %s", a->reward, a->prize);
+        if (a->parts > 1) {
+            TEXT(C_YELLOW, "%d/%u %s", c->story_part + 1, a->parts, a->title);
+        }
+        for (i = 0; i < 3 && job->line[i][0]; ++i) {
+            TEXT(C_CYAN, "%s", job->line[i]);
+        }
+        TEXT(C_LGREEN, "BONUS " YEN "%u%s%s", job->reward,
+             job->prize[0] ? ", " : "", job->prize);
     } else {
         procgen_generate_mission(&m, o->corp, o->sec, o->seed);
         menu.title = "CONTRACT";
@@ -552,7 +613,8 @@ static void build_prep(HubApp *app)
     }
     TEXT(C_WHITE, "%s  SEC %u", corp_name[c->job.corp], c->job.sec);
     if (c->job.story) {
-        TEXT(C_YELLOW, "%s", STORY_ACTS[c->job.story - 1].title);
+        TEXT(C_YELLOW, "%s",
+             story_mission(c->job.story, c->story_part)->title);
     }
     TEXT(done ? C_LGREEN : C_YELLOW, "BACKDOOR: %s", planted(c));
     if (done && c->job.data >= BJ_MARKS) {
@@ -627,6 +689,7 @@ typedef struct {
     int captive;                         /* a story captive to walk out    */
     int rule;                            /* the story's special rule       */
     int extraction;                      /* a paying VIP extraction        */
+    int ear;                             /* the first room is always known */
     MissionDef def;
 } Site;
 
@@ -647,7 +710,9 @@ static const Site *survey(const Campaign *c)
     s.extraction = !c->job.story && s.def.objective_type == OBJ_VIP_EXTRACT;
     s.mapped = (c->job.intel & INTEL_DONE) != 0;    /* guards, at least */
 
-    for (r = 0; s.mapped && r < s.rooms; ++r) {
+    /* Vex's street ear knows who is in the first room, dash or no dash. */
+    s.ear = (c->perks & PERK_STREET_EAR) != 0;
+    for (r = 0; r < (s.mapped ? s.rooms : s.ear); ++r) {
         if (map && map->rule == RULE_AIRGAP && r + 1 == s.rooms) {
             s.dark = 1;
             continue;
@@ -677,8 +742,9 @@ static const Site *survey(const Campaign *c)
     }
     /* The second mark names the machines, the third the surprises. */
     if (c->job.data < 1) {
-        memset(s.bots, 0, sizeof s.bots);
-        memset(s.gun, 0, sizeof s.gun);
+        for (r = s.ear; r < PG_MAX_ROOMS; ++r) {
+            s.bots[r] = s.gun[r] = 0;
+        }
     }
     if (c->job.data < 2) {
         s.boss = 0;
@@ -736,6 +802,9 @@ static void intel_twist(const Site *s)
         break;
     case RULE_AIRGAP:
         TEXT(C_LRED, "THE VAULT IS AIR-GAPPED.");
+        break;
+    case RULE_SURGE:
+        TEXT(C_LRED, "VATS HEAL THEM. CUT IT.");
         break;
     default:
         if (!any) {
@@ -797,6 +866,12 @@ static void build_intel(HubApp *app)
     if (!(c->job.intel & INTEL_DONE)) {
         TEXT(C_MGREY, "NO BACKDOOR YET. ONLY THE");
         TEXT(C_MGREY, "FIXER'S WORD: %d ROOMS.", s->rooms);
+        if (s->ear) {
+            TEXT(C_LGREEN, "YOUR STREET EAR HEARS:");
+            TEXT(C_WHITE, "R1  %d GUARD%s %d BOT%s%s", s->guards[0],
+                 s->guards[0] == 1 ? "" : "S", s->bots[0],
+                 s->bots[0] == 1 ? "" : "S", s->gun[0] ? " GUN" : "");
+        }
     } else {
         TEXT(C_LGREEN, "%u OF %u MARKS OF DATA.", c->job.data, BJ_MARKS);
         for (r = 0; r < s->rooms; ++r) {
@@ -804,7 +879,7 @@ static void build_intel(HubApp *app)
                 TEXT(C_LRED, "R%d AIR-GAPPED. UNKNOWN.", r + 1);
                 continue;
             }
-            if (c->job.data < 1) {
+            if (c->job.data < 1 && !(s->ear && !r)) {
                 TEXT(C_WHITE, "R%d  %d GUARD%s", r + 1, s->guards[r],
                      s->guards[r] == 1 ? "" : "S");
                 continue;
@@ -2126,6 +2201,23 @@ static void hotkey(HubApp *app, char ch)
 
 /* --- testing shortcuts ---------------------------------------------------- */
 
+/* A name for yourself, on the spot: cred, experience and every fixer's
+ * trust, so their stories can be reached. */
+static void debug_rep(Campaign *c)
+{
+    uint8_t i, level;
+
+    c->cred = (uint16_t)(c->cred + 10);
+    c->netrunner.xp = (uint16_t)(c->netrunner.xp + 10);
+    level = campaign_level_for_xp(c->netrunner.xp);
+    if (level > c->netrunner.level) {
+        c->netrunner.level = level;
+    }
+    for (i = 0; i < CAM_BROKERS; ++i) {
+        campaign_trust_won(c, i);
+    }
+}
+
 /* Stands in for the Phase 3 mission: the job succeeds and pays out. */
 static void debug_win(HubApp *app)
 {
@@ -2142,14 +2234,18 @@ static void debug_win(HubApp *app)
     c->nuyen += share;
     campaign_contract_won(c, c->job.sec);
     say(app, "[DEBUG] JOB WON, " YEN "%lu.", (unsigned long)share);
-    if (c->job.story &&
-        campaign_story_part_won(c, STORY_ACTS[c->job.story - 1].parts)) {
+    if (c->job.story) {
         static Tally prizes;
+        uint8_t i = story_index(c->job.story, c->story_part);
 
         memset(&prizes, 0, sizeof prizes);
-        mission_act_prize(c, c->job.story, 1, &prizes);
-        c->nuyen += STORY_ACTS[c->job.story - 1].reward + prizes.bonus;
-        say(app, "[DEBUG] ACT %u COMPLETE.", c->job.story);
+        mission_story_prize(c, i, &prizes);
+        c->nuyen += STORY_MISSIONS[i].reward + prizes.bonus;
+        if (campaign_story_part_won(c, STORY_ARCS[c->job.story - 1].parts)) {
+            say(app, "[DEBUG] STORY DONE.");
+        }
+    } else {
+        campaign_trust_won(c, c->job.fixer);
     }
     hub_drop_job(c);
     hub_next_day(c);
@@ -2165,8 +2261,9 @@ static void after_mission(HubApp *app, uint8_t view_before)
 
     if (view_before != MV_TALLY && app->mission.view == MV_TALLY) {
         say(app, t->won ? "JOB DONE." : "THE JOB WENT BAD.");
-        if (t->act_done) {
-            say(app, "ACT %u COMPLETE.", t->act_done);
+        if (t->act_done && t->act_done < CAM_ARCS) {
+            say(app, "%s'S STORY IS DONE.",
+                hub_fixer_name(STORY_ARCS[t->act_done - 1].fixer));
         }
         save(app);
     }
@@ -2349,8 +2446,9 @@ void hub_ui_key(HubApp *app, int key, char ch)
             say(app, "[DEBUG] +" YEN "5000.");
             save(app);
         } else {
-            app->c.cred = (uint16_t)(app->c.cred + 10);
-            say(app, "[DEBUG] CRED %u.", app->c.cred);
+            debug_rep(&app->c);
+            say(app, "[DEBUG] LEVEL %u, CRED %u.", app->c.netrunner.level,
+                app->c.cred);
             save(app);
         }
         break;
@@ -2585,7 +2683,8 @@ static int row_icon(const HubApp *app, const Row *r)
     case A_BACK:      return IC_BACK;
     case A_SLEEP:     return IC_CLOCK;
     case A_TITLE:     return IC_DISK;
-    case A_FIXER:     return r->color == C_YELLOW ? IC_STAR : IC_JOBS;
+    case A_FIXER:     return r->color == C_YELLOW ? IC_STAR
+                           : r->color == C_MGREY ? IC_CROSS : IC_JOBS;
     case A_OFFER:     return r->arg == HUB_OFFERS ? IC_STAR : IC_JOBS;
     case A_ACCEPT:    return IC_CHECK;
     case A_PLANT:
@@ -2698,7 +2797,7 @@ static void draw_frame(const HubApp *app)
 
     gfx_rect(0, HUD_STATUS_Y, SCREEN_W, 8, C_BLUE);
     if (app->debug) {
-        gfx_text(0, HUD_STATUS_Y, "DEBUG: F5 WIN  F6 CASH  F7 CRED",
+        gfx_text(0, HUD_STATUS_Y, "DEBUG: F5 WIN  F6 CASH  F7 REP",
                  C_YELLOW);
     } else {
         snprintf(buf, sizeof buf, "STASH %d/%d", stash_count(c),
@@ -2727,6 +2826,13 @@ static void draw_face(const HubApp *app, const Row *r)
     Recruit recruit;
     Driver driver;
 
+    if (app->screen == SCR_FIXER) {      /* on the left, the terms beside it */
+        if (!app->scroll) {
+            portrait_draw(PANE_X, y, fixer_face[app->fixer], FACE_FIXER, 1,
+                          C_LBLUE);
+        }
+        return;
+    }
     name[0] = 0;
     switch (app->screen) {
     case SCR_MERC:

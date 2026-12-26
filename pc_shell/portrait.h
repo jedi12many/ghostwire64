@@ -14,7 +14,8 @@
 enum PortraitKind {
     FACE_MERC,           /* dressed for the trade that goes with the name */
     FACE_DRIVER,
-    FACE_RUNNER          /* the netrunner, whose looks follow the handle  */
+    FACE_RUNNER,         /* the netrunner, whose looks follow the handle  */
+    FACE_FIXER           /* "VEX", "ZERA" or "ZERO"                       */
 };
 
 /* Whether a name has a face picked for it; others get one dealt. */

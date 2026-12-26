@@ -28,7 +28,7 @@ TRACE_MISSION = $(PROCGEN) core/campaign.c $(HUB) $(MISSION) \
                 tests/trace_deck_stub.c tests/trace_mission.c
 SCREENS  = pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c pc_shell/scene.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
            pc_shell/savefile.c $(GFXDIR)/gfx.c $(GFXDIR)/draw_pane.c \
-           $(GFXDIR)/draw_ui.c $(BJ)/sid_audio.c $(MISSION)
+           $(GFXDIR)/draw_ui.c $(BJ)/sid_audio.c $(MISSION) core/talk.c
 SOUND    = $(GFXDIR)/sid_synth.c
 HEADERS  = pc_shell/hud.h pc_shell/scene.h pc_shell/portrait.h pc_shell/crt.h core/procgen.h core/campaign.h core/hub.h core/mission.h core/field.h \
            $(BJ)/bit_jumper_core.h $(BJ)/ui_state.h $(GFXDIR)/shell.h \
@@ -92,6 +92,7 @@ check6502: | build
 	$(CC65) -o build/campaign.c64.o core/campaign.c
 	$(CC65) -o build/hub.c64.o core/hub.c
 	$(CC65) -o build/story.c64.o core/story.c
+	$(CC65) -o build/talk.c64.o core/talk.c
 	$(CC) $(CFLAGS) $(PROCGEN) tests/trace_procgen.c -o build/trace_procgen.exe
 	"$(CURDIR)/build/trace_procgen.exe" > build/procgen_pc.txt
 	$(SIM65) -o build/trace_procgen.sim65 $(PROCGEN) tests/trace_procgen.c

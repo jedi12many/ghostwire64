@@ -10,7 +10,8 @@ static const uint8_t level_cut[6]     = { 0, 8, 11, 14, 18, 22 };
 static const uint16_t level_xp[6]     = { 0, 0, 10, 25, 50, 90 };
 static const uint8_t deck_ram[6]      = { 0, 12, 16, 24, 32, 40 };
 static const uint8_t deck_prog[6]     = { 0, 1, 1, 2, 2, 3 };
-static const uint16_t act_cred[CAM_ACTS] = { 10, 25, 45, 70, 100 };
+static const uint8_t fixer_level[CAM_BROKERS] = { 1, 3, 4 };
+static const uint8_t fixer_needs[CAM_BROKERS] = { 3, 4, 5 };
 
 static const uint8_t driver_pct[6]    = { 0, 4, 5, 6, 8, 10 };
 
@@ -560,6 +561,9 @@ uint8_t campaign_ram(const Campaign *c)
     if (c->vehicle.mods & VAN_TRUNK_MAINFRAME) {
         ram = (uint8_t)(ram + 6);
     }
+    if (c->perks & PERK_ZERO_CACHE) {
+        ram = (uint8_t)(ram + CAM_CACHE_MU);
+    }
     return ram < 8 ? 8 : ram;
 }
 
@@ -719,13 +723,43 @@ void campaign_contract_won(Campaign *c, uint8_t sec_level)
     }
 }
 
+uint8_t campaign_fixer_level(uint8_t fixer)
+{
+    return fixer < CAM_BROKERS ? fixer_level[fixer] : 1;
+}
+
+uint8_t campaign_fixer_needs(uint8_t fixer)
+{
+    return fixer < CAM_BROKERS ? fixer_needs[fixer] : 0;
+}
+
+uint8_t campaign_fixer_answers(const Campaign *c, uint8_t fixer)
+{
+    return c->netrunner.level >= campaign_fixer_level(fixer);
+}
+
+void campaign_trust_won(Campaign *c, uint8_t fixer)
+{
+    if (fixer < CAM_BROKERS && c->trust[fixer] < 255) {
+        ++c->trust[fixer];
+    }
+}
+
 uint8_t campaign_story_unlocked(const Campaign *c)
 {
-    if (c->story_active || c->story_done >= CAM_ACTS ||
-        c->cred < act_cred[c->story_done]) {
+    uint8_t arc = c->story_done;
+
+    if (c->story_active || arc >= CAM_ARCS) {
         return 0;
     }
-    return (uint8_t)(c->story_done + 1);
+    if (arc < CAM_BROKERS) {
+        if (!campaign_fixer_answers(c, arc) || c->trust[arc] < fixer_needs[arc]) {
+            return 0;
+        }
+    } else if (c->netrunner.level < CAM_FINALE_LEVEL) {
+        return 0;
+    }
+    return (uint8_t)(arc + 1);
 }
 
 uint8_t campaign_story_begin(Campaign *c)
@@ -738,13 +772,13 @@ uint8_t campaign_story_begin(Campaign *c)
     return 1;
 }
 
-uint8_t campaign_story_part_won(Campaign *c, uint8_t parts_in_act)
+uint8_t campaign_story_part_won(Campaign *c, uint8_t parts_in_arc)
 {
     if (!c->story_active) {
         return 0;
     }
     ++c->story_part;
-    if (c->story_part < parts_in_act) {
+    if (c->story_part < parts_in_arc) {
         return 0;
     }
     ++c->story_done;
@@ -760,7 +794,8 @@ uint8_t campaign_story_part_won(Campaign *c, uint8_t parts_in_act)
  * the fields in the order walk() visits them, low byte first. One routine
  * both writes and reads, so the two cannot drift apart.
  */
-#define SAVE_VERSION 7  /* 2 perks 3 backdoor 4 kit 5 driver 6 phone 7 dash */
+#define SAVE_VERSION 8  /* 2 perks 3 backdoor 4 kit 5 driver 6 phone 7 dash
+                        * 8 fixers' trust and their stories */
 #define SAVE_HEADER  9
 
 static uint8_t *io_at;
@@ -904,6 +939,9 @@ static void walk(Campaign *c)
         io_u8(&c->job.data);
         io_u8(&c->job.payload);
     }
+    if (io_version >= 8) {
+        io_bytes(c->trust, CAM_BROKERS);
+    }
 }
 
 /* CRC-16/CCITT. */
@@ -1001,7 +1039,8 @@ static uint8_t sane(const Campaign *c)
     const SquadMember *m;
 
     if (c->trace > 100 || c->difficulty >= DIFF_COUNT ||
-        c->story_done > CAM_ACTS || c->story_active > 1 ||
+        c->story_done > CAM_ARCS || c->story_active > 1 ||
+        c->story_part >= (c->story_done < CAM_BROKERS ? CAM_ARC_PARTS : 1) ||
         !terminated(c->netrunner.handle) || c->netrunner.level < 1 ||
         c->netrunner.level > CAM_LEVEL_MAX || c->netrunner.ref < 1 ||
         c->netrunner.ref > 6 || !valid_gear(c->deck.gear, GEAR_DECK) ||
@@ -1011,7 +1050,7 @@ static uint8_t sane(const Campaign *c)
         c->vehicle.mods > VAN_ALL_MODS ||
         !sane_driver(&c->driver) || c->driver.level < 1 ||
         c->programs >= (1u << BJ_ATK_COUNT) || c->job.active > 1 ||
-        c->job.story > CAM_ACTS || c->perks > PERK_FREE_CARE ||
+        c->job.story > CAM_ARCS || c->perks > PERK_ALL ||
         c->job.intel > INTEL_ALL || c->job.data > BJ_MARKS ||
         (c->payloads & 1u) || c->payloads >= (1u << PAY_COUNT) ||
         c->job.payload >= PAY_COUNT ||
@@ -1056,6 +1095,30 @@ static uint8_t sane(const Campaign *c)
     return 1;
 }
 
+/* Before version 8 the story was five acts, opened by Street Cred. Acts done
+ * become the nearest point in the fixers' stories, a story job on the books is
+ * torn up, and the jobs already won count toward every fixer's trust. */
+static uint8_t old_story(Campaign *c)
+{
+    static const uint8_t arcs[6] = { 0, 0, 1, 2, 2, CAM_ARCS };
+    uint8_t i, done = c->story_done;
+
+    if (done > 5 || c->job.story > 5) {
+        return 0;
+    }
+    c->story_done = arcs[done];
+    c->story_part = done == 1;       /* the dead man's tape has been read */
+    c->story_active = c->story_part;
+    if (c->job.story) {
+        memset(&c->job, 0, sizeof c->job);
+    }
+    for (i = 0; i < CAM_BROKERS; ++i) {
+        c->trust[i] = c->contracts_won < fixer_needs[i]
+            ? (uint8_t)c->contracts_won : fixer_needs[i];
+    }
+    return 1;
+}
+
 uint8_t campaign_load(Campaign *c, const uint8_t *buf, uint16_t len)
 {
     uint16_t size;
@@ -1091,6 +1154,9 @@ uint8_t campaign_load(Campaign *c, const uint8_t *buf, uint16_t len)
         io_campaign.payloads = 1u << PAY_BLACKOUT;
         io_campaign.job.data =
             (io_campaign.job.intel & INTEL_MAPPED) ? 2 : 0;
+    }
+    if (io_version < 8 && !old_story(&io_campaign)) {
+        return CAM_LOAD_DAMAGED;
     }
     if (!sane(&io_campaign)) {
         return CAM_LOAD_DAMAGED;

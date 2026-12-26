@@ -8,7 +8,7 @@ hack the building while your hired squad fights through it.
 | Folder | Contents |
 | :--- | :--- |
 | `bit_jumper/` | The hacking minigame, playable (Phase 1). See its README. |
-| `core/` | `procgen` (contracts), `campaign` (crew, rig, van, saves), `hub` (contracts, shops, hiring), `story`, `mission` (the job itself), `field` (the ground it is fought on) and `story_maps`. Portable C99. |
+| `core/` | `procgen` (contracts), `campaign` (crew, rig, van, saves), `hub` (contracts, shops, hiring), `story` and `talk` (the fixers' stories and phone lines), `mission` (the job itself), `field` (the ground it is fought on) and `story_maps`. Portable C99. |
 | `pc_shell/` | The HUD frame and icons (`hud`), the Dead Drop screens, the mission screen and the save file. |
 | `c64_shell/` | The same game on a Commodore 64: screens, input, disk and cartridge, built with cc65 around `core/`. |
 | `tests/`, `tools/` | Tests and a sample-contract printer. |
@@ -45,10 +45,20 @@ Each tab has its own things, and no page repeats another's:
 
 The phone is where the game starts you and brings you back after a job.
 
-**Fixers** offer work when you ring them, up to three jobs each a day. Vex has
-the easy ones, Mama Zera the middle and Mr. Zero the hardest; which are on offer
-depends on the districts you have opened, and Mr. Zero is not on the phone until
-the second. A story job is starred, on the fixer who brokers it.
+**Fixers** offer work when you ring them, up to three jobs each a day. Each has
+a face, a way of talking and a story of their own:
+
+| Fixer | Picks up at | Their jobs | Story, after their trust |
+| :--- | :--- | :--- | :--- |
+| Vex | Level 1 | SEC 1 to 6 | **Rust and Static**, after 3 jobs |
+| Mama Zera | Level 3 | SEC 3 to 8, Vanguard when she can | **Cold Wetware**, after 4 jobs and Vex's story |
+| Mr. Zero | Level 4 | SEC 5 to 10 | **Protocol Glass**, after 5 jobs and Zera's story |
+
+Each story is three missions, with ordinary work between them if you like. With
+all three told, level 5 opens the finale, **Ghostwire Override**, on Vex's line.
+Ring someone too early and they brush you off. A story job is starred, on the
+fixer who brokers it. The words are in
+[the fixer bible](ghostwire_64_fixer_story_arcs_finale_bible.md).
 
 An open slot in the squad list takes you to Slick-Rick's. You can run four mercs
 from the start: they make their own way to the job, and the van is only yours
@@ -103,7 +113,8 @@ bar 8. The PC filter is an approximation, not a particular chip.
 Some of the design's longer lines are shortened or split to fit 40 columns.
 
 To try the later parts of the game quickly, use the debug build. F5 wins the job
-you hold, F6 adds nuyen, F7 adds Street Cred. It writes to the same save file.
+you hold, F6 adds nuyen, F7 adds Street Cred, experience and every fixer's trust.
+It writes to the same save file.
 
 ```powershell
 make debug
@@ -225,8 +236,8 @@ an open squad slot when somebody would come.
   goes with them. Hiring costs nothing up front and the bar restocks daily, so a
   wiped crew can always be replaced.
 * **Drivers.** The ones you have dropped keep the perks and flaws you saw.
-* **Fixers.** At the top, with how much work each has. None of them calls you
-  yet.
+* **Fixers.** At the top, with how much work each has, or the level they pick
+  up at. None of them calls you yet.
 
 The phone holds 12 mercs and 6 drivers; past that, the greenest number is lost.
 When the intel wants a trade you have a number for, it says **CALL**.
@@ -266,17 +277,19 @@ turrets, bosses, the console and the vault get icons. Damage numbers, splinters,
 casings and scorch marks show where the fight has been.
 
 At the deck, Up jacks in, Esc backs out before you jack in (and jacks out
-after), and A runs `AUTORUN.SH`. The last part of each story act has its own
-rule: a time limit, a broadcast console to hold, a captive to walk out, an
-air-gapped vault, and a two-phase boss.
+after), and A runs `AUTORUN.SH`. Some story missions have a rule of their own, in
+the last room: a time limit, a console to hold, a captive to walk out, vats that
+heal the defenders until you cut the feed, an air-gapped vault, and a two-phase
+boss.
 
 ### After the job
 
 The ledger has three pages, and a fourth with their faces when anyone goes up a
 level. Enter reads through them, and Left and Right turn them.
 
-* **The money.** Contract pay, the vault, any act bonus and siphon, less the
-  fixer, the crew's cut (never over 75%) and Medivac.
+* **The money.** Contract pay, the vault, any story bonus and siphon, less the
+  fixer, the crew's cut (never over 75%) and Medivac. The fixer has something to
+  say about it, in the log.
 * **The spoils.** The vault rack holds one thing, fixed when the contract is
   rolled: cash (60%), salvaged gear (25%) or software (15%). Gear goes to the
   stash, or is sold if that is full. Software you already run pays the cash
@@ -285,16 +298,25 @@ level. Enter reads through them, and Left and Right turn them.
 * **The crew.** Everyone on a won job, you included, earns XP and Street Cred
   equal to the security level.
 
-| Act | Comes with the cash |
-| :--- | :--- |
-| I | `BLACK_ICE.SID`, the second district |
-| II | `AUTORUN.SH v2.0`, the third district |
-| III | `ZERO_COOL.SID`, and free Medivac for good if the captive walks out |
-| IV | `GHOST_DUB.SID` and a worn Black-Box Pro |
-| V | The campaign is complete |
+| Story mission | Bonus | Comes with it |
+| :--- | :--- | :--- |
+| Dead Man's Tape | ¥2,400 | `BLACK_ICE.SID`, the second district |
+| Iron Manifest | ¥3,600 | A mint tier 2 deck |
+| Pier Zero Burn | ¥5,000 | **Street Ear:** the first room is known without a dash. The third district |
+| Clinic Raid | ¥4,800 | Two trauma kits |
+| Vat Grown Ghosts | ¥7,500 | `ZERO_COOL.SID` |
+| Doctor Thornes Lab | ¥10,500 | **Zera Trauma Care:** Medivac at half price. The fourth district |
+| Glass Signal | ¥6,800 | `GHOST_DUB.SID` |
+| Silent Boardroom | ¥10,200 | `AUTORUN.SH v3.0` |
+| Ledger Zero | ¥16,000 | **Zero Day Cache:** 4 more MU |
+| Ghostwire Override | ¥50,000 | The campaign is complete |
 
 Every day that passes cools the trace by 25, whether you spent it on a job or
-**Wait a day**. Saves made before the ledger still load.
+**Wait a day**.
+
+Older saves still load. Acts already finished count as the nearest point in the
+fixers' stories, a story job in hand is torn up, and jobs already won count
+toward each fixer's trust.
 
 ### Balance
 
@@ -310,26 +332,26 @@ above nearly unwinnable, so this is a middle setting. The knobs are at the top o
 
 ### Whole campaigns
 
-`make campaign` has a bot hire, shop, pick contracts and play to the end of Act
-V, 200 times on each difficulty. It takes a job when its crew's level and gear
+`make campaign` has a bot hire, shop, pick contracts and play until the finale is
+won, 200 times on each difficulty. It takes a job when its crew's level and gear
 tier add up to the security level, so it is a brisk player and not a careful one.
-It calls people back from its phone before hiring strangers.
+It works for whichever fixer's story is next, and calls people back from its
+phone before hiring strangers.
 
-| Difficulty | Finished | Jobs won | Days to finish | Story jobs lost, Acts I to V |
+| Difficulty | Finished | Jobs won | Days to finish | Story missions it loses most |
 | :--- | :--- | :--- | :--- | :--- |
-| Easy | 100% | 99% | 26 | 0, 0, 0, 0, 0% |
-| Normal | 100% | 93% | 35 | 0, 1, 0, 0, 0% |
-| Hard | 100% | 79% | 47 | 0, 17, 3, 3, 3% |
-| Cyberpsychosis | 100% | 61% | 89 | 2, 60, 44, 62, 22% |
+| Easy | 100% | 99% | 26 | None |
+| Normal | 100% | 97% | 29 | Iron Manifest 4% |
+| Hard | 100% | 90% | 33 | Iron Manifest 29%, the finale 19%, Pier Zero Burn 12% |
+| Cyberpsychosis | 100% | 66% | 60 | The finale 68%, Iron Manifest 64%, Thorne's lab 59% |
 
 The bot's dash reaches `.BIN` one time in seven and gets past halfway most of
-the others; a real player's numbers will differ. Half-price quick-hacks now come
-with most jobs, which is most of why these are easier than before the dash.
-
-On Hard, Act II stands out because its Street Cred arrives before most crews have the
-gear for it. With gear to match, `make balance` wins it 99 times in 100 on
-Normal. Going broke costs nothing beyond what you have: the medics take it and
+the others; a real player's numbers will differ. The campaign is easier than the
+five-act one was (the bot won 74% of jobs on Hard then). Going broke costs nothing beyond what you have: the medics take it and
 you can still work.
+
+Some rooms in the story sites have fewer guards or turrets than the fixer bible
+gives them, because the bot lost those missions far too often.
 
 ### Placeholders to review
 
@@ -342,13 +364,13 @@ The design documents do not cover these, so they are stand-ins:
 | Driver perks and flaws | The two tables under The driver |
 | Selling gear | Half price; handout kit is worth nothing |
 | Recruit levels | Up to 2 at first, rising to 5 at 45 Street Cred |
-| Story | Split into 2 or 3 parts per act; part names and dialog are drafts |
-| Fourth district | Opens after Act III (the documents only name what Acts I and II open) |
+| Districts | The second after Dead Man's Tape, the third after Vex's story, the fourth after Zera's |
 | Fixer cut on story jobs | The broker's usual cut |
-| Story sites | Room layouts and room names are drafts, in `core/story_maps.c` |
+| Story sites | The ground in each room, and the trimmed guards, in `core/story_maps.c` |
 | Ground and breathers | Cover is +4 to hit one of the crew and +1 to hit a defender; in the open is +3 for the crew and +1 for defenders; high ground +2; mercs recover a quarter of their HP between rooms (the simulator has none of this). The maps are in `core/field.c` |
 | Enemy strength | A per-security-level percentage evens out the simulator's swings |
-| Captive (Act III) | One captive with 18 HP, not three, and no merc gives up a seat |
+| Captive (Vat Grown Ghosts) | One captive with 18 HP, not three, only in the last room, and no merc gives up a seat |
+| Slow-crew penalty (Dead Man's Tape) | Trace goes up after 12 turns; no reinforcements arrive |
 | Turned turret | Fires on its owners for 3 turns, then burns out |
 | Quick-hack costs, upload times, RAM trickle | The table above; the documents give a RAM pool but no upload times |
 | Deck heat | Not used in missions |
@@ -356,8 +378,9 @@ The design documents do not cover these, so they are stand-ins:
 | Trace cooling | 25 a day |
 
 Not yet done from the design: the Omni-Bank turret's twin gatling, Tactical
-Weave's bonus against melee, New Game+ after Act V, and each corporation's
-signature loot. Patch also sells some chips that acts and vaults award.
+Weave's bonus against melee, New Game+ or an endless mode after the finale, and
+each corporation's signature loot. Patch also sells some chips that stories and
+vaults award.
 
 
 

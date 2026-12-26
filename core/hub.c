@@ -191,8 +191,13 @@ uint8_t hub_fixer_cut(uint8_t fixer)
 
 uint8_t hub_districts(const Campaign *c)
 {
-    return (uint8_t)(c->story_done < CORP_COUNT - 1 ? c->story_done + 1
-                                                    : CORP_COUNT);
+    if (c->story_done >= 2) {
+        return CORP_COUNT;
+    }
+    if (c->story_done) {
+        return 3;
+    }
+    return c->story_part ? 2 : 1;
 }
 
 uint8_t hub_offer(const Campaign *c, uint8_t i, Offer *out)
@@ -205,6 +210,9 @@ uint8_t hub_offer(const Campaign *c, uint8_t i, Offer *out)
 
     i %= HUB_OFFERS;
     fixer = (uint8_t)(i / HUB_PER_FIXER);        /* FIXER_VEX, ZERA, ZERO */
+    if (!campaign_fixer_answers(c, fixer)) {
+        return 0;
+    }
     lo = slot_lo[i];
     hi = slot_hi[i];
     if (lo > top) {
@@ -291,20 +299,20 @@ void hub_next_day(Campaign *c)
 
 uint8_t hub_story_offer(const Campaign *c, Offer *out)
 {
-    const StoryAct *a;
-    uint8_t act = c->story_active ? (uint8_t)(c->story_done + 1)
+    const StoryMission *m;
+    uint8_t arc = c->story_active ? (uint8_t)(c->story_done + 1)
                                   : campaign_story_unlocked(c);
 
-    if (!act || act > CAM_ACTS) {
+    if (!arc || arc > CAM_ARCS) {
         return 0;
     }
-    a = &STORY_ACTS[act - 1];
-    out->fixer = a->fixer;
-    out->corp = a->corp;
-    out->sec = a->sec;
-    out->story = act;
+    m = story_mission(arc, c->story_part);
+    out->fixer = STORY_ARCS[arc - 1].fixer;
+    out->corp = m->corp;
+    out->sec = m->sec;
+    out->story = arc;
     /* The same every time: a story mission is one particular place. */
-    out->seed = (uint16_t)(0x1000u * act + c->story_part + 64u);
+    out->seed = (uint16_t)(0x1000u * arc + c->story_part + 64u);
     return 1;
 }
 

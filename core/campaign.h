@@ -24,10 +24,19 @@
 #define CAM_DRIVERS       6      /* and drivers                             */
 #define CAM_LAID_UP       2      /* jobs a merc who went down sits out      */
 #define CAM_LEVEL_MAX     5
-#define CAM_ACTS          5
+#define CAM_BROKERS       3      /* fixers with work and a story of their own */
+#define CAM_ARCS          4      /* their three stories, then the finale    */
+#define CAM_ARC_PARTS     3      /* missions in a fixer's story             */
+#define CAM_MISSIONS      10     /* three threes and the finale             */
+#define CAM_FINALE_LEVEL  5
 #define CAM_PAYROLL_CAP   75     /* percent                                 */
 #define CAM_TRACE_COOL    25     /* trace shed by each day that passes      */
-#define PERK_FREE_CARE    0x01   /* Mama Zera's people patch the crew free  */
+#define PERK_FREE_CARE    0x01   /* medivac free: carried from older saves  */
+#define PERK_STREET_EAR   0x02   /* Vex: the first room, without a dash     */
+#define PERK_TRAUMA_CARE  0x04   /* Mama Zera: medivac at half price        */
+#define PERK_ZERO_CACHE   0x08   /* Mr. Zero: 4 more MU on every job        */
+#define PERK_ALL          0x0F
+#define CAM_CACHE_MU      4
 #define CAM_START_NUYEN   1500
 #define CAM_START_REF     3
 #define CAM_NO_SEAT       0xFF
@@ -174,9 +183,10 @@ typedef struct {
     uint16_t contracts_won;
     uint8_t trace;               /* 0..100                                  */
     uint8_t difficulty;
-    uint8_t story_done;          /* acts completed, 0..5                    */
-    uint8_t story_active;        /* 1 while act story_done + 1 is under way */
-    uint8_t story_part;          /* parts of that act completed             */
+    uint8_t story_done;          /* story arcs completed, 0..4              */
+    uint8_t story_active;        /* 1 while arc story_done + 1 is under way */
+    uint8_t story_part;          /* missions of that arc completed          */
+    uint8_t trust[CAM_BROKERS];  /* ordinary jobs won for each fixer        */
     uint16_t seed;               /* campaign dice                           */
     uint16_t world;              /* with day: the board and who is hiring   */
     uint16_t day;
@@ -279,12 +289,21 @@ void campaign_apply_hack(Campaign *c, const BitJumperResult *r);
 uint8_t campaign_level_for_xp(uint16_t xp);
 /* Street Cred and XP equal to the security level; levels go up. */
 void campaign_contract_won(Campaign *c, uint8_t sec_level);
-/* The act ready to start (1..5), or 0. One story runs at a time. */
+/* A fixer picks up at this level, and opens their story after this many
+ * jobs. The stories run in order: Vex, Mama Zera, Mr. Zero, then the finale
+ * for all three. */
+uint8_t campaign_fixer_level(uint8_t fixer);
+uint8_t campaign_fixer_needs(uint8_t fixer);
+uint8_t campaign_fixer_answers(const Campaign *c, uint8_t fixer);
+/* An ordinary job won for them. */
+void campaign_trust_won(Campaign *c, uint8_t fixer);
+/* The arc ready to start (1..4), or 0. One story runs at a time. */
 uint8_t campaign_story_unlocked(const Campaign *c);
 uint8_t campaign_story_begin(Campaign *c);
-/* Record a finished part. parts_in_act comes from the act's script. Returns
- * 1 when that completes the act. Ordinary contracts may run in between. */
-uint8_t campaign_story_part_won(Campaign *c, uint8_t parts_in_act);
+/* Record a finished mission. parts_in_arc comes from the arc's script.
+ * Returns 1 when that completes the arc. Ordinary contracts may run in
+ * between. */
+uint8_t campaign_story_part_won(Campaign *c, uint8_t parts_in_arc);
 
 /* --- saves --------------------------------------------------------------- */
 #define CAM_LOAD_OK          0

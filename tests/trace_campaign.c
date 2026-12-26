@@ -23,8 +23,9 @@ int main(void)
         bit_jumper_autorun();
         campaign_apply_hack(&c, &bj_result);
         campaign_contract_won(&c, sec);
+        campaign_trust_won(&c, (uint8_t)(job % CAM_BROKERS));
         campaign_story_begin(&c);
-        campaign_story_part_won(&c, 2);
+        campaign_story_part_won(&c, CAM_ARC_PARTS);
         printf("job %d d20 %d trace %d nuyen %lu\n", job, bj_result.raw_d20,
                c.trace, (unsigned long)c.nuyen);
     }

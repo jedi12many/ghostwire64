@@ -355,6 +355,7 @@ static void enter_room(Mission *m, const Campaign *c)
     m->uploading = 0;
     m->console = 0;
     m->boss_phase = 0;
+    m->surge = 0;
     m->vip_hp = 0;
     m->vip_max = 0;
 
@@ -413,6 +414,9 @@ static void enter_room(Mission *m, const Campaign *c)
 
     if (final && m->rule == RULE_UPLINK) {
         m->console = 1;
+    }
+    if (final && m->rule == RULE_SURGE) {
+        m->surge = 1;
     }
     if (final && m->rule == RULE_VIP) {
         m->vip_hp = m->vip_max = MIS_VIP_HP;
@@ -835,7 +839,7 @@ uint8_t mission_can(const Mission *m, const Campaign *c, uint8_t action)
     }
     switch (action) {
     case DO_CONSOLE:
-        return m->console;
+        return m->console || m->surge;
     case DO_BATTERY:
         return c->items[ITEM_RAM_BATTERY] && m->ram < m->ram_max;
     case DO_JAMMER:
@@ -1504,6 +1508,10 @@ static void netrunner_turn(Mission *m, Campaign *c, uint8_t action,
             return;
         }
         say(m, EV_HACK_OK, 0, 0, action);
+        if (m->surge) {
+            m->surge = 0;                /* the feed is cut */
+            break;
+        }
         /* The broadcast takes time to send; the duel ends on the spot. */
         m->uploading = m->rule == RULE_BOSS ? 1 : MIS_UPLINK_TURNS;
         break;
@@ -1654,6 +1662,22 @@ void mission_turn(Mission *m, Campaign *c, uint8_t action,
             f->hp = (uint8_t)(f->hp + 2 > f->max_hp ? f->max_hp : f->hp + 2);
         }
     }
+    if (m->surge) {
+        uint8_t fed = 0;
+
+        for (i = 0; i < MIS_FOES; ++i) {
+            Foe *f = &m->foe[i];
+
+            if (f->hp && f->hp < f->max_hp) {
+                f->hp = (uint8_t)(f->hp + MIS_SURGE_HEAL > f->max_hp
+                                  ? f->max_hp : f->hp + MIS_SURGE_HEAL);
+                fed = 1;
+            }
+        }
+        if (fed) {
+            say(m, EV_SURGE, 0, 0, MIS_SURGE_HEAL);
+        }
+    }
     if (m->turret_stun) {
         --m->turret_stun;
     }
@@ -1678,7 +1702,9 @@ void mission_turn(Mission *m, Campaign *c, uint8_t action,
             say(m, EV_UPLINK, 0, 0, 0);
             end_room(m, c);              /* the rest break and run */
         } else if (!(m->turn & 1) && !m->locked) {
-            reinforce(m, c, m->rule == RULE_BOSS ? ARCH_BIPEDAL : ARCH_SONIC);
+            /* The duel calls sentries; an upload draws the room's own. */
+            reinforce(m, c, m->rule == RULE_BOSS ? ARCH_BIPEDAL
+                      : story_map(m->story, m->part)->room[m->room].foe[0]);
         }
         return;
     }
@@ -1789,34 +1815,45 @@ static uint32_t take_gear(Campaign *c, uint8_t gear, uint8_t *sold)
     return cash;
 }
 
-void mission_act_prize(Campaign *c, uint8_t act, uint8_t captive_alive,
-                       Tally *out)
+void mission_story_prize(Campaign *c, uint8_t i, Tally *out)
 {
-    switch (act) {
-    case 1:
+    switch (i) {
+    case 0:
         out->prize_rom = ROM_SID_BLACK_ICE;
         break;
+    case 1:
+        out->prize_gear = PG_GEAR(GEAR_DECK, 2, BJ_COND_MINT);
+        out->bonus += take_gear(c, out->prize_gear, &out->prize_sold);
+        break;
     case 2:
-        out->prize_autorun = 2;
-        if (c->deck.autorun_tier < 2) {
-            c->deck.autorun_tier = 2;
-        }
+        out->prize_perk = PERK_STREET_EAR;
         break;
     case 3:
-        out->prize_rom = ROM_SID_ZERO_COOL;
-        if (captive_alive) {
-            out->prize_care = 1;
-            c->perks |= PERK_FREE_CARE;
-        }
+        out->prize_kits = 2;
+        c->items[ITEM_TRAUMA_KIT] =
+            c->items[ITEM_TRAUMA_KIT] + 2 > HUB_ITEM_MAX
+                ? HUB_ITEM_MAX : (uint8_t)(c->items[ITEM_TRAUMA_KIT] + 2);
         break;
     case 4:
+        out->prize_rom = ROM_SID_ZERO_COOL;
+        break;
+    case 5:
+        out->prize_perk = PERK_TRAUMA_CARE;
+        break;
+    case 6:
         out->prize_rom = ROM_SID_GHOST_DUB;
-        out->prize_gear = PG_GEAR(GEAR_DECK, 4, BJ_COND_WORN);
-        out->bonus += take_gear(c, out->prize_gear, &out->prize_sold);
+        break;
+    case 7:
+        out->prize_autorun = 3;
+        c->deck.autorun_tier = 3;
+        break;
+    case 8:
+        out->prize_perk = PERK_ZERO_CACHE;
         break;
     default:
         break;
     }
+    c->perks |= out->prize_perk;
     if (out->prize_rom) {
         hub_give_rom(c, out->prize_rom);
     }
@@ -1880,15 +1917,20 @@ static void progress(Campaign *c, Tally *out)
 void mission_settle(const Mission *m, Campaign *c, Tally *out)
 {
     uint32_t income, costs;
-    uint8_t i, act, unlocked, districts;
+    uint8_t i, arc, unlocked, districts;
+    uint8_t answers = 0;
 
     memset(out, 0, sizeof *out);
     out->won = m->phase == MIS_WON;
+    out->fixer_id = c->job.fixer;
     out->siphon = m->siphon;
     out->cred = c->cred;
     out->trace = c->trace;
     unlocked = campaign_story_unlocked(c);
     districts = hub_districts(c);
+    for (i = 0; i < CAM_BROKERS; ++i) {
+        answers |= (uint8_t)(campaign_fixer_answers(c, i) << i);
+    }
 
     /* What went in with them does not come back. */
     for (i = 0; i < SPEC_COUNT; ++i) {
@@ -1897,13 +1939,19 @@ void mission_settle(const Mission *m, Campaign *c, Tally *out)
         }
     }
 
-    /* Act III's prize first: its free care covers this very job. */
-    act = c->job.story;
-    if (out->won && act &&
-        campaign_story_part_won(c, STORY_ACTS[act - 1].parts)) {
-        out->act_done = act;
-        out->bonus = STORY_ACTS[act - 1].reward;
-        mission_act_prize(c, act, m->vip_max && m->vip_hp, out);
+    /* The story's prize first: trauma care covers this very job. Only the
+     * ordinary work earns a fixer's trust. */
+    arc = c->job.story;
+    if (out->won && arc) {
+        i = story_index(arc, c->story_part);
+        out->mission = (uint8_t)(i + 1);
+        out->bonus = STORY_MISSIONS[i].reward;
+        mission_story_prize(c, i, out);
+        if (campaign_story_part_won(c, STORY_ARCS[arc - 1].parts)) {
+            out->act_done = arc;
+        }
+    } else if (out->won) {
+        campaign_trust_won(c, c->job.fixer);
     }
 
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
@@ -1917,6 +1965,9 @@ void mission_settle(const Mission *m, Campaign *c, Tally *out)
     }
     if (c->job.fixer == FIXER_ZERA) {
         out->medivac -= out->medivac / 4;
+    }
+    if (c->perks & PERK_TRAUMA_CARE) {
+        out->medivac /= 2;
     }
     if (c->perks & PERK_FREE_CARE) {
         out->free_care = 1;
@@ -1966,6 +2017,11 @@ void mission_settle(const Mission *m, Campaign *c, Tally *out)
     }
     if (campaign_story_unlocked(c) != unlocked) {
         out->new_act = campaign_story_unlocked(c);
+    }
+    for (i = 0; i < CAM_BROKERS; ++i) {
+        if (!(answers & (1u << i)) && campaign_fixer_answers(c, i)) {
+            out->new_fixer = (uint8_t)(i + 1);
+        }
     }
     if (hub_districts(c) > districts) {
         out->new_district = hub_districts(c);

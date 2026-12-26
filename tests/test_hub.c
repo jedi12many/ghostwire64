@@ -39,7 +39,14 @@ static void test_board(void)
     int day, i, differ = 0;
     uint16_t first_seed = 0;
 
+    /* Nobody but Vex picks up for a rookie. */
     fresh(&c);
+    for (i = 0; i < HUB_OFFERS; ++i) {
+        CHECK(hub_offer(&c, (uint8_t)i, &a) == (i < HUB_PER_FIXER));
+    }
+
+    fresh(&c);
+    c.netrunner.level = 4;
     CHECK(hub_districts(&c) == 1);
     for (day = 0; day < 200; ++day) {          /* only the Rust Sprawl */
         for (i = 0; i < 4; ++i) {              /* Vex's three, Zera's first */
@@ -51,7 +58,8 @@ static void test_board(void)
         }
         hub_next_day(&c);
     }
-    c.story_done = 1;
+    c.story_part = 1;                          /* the tape opens the Bazaar */
+    CHECK(hub_districts(&c) == 2);
     for (day = 0; day < 200; ++day) {
         for (i = 0; i < HUB_OFFERS; ++i) {
             /* whatever starts above SEC 6 is not there yet */
@@ -63,7 +71,10 @@ static void test_board(void)
     }
 
     fresh(&c);
-    c.story_done = 3;
+    c.story_done = 1;
+    CHECK(hub_districts(&c) == 3);
+    c.netrunner.level = 4;
+    c.story_done = 2;
     CHECK(hub_districts(&c) == CORP_COUNT);
     for (day = 0; day < 2000; ++day) {
         for (i = 0; i < HUB_OFFERS; ++i) {
@@ -121,29 +132,51 @@ static void test_jobs_and_story(void)
     hub_drop_job(&c);
     CHECK(!c.job.active);
 
-    c.cred = 1000;
-    for (act = 1; act <= CAM_ACTS; ++act) {
-        const StoryAct *story = &STORY_ACTS[act - 1];
+    c.netrunner.level = CAM_FINALE_LEVEL;
+    for (i = 0; i < 5; ++i) {
+        campaign_trust_won(&c, 0);
+        campaign_trust_won(&c, 1);
+        campaign_trust_won(&c, 2);
+    }
+    for (act = 1; act <= CAM_ARCS; ++act) {
+        const StoryArc *arc = &STORY_ARCS[act - 1];
 
-        CHECK(story->parts >= 2 && story->parts <= 3);
-        for (part = 0; part < story->parts; ++part) {
+        CHECK(arc->parts == (act < CAM_ARCS ? CAM_ARC_PARTS : 1));
+        CHECK(arc->fixer < HUB_FIXERS && strlen(arc->title) <= 18);
+        for (part = 0; part < arc->parts; ++part) {
+            const StoryMission *job = story_mission((uint8_t)act,
+                                                    (uint8_t)part);
+
             CHECK(hub_story_offer(&c, &s));
-            CHECK(s.story == act && s.sec == story->sec);
+            CHECK(s.story == act && s.sec == job->sec &&
+                  s.corp == job->corp && s.fixer == arc->fixer);
             CHECK(hub_accept(&c, &s) == HUB_OK);
             CHECK(c.story_active);
-            CHECK(story->part_name[part][0] && story->part_line[part][0]);
-            CHECK(strlen(story->part_line[part]) <= 38);
-            campaign_story_part_won(&c, story->parts);
+            CHECK(job->title[0] && strlen(job->title) <= 18 && job->reward);
+            CHECK(job->line[0][0] && strlen(job->prize) <= 26);
+            for (i = 0; i < 3; ++i) {
+                CHECK(strlen(job->line[i]) <= 38);
+            }
+            for (i = 0; i < STORY_BRIEF_LINES; ++i) {
+                CHECK(strlen(job->brief[i]) <= 38);
+            }
+            campaign_story_part_won(&c, arc->parts);
             hub_drop_job(&c);
         }
         CHECK(c.story_done == act && !c.story_active);
-        for (i = 0; i < STORY_BRIEF_LINES; ++i) {
-            CHECK(strlen(story->brief[i]) <= 38);
-        }
-        CHECK(story->reward && strlen(story->prize) <= 38);
-        CHECK(strlen(story->title) <= 38);
     }
     CHECK(!hub_story_offer(&c, &s));
+
+    /* The phone lines are two to a time, and fit the pane. */
+    for (act = 0; act < HUB_FIXERS; ++act) {
+        for (part = 0; part < TALK_COUNT * TALK_WAYS * 2; ++part) {
+            const char *line =
+                FIXER_TALK[act][part / (TALK_WAYS * 2)]
+                          [part / 2 % TALK_WAYS][part % 2];
+
+            CHECK(line[0] && strlen(line) <= 26);
+        }
+    }
 }
 
 static void test_hiring(void)
@@ -462,9 +495,15 @@ static void test_screens(void)
     CHECK(app.c.difficulty == DIFF_HARD);
     CHECK(saved_matches());
 
-    /* Home is the phone. On day one Mr. Zero is not on it. */
-    CHECK(choose_quietly("VEX") && choose_quietly("MAMA ZERA"));
-    CHECK(!choose_quietly("MR. ZERO"));
+    /* Home is the phone. On day one only Vex picks up: the others brush a
+     * rookie off, and offer nothing. */
+    CHECK(choose_quietly("VEX") && choose_quietly("MAMA ZERA LEVEL 3"));
+    CHECK(choose("MR. ZERO  LEVEL 4"));
+    CHECK(app.screen == SCR_FIXER && !choose_quietly("KUROGANE"));
+    CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+    hub_ui_draw(&app);
+    key(UI_BACK);
+    CHECK(app.screen == SCR_PHONE);
     press('j');                                  /* no job to show yet */
     CHECK(app.screen == SCR_PREP && !choose_quietly("PLANT"));
     CHECK(strstr(hub_ui_selected(&app), "BACK"));
@@ -510,12 +549,14 @@ static void test_screens(void)
     CHECK(app.c.nuyen > CAM_START_NUYEN);
     key(UI_DEBUG_CASH);
     key(UI_DEBUG_CRED);
-    CHECK(app.c.cred >= 10);
+    key(UI_DEBUG_CRED);
+    CHECK(app.c.cred >= 20 && app.c.trust[0] == 3 &&
+          app.c.netrunner.level >= 2);
 
-    /* Story: the act shows up, is taken and advances. */
+    /* Story: Vex's shows up, is taken and advances. */
     CHECK(choose("*STORY"));
     CHECK(app.screen == SCR_FIXER);
-    CHECK(choose("ACT 1"));
+    CHECK(choose("1/3 "));
     CHECK(app.screen == SCR_BRIEF);
     key(UI_OK);
     CHECK(app.c.job.story == 1 && app.c.story_active);
@@ -1138,8 +1179,9 @@ static void test_frame(void)
           app.c.squad[0].level == 5);
 
     /* A story briefing is read, not scrolled: all of it shows. */
-    for (act = 0; act < CAM_ACTS; ++act) {
-        for (part = 0; part < STORY_ACTS[act].parts; ++part) {
+    app.c.netrunner.level = CAM_FINALE_LEVEL;
+    for (act = 0; act < CAM_ARCS; ++act) {
+        for (part = 0; part < STORY_ARCS[act].parts; ++part) {
             app.c.story_done = (uint8_t)act;
             app.c.story_part = (uint8_t)part;
             app.c.story_active = 1;
@@ -1148,10 +1190,11 @@ static void test_frame(void)
             CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
             hub_ui_draw(&app);
             app.screen = SCR_FIXER;
-            app.fixer = STORY_ACTS[act].fixer;
+            app.fixer = STORY_ARCS[act].fixer;
             app.cursor[SCR_FIXER] = 0;
             CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
-            CHECK(choose("ACT "));
+            hub_ui_draw(&app);
+            CHECK(choose("/"));
             CHECK(app.screen == SCR_BRIEF);
             CHECK(hub_ui_all_visible(&app) && !hub_ui_clipped(&app));
             CHECK(choose("TAKE THE JOB"));
@@ -1172,7 +1215,25 @@ static void test_frame(void)
             hub_ui_draw(&app);
         }
     }
+    /* Every fixer's page, however far along you are with them. */
     app.c.job.active = 0;
+    for (i = 0; i < 5 * 2 * 5 * HUB_FIXERS; ++i) {
+        int f = i / 50;
+
+        app.c.netrunner.level = (uint8_t)(1 + i % 5);
+        app.c.trust[f] = (uint8_t)(i / 5 % 2 ? 9 : 0);
+        app.c.story_done = (uint8_t)(i / 10 % 5);
+        app.c.story_part = app.c.story_active = 0;
+        app.c.day = (uint16_t)(1 + i % TALK_WAYS);
+        app.screen = SCR_PHONE;
+        app.cursor[SCR_PHONE] = (uint8_t)f;
+        CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+        app.screen = SCR_FIXER;
+        app.fixer = (uint8_t)f;
+        app.cursor[SCR_FIXER] = 0;
+        CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+        hub_ui_draw(&app);
+    }
     app.c.story_done = app.c.story_active = app.c.story_part = 0;
 
     /* The four tabs, by click and by letter. */

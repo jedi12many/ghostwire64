@@ -136,14 +136,14 @@ static void take(Campaign *c, uint8_t corp, uint8_t sec, uint16_t seed)
     c->job.seed = seed;
 }
 
-static void take_story(Campaign *c, uint8_t act, uint8_t part)
+static void take_story(Campaign *c, uint8_t arc, uint8_t part)
 {
-    const StoryAct *a = &STORY_ACTS[act - 1];
+    const StoryMission *job = story_mission(arc, part);
 
-    take(c, a->corp, a->sec, (uint16_t)(1000 * act + part));
-    c->job.story = act;
-    c->job.fixer = a->fixer;
-    c->story_done = (uint8_t)(act - 1);
+    take(c, job->corp, job->sec, (uint16_t)(1000 * arc + part));
+    c->job.story = arc;
+    c->job.fixer = STORY_ARCS[arc - 1].fixer;
+    c->story_done = (uint8_t)(arc - 1);
     c->story_active = 1;
     c->story_part = part;
 }
@@ -264,16 +264,22 @@ static int run(Mission *m, Campaign *c, int scout)
 
 static void test_maps(void)
 {
-    uint8_t act, part, room, i;
+    static const uint8_t rule[STORY_PARTS] = {
+        RULE_TIMED_SWEEP, RULE_UPLINK, RULE_NONE,
+        RULE_NONE, RULE_VIP, RULE_SURGE,
+        RULE_UPLINK, RULE_NONE, RULE_AIRGAP,
+        RULE_BOSS
+    };
+    uint8_t arc, part, room, i;
     int parts = 0;
 
-    for (act = 1; act <= CAM_ACTS; ++act) {
-        const StoryAct *a = &STORY_ACTS[act - 1];
-
-        for (part = 0; part < a->parts; ++part, ++parts) {
-            const StoryMap *s = story_map(act, part);
+    for (arc = 1; arc <= CAM_ARCS; ++arc) {
+        for (part = 0; part < STORY_ARCS[arc - 1].parts; ++part, ++parts) {
+            const StoryMap *s = story_map(arc, part);
+            const StoryMission *job = story_mission(arc, part);
 
             CHECK(s == &STORY_MAPS[parts]);
+            CHECK(job == &STORY_MISSIONS[parts]);
             CHECK(s->rooms >= 2 && s->rooms <= STORY_ROOMS);
             for (room = 0; room < s->rooms; ++room) {
                 const StoryRoom *r = &s->room[room];
@@ -283,18 +289,16 @@ static void test_maps(void)
                 for (i = 0; i < MIS_FOES && r->foe[i] != MIS_NONE; ++i) {
                     const ArchetypeDef *d = &CORP_ENEMY_TABLE[r->foe[i]];
 
-                    /* The bible names two out of turn: the Oni War-Mech
-                     * guards the vault and the spire, and Sonic Troopers
-                     * come for the broadcast console. */
-                    if (r->foe[i] != 6 && r->foe[i] != 11) {
-                        CHECK(r->foe[i] / 7 == a->corp);
-                        CHECK(d->min_sec <= a->sec);
+                    /* Two out of turn: the Director's Oni War-Mech holds the
+                     * Omni-Bank spire, and Thorne keeps a Juggernaut a level
+                     * before contracts meet one. */
+                    if (r->foe[i] != 6) {
+                        CHECK(r->foe[i] / 7 == job->corp);
+                        CHECK(d->min_sec <= job->sec || r->foe[i] == 20);
                     }
                 }
             }
-            /* The special rule sits on the act's last part, and only there. */
-            CHECK((s->rule != RULE_NONE) == (part + 1 == a->parts &&
-                                             act != 0));
+            CHECK(s->rule == rule[parts]);
             CHECK(!(s->rule == RULE_VIP || s->rule == RULE_AIRGAP ||
                     s->rule == RULE_UPLINK || s->rule == RULE_BOSS) ||
                   s->rooms == 3);
@@ -559,11 +563,11 @@ static void test_story_rules(void)
     ok.ram_discount_pct = 50;
     ok.outcome_tier = BJ_OUT_SUCCESS;
 
-    /* I: the sweepers arrive on the thirteenth turn. */
+    /* Dead Man's Tape: the sweepers arrive on the thirteenth turn. */
     crew(&c, 2, 2, 0, 1);
-    take_story(&c, 1, 1);
+    take_story(&c, 1, 0);
     mission_start(&m, &c);
-    CHECK(m.rule == RULE_TIMED_SWEEP && m.def.room_count == 3);
+    CHECK(m.rule == RULE_TIMED_SWEEP && m.def.room_count == 2);
     mission_scout(&m, &c, 0);
     for (turns = 0; turns < 13; ++turns) {
         for (i = 0; i < 4; ++i) {                    /* nobody dies */
@@ -579,9 +583,9 @@ static void test_story_rules(void)
     }
     CHECK(m.swept && c.trace == MIS_SWEEP_TRACE);
 
-    /* II: the console room is held, not cleared. */
+    /* Iron Manifest: the console room is held, not cleared. */
     crew(&c, 3, 3, 0, 2);
-    take_story(&c, 2, 1);
+    take_story(&c, 1, 1);
     mission_start(&m, &c);
     mission_scout(&m, &c, &ok);
     m.room = 1;
@@ -594,7 +598,12 @@ static void test_story_rules(void)
         }
         mission_turn(&m, &c, DO_WATCH, 0);
         for (i = 0; i < m.events; ++i) {
-            waves += m.event[i].type == EV_WAVE;
+            if (m.event[i].type == EV_WAVE) {
+                /* whoever answers the alarm works for the same people */
+                CHECK(m.foe[m.event[i].b].archetype ==
+                      story_map(1, 1)->room[2].foe[0]);
+                ++waves;
+            }
         }
     }
     CHECK(m.phase == MIS_COMBAT && waves > 0);
@@ -604,9 +613,9 @@ static void test_story_rules(void)
     mission_turn(&m, &c, DO_WATCH, 0);
     CHECK(m.phase == MIS_WON);
 
-    /* III: the captive walks out of the last room, or not. */
+    /* Vat Grown Ghosts: the captive walks out of the last room, or not. */
     crew(&c, 3, 3, 0, 3);
-    take_story(&c, 3, 2);
+    take_story(&c, 2, 1);
     mission_start(&m, &c);
     mission_scout(&m, &c, 0);
     CHECK(!m.vip_max);
@@ -615,18 +624,72 @@ static void test_story_rules(void)
     mission_next_room(&m, &c);
     CHECK(m.vip_max == MIS_VIP_HP && m.vip_hp == MIS_VIP_HP);
 
-    /* IV: nothing outside can see the cold vault. */
+    /* Thorne's lab: the vats heal whoever is in the last room until the
+     * feed is cut. Two copies of one fight tell what the feed does. */
+    crew(&c, 4, 4, 0, 6);
+    take_story(&c, 2, 2);
+    mission_start(&m, &c);
+    mission_scout(&m, &c, 0);
+    CHECK(m.rule == RULE_SURGE && !m.surge && !mission_can(&m, &c, DO_CONSOLE));
+    m.room = 0;
+    m.phase = MIS_CLEARED;
+    mission_next_room(&m, &c);
+    CHECK(m.surge && !m.console && mission_can(&m, &c, DO_CONSOLE));
+    for (i = 0; i < MIS_FOES; ++i) {
+        if (m.foe[i].hp) {
+            m.foe[i].hp = 200;
+            m.foe[i].max_hp = 250;
+        }
+    }
+    {
+        static Mission dry;
+        static Campaign other;
+        int fed = 0, heard = 0;
+
+        dry = m;
+        other = c;
+        dry.surge = 0;
+        mission_turn(&m, &c, DO_WATCH, 0);
+        mission_turn(&dry, &other, DO_WATCH, 0);
+        for (i = 0; i < MIS_FOES; ++i) {
+            if (dry.foe[i].hp) {
+                CHECK(m.foe[i].hp == dry.foe[i].hp + MIS_SURGE_HEAL);
+                ++fed;
+            }
+        }
+        for (i = 0; i < m.events; ++i) {
+            heard += m.event[i].type == EV_SURGE;
+        }
+        CHECK(fed && heard == 1);
+    }
+    {
+        BitJumperResult no = ok;
+
+        no.ram_discount_pct = 0;
+        mission_turn(&m, &c, DO_CONSOLE, &no);
+        CHECK(m.surge && mission_can(&m, &c, DO_CONSOLE));
+        mission_turn(&m, &c, DO_CONSOLE, &ok);
+        CHECK(!m.surge && !m.uploading && m.phase == MIS_COMBAT);
+        CHECK(!mission_can(&m, &c, DO_CONSOLE));
+    }
+    memset(m.foe, 0, sizeof m.foe);
+    m.turret_hp = 0;
+    mission_turn(&m, &c, DO_WATCH, 0);
+    CHECK(m.phase == MIS_WON);
+
+    /* Ledger Zero: nothing outside can see the cold vault. */
     crew(&c, 4, 4, 0, 4);
-    take_story(&c, 4, 1);
+    take_story(&c, 3, 2);
     mission_start(&m, &c);
     mission_scout(&m, &c, &ok);
     CHECK(m.mapped == 3);
     m.room = 2;
     CHECK(mission_cost(&m, DO_SERVO) == 6);
 
-    /* V: the mech falls, then the Architect has to be beaten at the deck. */
+    /* The finale: the mech falls, then the Architect has to be beaten at the
+     * deck. */
     crew(&c, 5, 5, 0, 5);
-    take_story(&c, 5, 2);
+    take_story(&c, 4, 0);
     mission_start(&m, &c);
     mission_scout(&m, &c, &ok);
     m.room = 1;
@@ -848,6 +911,7 @@ static void test_settle(void)
     static Campaign c;
     static Mission m;
     Tally t;
+    uint8_t i;
 
     crew(&c, 3, 3, 0, 9);
     c.nuyen = 10000;
@@ -885,15 +949,29 @@ static void test_settle(void)
     CHECK(!t.won && t.downs == 4 && !t.pay && t.medivac == 4u * 710u);
     CHECK(c.nuyen == 0 && !c.job.active && !c.contracts_won);
 
-    /* Finishing an act pays its bonus. */
+    /* Each story mission pays its reward; the third finishes the arc. Story
+     * work earns no trust. */
+    for (i = 0; i < CAM_ARC_PARTS; ++i) {
+        crew(&c, 2, 2, 0, 9);
+        take_story(&c, 1, i);
+        mission_start(&m, &c);
+        mission_scout(&m, &c, 0);
+        m.phase = MIS_WON;
+        mission_settle(&m, &c, &t);
+        CHECK(t.mission == i + 1 && t.bonus >= STORY_MISSIONS[i].reward);
+        CHECK(t.act_done == (i == 2) && c.story_done == (i == 2));
+        CHECK(!c.trust[0]);
+    }
+    CHECK(c.perks == PERK_STREET_EAR);
     crew(&c, 2, 2, 0, 9);
-    take_story(&c, 1, 1);
+    take(&c, CORP_KUROGANE, 3, 5);
+    c.job.fixer = FIXER_ZERA;
     mission_start(&m, &c);
     mission_scout(&m, &c, 0);
     m.phase = MIS_WON;
     mission_settle(&m, &c, &t);
-    CHECK(t.act_done == 1 && t.bonus == STORY_ACTS[0].reward);
-    CHECK(c.story_done == 1 && !c.story_active);
+    CHECK(!t.mission && c.trust[1] == 1 && !c.trust[0] &&
+          t.fixer_id == FIXER_ZERA);
 }
 
 /* A job won with the vault open, holding what the test says. */
@@ -978,6 +1056,7 @@ static void test_progression(void)
     c.squad[0].xp = 9;
     c.netrunner.xp = 8;
     c.trace = 60;
+    c.trust[0] = 2;
     ledger(&c, &t, 0, LOOT_NUYEN, 0);
     CHECK(t.xp == 3 && t.cred == 8 && c.cred == 11);
     CHECK(t.levelled == (1 | 2) && c.netrunner.level == 2);
@@ -997,9 +1076,9 @@ static void test_progression(void)
     mission_settle(&m, &c, &t);
     CHECK(!t.xp && !t.levelled && !c.cred && t.cache == CACHE_NONE);
 
-    /* Act I: the chip and the next district. */
+    /* Dead Man's Tape: the chip and the next district. */
     crew(&c, 2, 2, 0, 9);
-    take_story(&c, 1, 1);
+    take_story(&c, 1, 0);
     mission_start(&m, &c);
     mission_scout(&m, &c, 0);
     m.phase = MIS_WON;
@@ -1007,43 +1086,64 @@ static void test_progression(void)
     CHECK(t.prize_rom == ROM_SID_BLACK_ICE && t.new_district == 2);
     CHECK(c.deck.roms & (1u << ROM_SID_BLACK_ICE));
 
-    /* Act II: AUTORUN.SH v2.0. */
-    memset(&t, 0, sizeof t);
-    mission_act_prize(&c, 2, 0, &t);
-    CHECK(t.prize_autorun == 2 && c.deck.autorun_tier == 2);
-
-    /* Act III: free care only if the captive walks, and from then on. */
+    /* Iron Manifest: a deck for the stash, or its price if that is full. */
     for (i = 0; i < 2; ++i) {
-        crew(&c, 3, 3, 0, 9);
-        c.nuyen = 20000;
-        take_story(&c, 3, 2);
-        mission_start(&m, &c);
-        mission_scout(&m, &c, 0);
-        m.phase = MIS_WON;
-        m.vip_max = MIS_VIP_HP;
-        m.vip_hp = i ? MIS_VIP_HP : 0;
-        c.squad[1].hp = 0;
-        mission_settle(&m, &c, &t);
-        CHECK(t.act_done == 3 && t.prize_rom == ROM_SID_ZERO_COOL);
-        CHECK(t.prize_care == i && t.free_care == i && t.downs == 1);
-        CHECK(!t.medivac == !!i && c.perks == (i ? PERK_FREE_CARE : 0));
-    }
-    ledger(&c, &t, 0, LOOT_NUYEN, 0);
-    CHECK(t.free_care && !t.medivac);
-
-    /* Act IV: the deck goes to the stash, or is sold if that is full. */
-    for (i = 0; i < 2; ++i) {
-        uint8_t deck = PG_GEAR(GEAR_DECK, 4, BJ_COND_WORN), k;
+        uint8_t deck = PG_GEAR(GEAR_DECK, 2, BJ_COND_MINT), k;
 
         crew(&c, 4, 4, 0, 9);
         for (k = 0; i && k < CAM_STASH_MAX; ++k) {
             c.stash[k] = deck;
         }
         memset(&t, 0, sizeof t);
-        mission_act_prize(&c, 4, 0, &t);
+        mission_story_prize(&c, 1, &t);
         CHECK(t.prize_gear == deck && t.prize_sold == i);
         CHECK(c.stash[0] == deck && t.bonus == (i ? hub_sell_price(deck) : 0));
     }
+
+    /* Trauma kits, chips, AUTORUN.SH and the other perks. */
+    crew(&c, 3, 3, 0, 9);
+    c.items[ITEM_TRAUMA_KIT] = 1;
+    memset(&t, 0, sizeof t);
+    mission_story_prize(&c, 3, &t);
+    CHECK(t.prize_kits == 2 && c.items[ITEM_TRAUMA_KIT] == 3);
+    c.items[ITEM_TRAUMA_KIT] = HUB_ITEM_MAX;
+    mission_story_prize(&c, 3, &t);
+    CHECK(c.items[ITEM_TRAUMA_KIT] == HUB_ITEM_MAX);
+    memset(&t, 0, sizeof t);
+    mission_story_prize(&c, 4, &t);
+    CHECK(t.prize_rom == ROM_SID_ZERO_COOL && !t.prize_perk);
+    memset(&t, 0, sizeof t);
+    mission_story_prize(&c, 6, &t);
+    CHECK(t.prize_rom == ROM_SID_GHOST_DUB);
+    memset(&t, 0, sizeof t);
+    mission_story_prize(&c, 7, &t);
+    CHECK(t.prize_autorun == 3 && c.deck.autorun_tier == 3);
+    memset(&t, 0, sizeof t);
+    mission_story_prize(&c, 8, &t);
+    CHECK(t.prize_perk == PERK_ZERO_CACHE && c.perks == PERK_ZERO_CACHE);
+
+    /* Zera's care halves the doctor's bill, the night it is earned too. */
+    for (i = 0; i < 2; ++i) {
+        uint32_t full = 0;
+
+        crew(&c, 3, 3, 0, 9);
+        c.nuyen = 20000;
+        take_story(&c, 2, i ? 2 : 0);
+        mission_start(&m, &c);
+        mission_scout(&m, &c, 0);
+        m.phase = MIS_WON;
+        c.squad[1].hp = 0;
+        mission_settle(&m, &c, &t);
+        full = 350u + 3u * 120u;
+        full -= full / 4;                /* and her own patients pay less */
+        CHECK(t.downs == 1 && t.medivac == (i ? full / 2 : full));
+        CHECK(t.prize_perk == (i ? PERK_TRAUMA_CARE : 0));
+    }
+
+    /* A save from the five-act story may still have free care. */
+    c.perks = PERK_FREE_CARE;
+    ledger(&c, &t, 0, LOOT_NUYEN, 0);
+    CHECK(t.free_care && !t.medivac);
 }
 
 /* --- balance -------------------------------------------------------------- */
@@ -1091,7 +1191,7 @@ static int rookie_rate(uint8_t hires, uint8_t sec, int scout)
     return wins * 100 / TRIES;
 }
 
-static int story_rate(uint8_t act, uint8_t part, uint8_t level)
+static int story_rate(uint8_t arc, uint8_t part, uint8_t level)
 {
     static Campaign c;
     static Mission m;
@@ -1099,7 +1199,7 @@ static int story_rate(uint8_t act, uint8_t part, uint8_t level)
 
     for (i = 0; i < TRIES; ++i) {
         crew(&c, level, level, 1, (uint16_t)(i * 7 + 1));
-        take_story(&c, act, part);
+        take_story(&c, arc, part);
         wins += run(&m, &c, 1);
     }
     return wins * 100 / TRIES;
@@ -1172,12 +1272,13 @@ static void print_balance(void)
                rookie_rate(3, sec, 1), rookie_rate(4, sec, 1),
                rookie_rate(4, sec, 0));
     }
-    printf("\nStory parts, on-level crew with kit\n");
-    for (act = 1; act <= CAM_ACTS; ++act) {
-        uint8_t level = on_level(STORY_ACTS[act - 1].sec);
+    printf("\nStory missions, on-level crew with kit\n");
+    for (act = 1; act <= CAM_ARCS; ++act) {
+        for (part = 0; part < STORY_ARCS[act - 1].parts; ++part) {
+            const StoryMission *job = story_mission(act, part);
+            uint8_t level = on_level(job->sec);
 
-        for (part = 0; part < STORY_ACTS[act - 1].parts; ++part) {
-            printf("act %u part %u (L%u): %d%%\n", act, part + 1, level,
+            printf("%-18s SEC %2u (L%u): %d%%\n", job->title, job->sec, level,
                    story_rate(act, part, level));
         }
     }
@@ -1206,10 +1307,10 @@ static void print_places(void)
             }
         }
     }
-    for (act = 1; act <= CAM_ACTS; ++act) {
-        uint8_t level = on_level(STORY_ACTS[act - 1].sec);
+    for (act = 1; act <= CAM_ARCS; ++act) {
+        for (part = 0; part < STORY_ARCS[act - 1].parts; ++part) {
+            uint8_t level = on_level(story_mission(act, part)->sec);
 
-        for (part = 0; part < STORY_ACTS[act - 1].parts; ++part) {
             for (i = 0; i < TRIES / 4; ++i) {
                 crew(&c, level, level, 1, (uint16_t)(i * 7 + 1));
                 c.difficulty = DIFF_CYBERPSYCHOSIS;

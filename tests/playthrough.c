@@ -1,7 +1,7 @@
 /*
  * The whole campaign, played by a bot: it hires, shops, picks contracts, runs
- * them and settles up, through the same calls the screens make, until Act V
- * is done. Every save is written and read back on the way.
+ * them and settles up, through the same calls the screens make, until the
+ * finale is won. Every save is written and read back on the way.
  *
  *   playthrough            a short check: no job hangs, no save breaks
  *   playthrough --report   many campaigns on each difficulty
@@ -17,10 +17,10 @@
 #define RESERVE    800u           /* kept back for the doctor              */
 
 typedef struct {
-    int done;                     /* Act V finished                        */
+    int done;                     /* the finale won                        */
     int days, jobs, wins, waits;
-    int act_day[CAM_ACTS];        /* day each act was finished, or 0       */
-    int story_tries[CAM_ACTS], story_losses[CAM_ACTS];
+    int won_day[CAM_MISSIONS];    /* day each story mission was won, or 0  */
+    int story_tries[CAM_MISSIONS], story_losses[CAM_MISSIONS];
     uint8_t level, tier;          /* at the end                            */
     uint32_t nuyen;
 } Run;
@@ -200,13 +200,22 @@ static int pick_job(Campaign *c, int nerve, Offer *out)
     int found = 0;
     uint8_t i;
 
+    uint8_t next = c->story_done, wanted;
+
     if (hub_story_offer(c, &o) && o.sec <= limit) {
         *out = o;
         return 1;
     }
+    /* Work for whoever's story is next, while their trust is short. */
+    wanted = next < CAM_BROKERS && c->trust[next] < campaign_fixer_needs(next)
+        ? next : CAM_BROKERS;
     for (i = 0; i < HUB_OFFERS; ++i) {
         if (!hub_offer(c, i, &o)) {
             continue;
+        }
+        if (o.fixer == wanted && o.sec <= limit) {
+            *out = o;
+            return 1;
         }
         if (!found || (o.sec <= limit ? o.sec > best.sec || best.sec > limit
                                       : o.sec < best.sec)) {
@@ -243,9 +252,9 @@ static void campaign_run(uint16_t seed, uint8_t difficulty, Run *out)
 
     memset(out, 0, sizeof *out);
     campaign_new(&c, "BOT", BJ_SKILL_CARRIER_STAB, difficulty, seed);
-    while (c.story_done < CAM_ACTS && c.day < DAY_LIMIT) {
-        uint8_t acts = c.story_done;
+    while (c.story_done < CAM_ARCS && c.day < DAY_LIMIT) {
         int won;
+        uint8_t mission = 0;
 
         shop(&c);
         CHECK(campaign_payroll_pct(&c) <= CAM_PAYROLL_CAP);
@@ -253,6 +262,9 @@ static void campaign_run(uint16_t seed, uint8_t difficulty, Run *out)
             hub_next_day(&c);
             ++out->waits;
             continue;
+        }
+        if (o.story) {
+            mission = story_index(o.story, c.story_part);
         }
         CHECK(hub_accept(&c, &o) == HUB_OK);
         check_save(&c);
@@ -263,22 +275,22 @@ static void campaign_run(uint16_t seed, uint8_t difficulty, Run *out)
         ++out->jobs;
         out->wins += won;
         if (o.story) {
-            ++out->story_tries[o.story - 1];
-            out->story_losses[o.story - 1] += !won;
-        }
-        if (c.story_done > acts) {
-            out->act_day[acts] = c.day;
+            ++out->story_tries[mission];
+            out->story_losses[mission] += !won;
+            if (won) {
+                out->won_day[mission] = c.day;
+            }
         }
         nerve = won ? (nerve < 0 ? nerve + 1 : 0) : (nerve > -3 ? nerve - 1
                                                                 : nerve);
         if (logging) {
             printf("day %3d %s sec %2d %s  str %2d  cred %3u  " "%6lu yen  "
-                   "acts %d\n", c.day - 1, o.story ? "STORY" : "job  ", o.sec,
+                   "arcs %d\n", c.day - 1, o.story ? "STORY" : "job  ", o.sec,
                    won ? "won " : "lost", strength(&c), c.cred,
                    (unsigned long)c.nuyen, c.story_done);
         }
     }
-    out->done = c.story_done >= CAM_ACTS;
+    out->done = c.story_done >= CAM_ARCS;
     out->days = c.day;
     out->level = c.squad[0].level;
     out->tier = PG_GEAR_TIER(c.squad[0].weapon);
@@ -297,9 +309,9 @@ static void report(void)
     printf("%d campaigns a difficulty, %d day limit\n\n", RUNS, DAY_LIMIT);
     for (d = 0; d < DIFF_COUNT; ++d) {
         long days = 0, jobs = 0, wins = 0;
-        long at[CAM_ACTS] = { 0 }, tries[CAM_ACTS] = { 0 };
-        long lost[CAM_ACTS] = { 0 };
-        int reached[CAM_ACTS] = { 0 };
+        long at[CAM_MISSIONS] = { 0 }, tries[CAM_MISSIONS] = { 0 };
+        long lost[CAM_MISSIONS] = { 0 };
+        int reached[CAM_MISSIONS] = { 0 };
         int done = 0, i, a;
 
         for (i = 0; i < RUNS; ++i) {
@@ -310,28 +322,25 @@ static void report(void)
             jobs += r.jobs;
             wins += r.wins;
             days += r.done ? r.days : 0;
-            for (a = 0; a < CAM_ACTS; ++a) {
+            for (a = 0; a < CAM_MISSIONS; ++a) {
                 tries[a] += r.story_tries[a];
                 lost[a] += r.story_losses[a];
-                if (r.act_day[a]) {
+                if (r.won_day[a]) {
                     ++reached[a];
-                    at[a] += r.act_day[a];
+                    at[a] += r.won_day[a];
                 }
             }
         }
         printf("%-14s finished %3d%%  contracts and story jobs won %2ld%%",
                name[d], done * 100 / RUNS, jobs ? wins * 100 / jobs : 0);
         printf("  days to finish %ld\n", done ? days / done : 0);
-        printf("  act                    I    II   III    IV     V\n");
-        printf("  reached by day     ");
-        for (a = 0; a < CAM_ACTS; ++a) {
-            printf("%6ld", reached[a] ? at[a] / reached[a] : 0);
+        printf("  mission             won by day  lost %%\n");
+        for (a = 0; a < CAM_MISSIONS; ++a) {
+            printf("  %-18s %10ld  %6ld\n", STORY_MISSIONS[a].title,
+                   reached[a] ? at[a] / reached[a] : 0,
+                   tries[a] ? lost[a] * 100 / tries[a] : 0);
         }
-        printf("\n  story jobs lost %%  ");
-        for (a = 0; a < CAM_ACTS; ++a) {
-            printf("%6ld", tries[a] ? lost[a] * 100 / tries[a] : 0);
-        }
-        printf("\n\n");
+        printf("\n");
     }
 }
 

@@ -73,9 +73,9 @@ static void job(uint8_t n)
     static BitJumperResult r;
     static Tally t;
     static const char *name[4] = { "A", "B", "C", "D" };
-    static const uint8_t act[6] = { 0, 0, 1, 3, 4, 5 };
-    static const uint8_t part[6] = { 0, 0, 1, 2, 1, 2 };
-    static const uint8_t sec[6] = { 2, 8, 2, 6, 8, 10 };
+    static const uint8_t act[6] = { 0, 0, 1, 2, 3, 4 };
+    static const uint8_t part[6] = { 0, 0, 1, 2, 2, 0 };
+    static const uint8_t sec[6] = { 2, 8, 3, 7, 8, 10 };
     static const uint8_t corp[6] = { 0, 3, 0, 2, 3, 3 };
     uint8_t i, level = (uint8_t)((sec[n] + 1) / 2), guard = 0;
 

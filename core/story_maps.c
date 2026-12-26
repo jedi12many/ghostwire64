@@ -1,7 +1,7 @@
 /*
- * The twelve story sites, room by room: hand-built, so that a story job never
- * plays like a contract. DRAFT: the layouts and room names are mine; the
- * targets, levels and special rules follow section 5 of the mission bible.
+ * The ten story sites, room by room: hand-built, so that a story job never
+ * plays like a contract. Rooms, guards and rules are those of
+ * ghostwire_64_fixer_story_arcs_finale_bible.md, in mission order.
  */
 #include "mission.h"
 
@@ -15,72 +15,96 @@ enum {
 #define __ MIS_NONE
 
 const StoryMap STORY_MAPS[STORY_PARTS] = {
-    /* I. DEAD MAN'S TAPE */
-    { 2, RULE_NONE, {
-        { "CONTAINER YARD", { DOCK, DOCK, __, __ }, 0, PLACE_YARD },
-        { "CUSTOMS OFFICE", { DOCK, WELDER, __, __ }, 1, PLACE_OFFICE },
+    /* Vex: DEAD MAN'S TAPE */
+    { 2, RULE_TIMED_SWEEP, {
+        { "PIER NINE GATE",
+          { DOCK, DOCK, WELDER, __ }, 0, PLACE_YARD },
+        { "CUSTOMS LOCKUP",
+          { DOCK, DOCK, WELDER, __ }, 1, PLACE_SERVERS },
         { "", { __, __, __, __ }, 0, PLACE_HALL } } },
-    { 3, RULE_TIMED_SWEEP, {
-        { "LOADING CRANES", { WELDER, WELDER, __, __ }, 0, PLACE_YARD },
-        { "CUSTOMS HALL", { DOCK, DOCK, WELDER, __ }, 0, PLACE_LOBBY },
-        { "EVIDENCE CAGE", { DOCK, WELDER, __, __ }, 1, PLACE_VAULT } } },
 
-    /* II. GLASS SIGNAL */
-    { 3, RULE_NONE, {
-        { "MIDTOWN ARCADE", { MALL, CAMDRONE, MALL, __ }, 0, PLACE_ALLEY },
-        { "COURIER HUB", { OPTIC, CAMDRONE, MALL, __ }, 1, PLACE_GARAGE },
-        { "CODE ROOM", { OPTIC, PULSEBOT, MALL, __ }, 0, PLACE_SERVERS } } },
+    /* IRON MANIFEST */
     { 3, RULE_UPLINK, {
-        { "SPIRE LOBBY", { OPTIC, PULSEBOT, CAMDRONE, __ }, 0, PLACE_LOBBY },
-        { "SIGNAL DECK", { PULSEBOT, PULSEBOT, OPTIC, __ }, 1, PLACE_ROOF },
-        { "BROADCAST CONSOLE", { SONIC, OPTIC, __, __ }, 0, PLACE_SERVERS } } },
+        { "SWITCHYARD ALLEY",
+          { DOCK, DOCK, ENFORCER, __ }, 0, PLACE_ALLEY },
+        { "FREIGHT DISPATCH",
+          { DOCK, LOADER, __, __ }, 0, PLACE_OFFICE },
+        { "MAINFRAME ARCHIVE",
+          { DOCK, ENFORCER, WELDER, __ }, 0, PLACE_SERVERS } } },
 
-    /* III. VAT-GROWN GHOSTS */
+    /* PIER ZERO BURN */
     { 3, RULE_NONE, {
-        { "CLEANROOM A", { LAB, CHEM, BIO, __ }, 0, PLACE_LAB },
-        { "ARCHIVE", { BIO, HOUND, LAB, __ }, 1, PLACE_SERVERS },
-        { "RECORDS VAULT", { TOXIN, BIO, CHEM, __ }, 0, PLACE_VAULT } } },
+        { "SMELTER APPROACH",
+          { DOCK, ENFORCER, __, __ }, 0, PLACE_YARD },
+        { "COOLANT HALL",
+          { DOCK, DOCK, LOADER, __ }, 0, PLACE_HALL },
+        { "RELAY COMMAND",
+          { DOCK, ENFORCER, LOADER, __ }, 0, PLACE_SERVERS } } },
+
+    /* Mama Zera: CLINIC RAID */
     { 3, RULE_NONE, {
-        { "LOADING BAY", { HOUND, HOUND, BIO, __ }, 0, PLACE_GARAGE },
-        { "LIFT SHAFT", { TOXIN, CHEM, CHEM, __ }, 1, PLACE_STAIRS },
-        { "DISPATCH", { BRUTE, BIO, HOUND, __ }, 0, PLACE_GARAGE } } },
+        { "INTAKE GARAGE",
+          { LAB, LAB, BIO, __ }, 0, PLACE_GARAGE },
+        { "STERILE HALL",
+          { BIO, HOUND, HOUND, __ }, 1, PLACE_HALL },
+        { "COLD STORAGE LAB",
+          { BIO, BIO, HOUND, __ }, 1, PLACE_LAB } } },
+
+    /* VAT GROWN GHOSTS */
     { 3, RULE_VIP, {
-        { "NEURAL LAB", { TOXIN, BIO, HOUND, __ }, 1, PLACE_LAB },
-        { "HOLDING PENS", { BRUTE, TOXIN, CHEM, __ }, 0, PLACE_LAB },
-        { "EXTRACTION TUNNEL", { TOXIN, HOUND, BIO, __ }, 1, PLACE_HALL } } },
+        { "BIO-CONTAINMENT",
+          { BIO, BIO, TOXIN, __ }, 1, PLACE_LAB },
+        { "NEURAL RACK BAY",
+          { TOXIN, BRUTE, __, __ }, 1, PLACE_SERVERS },
+        { "DECON EXIT",
+          { TOXIN, TOXIN, BRUTE, __ }, 0, PLACE_HALL } } },
 
-    /* IV. LEDGER ZERO */
+    /* DOCTOR THORNES LAB */
+    { 2, RULE_SURGE, {
+        { "FOUNDRY STAIRWELL",
+          { TOXIN, BIO, BRUTE, __ }, 0, PLACE_STAIRS },
+        { "SYNTHESIS CORE",
+          { JUGGER, TOXIN, BRUTE, __ }, 1, PLACE_LAB },
+        { "", { __, __, __, __ }, 0, PLACE_HALL } } },
+
+    /* Mr. Zero: GLASS SIGNAL */
+    { 3, RULE_UPLINK, {
+        { "BROADCAST LOBBY",
+          { OPTIC, OPTIC, PULSEBOT, __ }, 1, PLACE_LOBBY },
+        { "MIXING SUITE",
+          { SONIC, SONIC, OPTIC, __ }, 0, PLACE_OFFICE },
+        { "TRANSMITTER ROOF",
+          { SONIC, SONIC, STROBE, __ }, 1, PLACE_ROOF } } },
+
+    /* SILENT BOARDROOM */
     { 3, RULE_NONE, {
-        { "AUDIT FLOOR", { OFFICER, WALKER, LOBBY, __ }, 0, PLACE_OFFICE },
-        { "SERVER STACKS", { SERGEANT, BIPEDAL, TELLER, __ }, 1, PLACE_SERVERS },
-        { "PARTNERS SUITE", { SERGEANT, BIPEDAL, OFFICER, __ }, 1, PLACE_SUITE } } },
-    { 3, RULE_AIRGAP, {
-        { "SUB-BASEMENT", { OFFICER, WALKER, WALKER, __ }, 0, PLACE_STAIRS },
-        { "BLAST DOORS", { SERGEANT, BIPEDAL, OFFICER, __ }, 1, PLACE_HALL },
-        { "THE COLD VAULT", { ONI, SERGEANT, WALKER, __ }, 1, PLACE_VAULT } } },
+        { "VIP ELEVATOR",
+          { SONIC, SONIC, STROBE, __ }, 1, PLACE_STAIRS },
+        { "SKYBRIDGE HALL",
+          { SONIC, STROBE, BLADE, __ }, 1, PLACE_HALL },
+        { "EXECUTIVE SUITE",
+          { SONIC, SONIC, BLADE, __ }, 0, PLACE_SUITE } } },
 
-    /* V. GHOSTWIRE OVERRIDE */
-    { 2, RULE_NONE, {
-        { "TETHER BASE", { SERGEANT, BIPEDAL, BIPEDAL, __ }, 1, PLACE_YARD },
-        { "FREIGHT PLATFORM", { CAPTAIN, OFFICER, SERGEANT, __ }, 1, PLACE_YARD },
-        { "", { __, __, __, __ }, 0, PLACE_HALL } } },
-    { 2, RULE_NONE, {
-        { "DATA SPINE", { BIPEDAL, BIPEDAL, SERGEANT, __ }, 1, PLACE_HALL },
-        { "BLACK ICE NURSERY", { CAPTAIN, BIPEDAL, SERGEANT, __ }, 0, PLACE_SERVERS },
-        { "", { __, __, __, __ }, 0, PLACE_HALL } } },
+    /* LEDGER ZERO */
+    { 3, RULE_AIRGAP, {
+        { "BULLION CHECKPOINT",
+          { SERGEANT, SERGEANT, BIPEDAL, __ }, 1, PLACE_LOBBY },
+        { "LASER CORRIDOR",
+          { SERGEANT, BIPEDAL, BIPEDAL, __ }, 1, PLACE_HALL },
+        { "COLD STORAGE VAULT",
+          { CAPTAIN, BIPEDAL, BIPEDAL, __ }, 1, PLACE_VAULT } } },
+
+    /* GHOSTWIRE OVERRIDE */
     { 3, RULE_BOSS, {
-        { "ROOF GARDEN", { SERGEANT, SERGEANT, BIPEDAL, __ }, 1, PLACE_ROOF },
-        { "ORBITAL DISH", { CAPTAIN, BIPEDAL, SERGEANT, __ }, 1, PLACE_ROOF },
-        { "APEX PLATFORM", { ONI, BIPEDAL, __, __ }, 1, PLACE_ROOF } } }
+        { "SPIRE ATRIUM",
+          { SERGEANT, SERGEANT, BIPEDAL, __ }, 0, PLACE_LOBBY },
+        { "ORBITAL ELEVATOR",
+          { CAPTAIN, BIPEDAL, SERGEANT, __ }, 1, PLACE_STAIRS },
+        { "TETHER ROOFTOP",
+          { ONI, CAPTAIN, __, __ }, 1, PLACE_ROOF } } }
 };
 
-const StoryMap *story_map(uint8_t act, uint8_t part)
+const StoryMap *story_map(uint8_t arc, uint8_t part)
 {
-    uint8_t i, index = 0;
-
-    for (i = 1; i < act; ++i) {
-        index = (uint8_t)(index + STORY_ACTS[i - 1].parts);
-    }
-    index = (uint8_t)(index + part);
-    return &STORY_MAPS[index < STORY_PARTS ? index : STORY_PARTS - 1];
+    return &STORY_MAPS[story_index(arc, part)];
 }

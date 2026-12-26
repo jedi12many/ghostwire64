@@ -75,7 +75,7 @@ scenes and portraits will need redrawing to fit, not converting.
 
 ## Where the C64 build stands
 
-As of 2026-12-25. It does not compile: `c64_shell/hub_screens.c` still uses the
+As of 2026-12-26. It does not compile: `c64_shell/hub_screens.c` still uses the
 old wheelman and seat rules. It needs a catch-up port whatever it runs on.
 
 Missing from `c64_shell/`:
@@ -87,6 +87,10 @@ Missing from `c64_shell/`:
 - The menus as they are now: Job, Shop, Crew and Phone tabs, and jobs offered by
   fixers over the phone in place of a contract board.
 - The HUD as the Windows version has it, and portraits.
+- The fixers' stories on screen: trust, level gates, the three fixer faces and
+  what they say. The rules are in `core/`. `core/story.c` is about 2.5 KB of
+  mission text, and the phone lines are another 2.7 KB in `core/talk.c`, which
+  only the screens need, so it can load from disk or REU.
 - Movement, terrain and the twelve places. The rules in `core/` already use
   them; the C64 cam does not draw them.
 

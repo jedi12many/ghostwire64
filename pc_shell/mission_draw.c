@@ -59,7 +59,11 @@ static void top_bar(const MissionUi *u, const Campaign *c)
     char right[8];
 
     if (u->m.story) {
-        snprintf(right, sizeof right, "ACT%u", u->m.story % 10u);
+        if (u->m.story >= CAM_ARCS) {
+            snprintf(right, sizeof right, "END");
+        } else {
+            snprintf(right, sizeof right, "ARC%u", u->m.story % 10u);
+        }
     } else {
         snprintf(right, sizeof right, "SEC%u", u->m.def.sec_level % 100u);
     }
@@ -353,10 +357,11 @@ static void units(const MissionUi *u, const Campaign *c, int names)
             }
         }
     }
-    if (u->m.console || u->m.uploading) {
+    if (u->m.console || u->m.uploading || u->m.surge) {
         mission_ui_spot(u, WHO_CONSOLE, &x, &y);
         if (names) {
-            tiny(x, y + 10, u->m.uploading ? "SENDING" : "CONSOLE",
+            tiny(x, y + 10, u->m.uploading ? "SENDING"
+                            : u->m.surge ? "VAT FEED" : "CONSOLE",
                  C_LGREEN);
         } else {
             hud_icon(PANE_X + x - 8, PANE_Y + y - 8, IC_CONSOLE, 2, C_LGREEN);
@@ -657,7 +662,7 @@ static void ledger_money(const MissionUi *u, const Campaign *c)
         y += 8;
     }
     if (t->bonus) {
-        money(y, IC_STAR, "ACT BONUS", t->bonus, '+', C_LGREEN);
+        money(y, IC_STAR, "STORY BONUS", t->bonus, '+', C_LGREEN);
         y += 8;
     }
     if (t->siphon) {
@@ -759,11 +764,11 @@ static void ledger_prize(const MissionUi *u)
     const Tally *t = &u->tally;
     int y = 64;
 
-    if (!t->act_done) {
+    if (!t->mission) {
         return;
     }
     icon(y, IC_STAR, C_LGREEN);
-    textf(2, y, C_LGREEN, "ACT %u COMPLETE", t->act_done);
+    textf(2, y, C_LGREEN, "%s", STORY_MISSIONS[t->mission - 1].title);
     y += 8;
     if (t->prize_rom) {
         icon(y, rom_icon(t->prize_rom), C_CYAN);
@@ -780,16 +785,32 @@ static void ledger_prize(const MissionUi *u)
         y += 16;
         if (t->prize_sold) {
             textf(2, y, C_LRED, "STASH FULL: SOLD");
+            y += 8;
         }
     }
-    if (t->prize_care) {
-        icon(y, IC_KIT, C_LGREEN);
-        textf(2, y, C_LGREEN, "FREE TRAUMA CARE");
-    } else if (t->act_done == 3) {
-        textf(2, y, C_LRED, "CAPTIVE FELL: NO CARE");
-    } else if (t->act_done == CAM_ACTS) {
-        textf(2, y, C_YELLOW, "THE STORY IS TOLD.");
+    if (t->prize_kits) {
+        icon(y, IC_KIT, C_CYAN);
+        textf(2, y, C_CYAN, "%u TRAUMA KITS", t->prize_kits);
+        y += 8;
+    }
+    if (t->prize_perk) {
+        icon(y, IC_STAR, C_YELLOW);
+        textf(2, y, C_YELLOW, "%s",
+              t->prize_perk == PERK_STREET_EAR ? "STREET EAR"
+              : t->prize_perk == PERK_TRAUMA_CARE ? "ZERA TRAUMA CARE"
+              : "ZERO DAY CACHE");
+        textf(2, y + 8, C_MGREY, "%s",
+              t->prize_perk == PERK_STREET_EAR ? "REVEALS ONE ENEMY ROOM"
+              : t->prize_perk == PERK_TRAUMA_CARE ? "HALVES ALL MEDIVAC FEES"
+              : "PLUS 4 STARTING DECK RAM");
+        y += 16;
+    }
+    if (t->act_done == CAM_ARCS) {
+        textf(2, y, C_YELLOW, "NEW COBALT LIBERATED.");
         textf(2, y + 8, C_YELLOW, "CAMPAIGN COMPLETE.");
+    } else if (t->act_done) {
+        textf(2, y, C_LGREEN, "%s'S STORY IS DONE.",
+              hub_fixer_name(STORY_ARCS[t->act_done - 1].fixer));
     }
 }
 
@@ -840,6 +861,10 @@ static void ledger_crew(const MissionUi *u, const Campaign *c)
     if (t->new_act) {
         icon(96, IC_JOBS, C_LGREEN);
         textf(2, 96, C_LGREEN, "A FIXER HAS A NEW STORY");
+    } else if (t->new_fixer) {
+        icon(96, IC_JOBS, C_LGREEN);
+        textf(2, 96, C_LGREEN, "%s PICKS UP NOW",
+              hub_fixer_name((uint8_t)(t->new_fixer - 1)));
     }
     if (t->new_district) {
         /* The corps hold the districts in order. */

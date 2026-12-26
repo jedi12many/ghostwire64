@@ -363,7 +363,11 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         flash(u, C_LGREEN);
         sid_audio_sfx(SID_SFX_DASH);
         if (e->v == DO_CONSOLE) {
-            say(u, "CONSOLE BREACHED. TRACE %u%%.", c->trace);
+            if (u->m.rule == RULE_SURGE) {
+                say(u, "VAT FEED CUT. TRACE %u%%.", c->trace);
+            } else {
+                say(u, "CONSOLE BREACHED. TRACE %u%%.", c->trace);
+            }
             effect(u, FX_HACK, WHO_CONSOLE, WHO_CONSOLE, C_LGREEN);
             break;
         }
@@ -422,6 +426,21 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         say(u, "CORPORATE SWEEPERS! TRACE +%d", MIS_SWEEP_TRACE);
         flash(u, C_LRED);
         break;
+    case EV_SURGE: {
+        int i;
+
+        for (i = 0; i < MIS_FOES; ++i) {
+            if (u->foe_hp[i]) {
+                int hp = u->foe_hp[i] + e->v;
+
+                u->foe_hp[i] = (uint8_t)(hp > u->m.foe[i].max_hp
+                                         ? u->m.foe[i].max_hp : hp);
+            }
+        }
+        say(u, "THE VATS KNIT THEM BACK. +%u", e->v);
+        flash(u, C_PURPLE);
+        break;
+    }
     case EV_UPLINK:
         say(u, "UPLOAD COMPLETE");
         flash(u, C_LGREEN);
@@ -628,7 +647,9 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
             }
             if (mission_can(m, c, DO_CONSOLE)) {
                 row(u, DO_CONSOLE, 0, m->rule == RULE_BOSS
-                    ? "DUEL THE ARCHITECT" : "JACK INTO THE CONSOLE");
+                    ? "DUEL THE ARCHITECT"
+                    : m->rule == RULE_SURGE ? "CUT THE VAT FEED"
+                                            : "JACK INTO THE CONSOLE");
             }
             if (mission_can(m, c, DO_PAYLOAD)) {
                 row(u, DO_PAYLOAD, 0,
@@ -978,6 +999,13 @@ static void choose(MissionUi *u, Campaign *c)
                 say(u, "%s IS LAID UP: %u JOBS.", u->tally.was[i].name,
                     CAM_LAID_UP);
             }
+        }
+        if (u->tally.fixer_id < HUB_FIXERS) {      /* and they call it in  */
+            const char *const *talk = FIXER_TALK[u->tally.fixer_id]
+                [u->tally.won ? TALK_GOOD : TALK_BAD][c->day % TALK_WAYS];
+
+            say(u, "%s: %s", hub_fixer_name(u->tally.fixer_id), talk[0]);
+            say(u, "%s", talk[1]);
         }
         break;
     case CMD_PAGE:

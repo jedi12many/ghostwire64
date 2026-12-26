@@ -729,6 +729,123 @@ static void runner(const Look *l, int skin, int shade)
     box(23, 15, 2, 3, C_LGREY);
 }
 
+/* The fixers, as the story bible draws them: 0 Vex, 1 Mama Zera, 2 Mr. Zero.
+ * The figure first; what hangs in the air goes on after the outline. */
+static const Look fixer_vex = {
+    "", HEAD_SQUARE, SKIN_TAN, HAIR_CROP, HC_BLACK, EYE_NARROW, MOUTH_SMIRK, 0
+};
+static const Look fixer_zera = {
+    "", HEAD_OVAL, SKIN_DEEP, HAIR_BALD, HC_BLACK, EYE_PLAIN, MOUTH_LIPS, 0
+};
+
+static void fixer_figure(int which)
+{
+    int x, y;
+
+    if (which == 0) {
+        const Look *l = &fixer_vex;
+
+        body(l, C_BLUE, C_DGREY, 0);
+        box(9, 27, 3, 1, C_LBLUE);               /* the collar catches it  */
+        box(12, 26, 8, 2, C_DGREY);
+        face(l, C_DGREY, C_ORANGE, C_BROWN);
+        mouth(l, C_DGREY, C_ORANGE, C_BROWN);
+        box(10, 18, 2, 3, C_BROWN);              /* hollow cheeks          */
+        box(20, 18, 2, 3, C_BROWN);
+        box(11, 11, 4, 2, C_MGREY);              /* heavy brows            */
+        box(17, 11, 4, 2, C_MGREY);
+        box(9, 7, 3, 6, C_DGREY);                /* receding, and a mess   */
+        box(20, 7, 3, 6, C_DGREY);
+        box(11, 5, 10, 2, C_DGREY);
+        put(10, 5, C_DGREY);
+        put(13, 4, C_DGREY);
+        put(14, 3, C_DGREY);
+        put(18, 4, C_DGREY);
+        put(22, 6, C_DGREY);
+        put(8, 9, C_DGREY);
+        put(15, 7, C_DGREY);
+        box(18, 21, 3, 1, C_LGREY);              /* the cigarette          */
+        box(21, 22, 3, 1, C_LGREY);
+        put(24, 22, C_LRED);
+        return;
+    }
+    if (which == 1) {
+        const Look *l = &fixer_zera;
+
+        body(l, C_WHITE, C_LGREY, 1);
+        for (y = 26; y < W; ++y) {               /* scrubs under the coat  */
+            box(16 - (31 - y), y, (31 - y) * 2, 1, C_DGREY);
+        }
+        face(l, C_BLACK, C_BROWN, C_DGREY);
+        mouth(l, C_BLACK, C_BROWN, C_DGREY);
+        box(12, 10, 8, 1, C_ORANGE);             /* the light on her       */
+        box(10, 17, 3, 1, C_ORANGE);
+        box(19, 17, 2, 1, C_ORANGE);
+        oval(16, 6, 9, 6, C_PURPLE);             /* the headwrap           */
+        box(9, 6, 14, 4, C_PURPLE);
+        box(9, 5, 14, 1, C_YELLOW);
+        box(8, 8, 16, 1, C_YELLOW);
+        box(17, 12, 4, 1, C_LGREY);              /* the lens, her left eye */
+        box(17, 17, 4, 1, C_LGREY);
+        box(16, 13, 1, 4, C_LGREY);
+        box(21, 13, 1, 4, C_LGREY);
+        put(20, 13, C_CYAN);
+        return;
+    }
+    body(&fixer_vex, C_DGREY, C_BLUE, 1);        /* a hood with nobody in  */
+    oval(16, 14, 12, 13, C_DGREY);
+    box(5, 15, 22, 12, C_DGREY);
+    for (y = 2; y < W; y += 4) {                 /* drawn in scanlines     */
+        for (x = 0; x < W; ++x) {
+            if (art[y][x] == C_DGREY) {
+                art[y][x] = C_BLUE;
+            }
+            if (y + 1 < W && art[y + 1][x] == C_DGREY) {
+                art[y + 1][x] = C_BLUE;
+            }
+        }
+    }
+    oval(16, 15, 8, 10, C_BLACK);
+}
+
+static void fixer_extras(int which)
+{
+    /* The waveform where a face should be: heights from the middle row. */
+    static const signed char wave[13] = {
+        0, 0, -2, 1, -4, 4, -1, 2, -3, 1, 0, 0, 0
+    };
+    int i, y, a, b;
+
+    if (which == 0) {
+        for (y = 0; y < W; ++y) {                /* wood panelling         */
+            if (art[y][0] == C_BLACK) {
+                art[y][0] = art[y][1] = art[y][2] = C_BROWN;
+            }
+        }
+        put(24, 19, C_CYAN);                     /* smoke                  */
+        put(25, 17, C_CYAN);
+    } else if (which == 1) {
+        box(27, 2, 1, 3, C_CYAN);                /* the clinic's cross     */
+        box(26, 3, 3, 1, C_CYAN);
+    } else {
+        for (i = 0; i < 12; ++i) {
+            a = 15 + wave[i];
+            b = 15 + wave[i + 1];
+            for (y = a < b ? a : b; y <= (a < b ? b : a); ++y) {
+                put(10 + i, y, i % 3 == 2 ? C_LGREEN : C_CYAN);
+            }
+        }
+        box(0, 0, W, 1, C_LBLUE);
+        box(0, W - 1, W, 1, C_LBLUE);
+        box(0, 0, 1, W, C_LBLUE);
+        box(W - 1, 0, 1, W, C_LBLUE);
+        put(5, 4, C_WHITE);
+        put(26, 6, C_PURPLE);
+        put(28, 17, C_WHITE);
+        put(3, 20, C_PURPLE);
+    }
+}
+
 void portrait_draw(int x, int y, const char *name, int kind, int scale,
                    int frame)
 {
@@ -750,7 +867,14 @@ void portrait_draw(int x, int y, const char *name, int kind, int scale,
     }
     memset(art, SKY, sizeof art);
 
-    if (kind == FACE_RUNNER) {
+    if (kind == FACE_FIXER) {
+        static const uint8_t room[3] = { C_BLACK, C_BLUE, C_BLACK };
+        int which = !strcmp(name, "VEX") ? 0 : !strcmp(name, "ZERA") ? 1 : 2;
+
+        fixer_figure(which);
+        outline(room[which]);
+        fixer_extras(which);
+    } else if (kind == FACE_RUNNER) {
         runner(l, skin, shade);
     } else {
         hair_behind(l, hair, hi);
@@ -770,7 +894,9 @@ void portrait_draw(int x, int y, const char *name, int kind, int scale,
         }
         headgear(l);
     }
-    outline(back);
+    if (kind != FACE_FIXER) {
+        outline(back);
+    }
 
     hud_box(x, y, PORTRAIT_BOX(scale), PORTRAIT_BOX(scale), frame);
     for (j = 0; j < W; ++j) {

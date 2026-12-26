@@ -50,13 +50,15 @@ enum MisRule {
     RULE_UPLINK,         /* last room: hold while the console uploads       */
     RULE_VIP,            /* last room: walk a captive out                   */
     RULE_AIRGAP,         /* last room cannot be mapped from the curb        */
-    RULE_BOSS            /* last room: the mech, then the duel              */
+    RULE_BOSS,           /* last room: the mech, then the duel              */
+    RULE_SURGE           /* last room: the vats heal them until cut off     */
 };
 
 #define MIS_SWEEP_TURNS   12
 #define MIS_SWEEP_TRACE   30
 #define MIS_VIP_HP        18
 #define MIS_UPLINK_TURNS  2
+#define MIS_SURGE_HEAL    3
 
 #define MIS_UPLOADS     3
 #define MIS_TGT_TURRET  MIS_FOES      /* a target: a foe slot, or this      */
@@ -68,7 +70,7 @@ enum MisAction {
     DO_IFF,              /* quick-hack: the turret fires on its owners      */
     DO_OPTIC,            /* quick-hack: blinds a human                      */
     DO_SERVO,            /* quick-hack: freezes a machine or the turret     */
-    DO_CONSOLE,          /* played at the deck: the uplink, or the duel     */
+    DO_CONSOLE,          /* played at the deck: uplink, duel or vat feed    */
     DO_BATTERY,
     DO_JAMMER,
     DO_SPIKE,
@@ -108,7 +110,8 @@ enum MisEventType {
     EV_PAYLOAD,          /* a = which payload                             */
     EV_SEALED,           /* foe b is locked out of the fight              */
     EV_MOVE,             /* body a goes to cell v                         */
-    EV_COVER             /* the cover in cell b takes a hit; v are left   */
+    EV_COVER,            /* the cover in cell b takes a hit; v are left   */
+    EV_SURGE             /* the vats knit them back together              */
 };
 
 typedef struct {
@@ -152,8 +155,8 @@ typedef struct {
     MissionDef def;
     uint8_t phase;       /* enum MisPhase                                   */
     uint8_t rule;        /* enum MisRule                                    */
-    uint8_t story;       /* 0 or the act                                    */
-    uint8_t part;        /* of the act, from 0                              */
+    uint8_t story;       /* 0 or the story arc                              */
+    uint8_t part;        /* of the arc, from 0                              */
 
     uint8_t room;
     uint8_t turn;        /* in this room                                    */
@@ -184,6 +187,7 @@ typedef struct {
     uint8_t console;     /* this room needs the console                     */
     uint8_t uploading;   /* turns left once it is running                   */
     uint8_t boss_phase;
+    uint8_t surge;       /* the vats are still feeding this room            */
     uint8_t swept;
     uint8_t vault;       /* 0 lost, 1 siphoned, 2 the mule's half           */
     uint8_t aborted;
@@ -249,7 +253,10 @@ enum Cache {
 /* The after-action ledger. */
 typedef struct {
     uint8_t won;
-    uint8_t act_done;    /* the act this finished, or 0                     */
+    uint8_t mission;     /* the story mission won, 1..10, or 0              */
+    uint8_t act_done;    /* the story arc this finished, or 0               */
+    uint8_t fixer_id;    /* whose job it was                                */
+    uint8_t new_fixer;   /* one who picks up from now on, + 1, or 0         */
     uint8_t downs;
     uint8_t free_care;   /* nothing to pay the doctor                       */
     uint8_t fixer_pct;
@@ -264,38 +271,38 @@ typedef struct {
     SquadMember was[CAM_SQUAD_MAX];  /* the crew that did the job           */
     uint32_t pay;
     uint32_t vault;      /* cash from the vault, whatever it held           */
-    uint32_t bonus;      /* for finishing an act                            */
+    uint32_t bonus;      /* a story mission's reward                        */
     uint32_t fixer;
     uint32_t crew;
     uint32_t medivac;
     uint16_t siphon;
     uint8_t cache;       /* enum Cache                                      */
     uint8_t cache_item;
-    /* what came with an act */
+    /* what came with a story mission */
     uint8_t prize_rom;   /* RomId, or 0                                     */
     uint8_t prize_autorun;       /* AUTORUN.SH version, or 0                */
     uint8_t prize_gear;          /* gear byte, or 0                         */
     uint8_t prize_sold;          /* it would not fit, so it was sold        */
-    uint8_t prize_care;          /* free trauma care from now on            */
+    uint8_t prize_perk;          /* PERK_*, or 0                            */
+    uint8_t prize_kits;          /* trauma kits handed over                 */
     /* progress */
     uint8_t xp;          /* to the netrunner and everyone on the crew       */
     uint8_t levelled;    /* bit 0 the netrunner, bit 1 + n seat n           */
     uint16_t cred;       /* Street Cred before this job                     */
     uint8_t trace;       /* when the job ended, before the night passed     */
-    uint8_t new_act;     /* an act this opened up, or 0                     */
+    uint8_t new_act;     /* a story arc this opened up, or 0                */
     uint8_t new_district;        /* 2..4, or 0                              */
 } Tally;
 
 /* Pay out or pay up, hand out the vault and any prizes, give experience,
  * close the job and end the day. */
 void mission_settle(const Mission *m, Campaign *c, Tally *out);
-/* What comes with finishing an act, apart from the cash. captive_alive
- * earns Act III's free trauma care. */
-void mission_act_prize(Campaign *c, uint8_t act, uint8_t captive_alive,
-                       Tally *out);
+/* What comes with winning story mission i (0..CAM_MISSIONS - 1), apart from
+ * the cash. */
+void mission_story_prize(Campaign *c, uint8_t i, Tally *out);
 
 /* --- story sites --------------------------------------------------------- */
-#define STORY_PARTS  12
+#define STORY_PARTS  CAM_MISSIONS
 #define STORY_ROOMS  3
 
 typedef struct {
@@ -312,6 +319,6 @@ typedef struct {
 } StoryMap;
 
 extern const StoryMap STORY_MAPS[STORY_PARTS];
-const StoryMap *story_map(uint8_t act, uint8_t part);
+const StoryMap *story_map(uint8_t arc, uint8_t part);
 
 #endif /* MISSION_H */

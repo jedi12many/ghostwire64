@@ -182,11 +182,11 @@ static void pc_status(const HubApp *app, int selected, char *a, char *b,
     } else if (selected == 1) {
         commas(money, sizeof money, app->save_nuyen);
         snprintf(a, cap, "> LOAD: RESTORE SAVEGAME.DAT");
-        if (app->save_act > CAM_ACTS) {
+        if (app->save_act > CAM_ARCS) {
             snprintf(b, cap, "  WON // " GLYPH_YEN "%s // CREW %u", money,
                      app->save_crew);
         } else {
-            snprintf(b, cap, "  ACT %s // " GLYPH_YEN "%s // CREW %u",
+            snprintf(b, cap, "  ARC %s // " GLYPH_YEN "%s // CREW %u",
                      roman[app->save_act], money, app->save_crew);
         }
     } else {
@@ -236,10 +236,10 @@ static void draw_pc(const HubApp *app, int selected)
         if (i == 1) {
             if (!app->has_save) {
                 hint = "SLOT 01 [EMPTY]";
-            } else if (app->save_act > CAM_ACTS) {
+            } else if (app->save_act > CAM_ARCS) {
                 hint = "SLOT 01 [WON]";
             } else {
-                snprintf(slot, sizeof slot, "SLOT 01 [ACT %s]",
+                snprintf(slot, sizeof slot, "SLOT 01 [ARC %s]",
                          roman[app->save_act]);
                 hint = slot;
             }
