@@ -756,7 +756,7 @@ int main(int argc, char **argv)
     }
 
     InitWindow(SCREEN_W * scale + HUD_W, SCREEN_H * scale,
-               "GHOSTWIRE//64 - BIT JUMPER");
+               "GHOSTWIRE//64 - BACKDOOR DASH");
     SetExitKey(KEY_NULL);             /* Esc jacks out, it does not quit */
     SetTargetFPS(60);
     applied_scale = scale;

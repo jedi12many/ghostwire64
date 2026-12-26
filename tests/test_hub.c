@@ -9,6 +9,7 @@
 #include "gfx.h"
 #include "hub.h"
 #include "hub_ui.h"
+#include "portrait.h"
 #include "savefile.h"
 
 #define SAVE "build/test_hub.sav"
@@ -159,9 +160,31 @@ static void test_hiring(void)
                 CHECK(strcmp(r.name, other.name));
             }
         }
-        CHECK(hub_driver(&c, 0) != hub_driver(&c, 1));
-        CHECK(hub_driver(&c, 0) > WHEEL_FLAKY && hub_driver(&c, 0) < WHEEL_COUNT);
-        CHECK(hub_driver(&c, 1) > WHEEL_FLAKY && hub_driver(&c, 1) < WHEEL_COUNT);
+        for (k = 0; k < HUB_RECRUITS; ++k) {     /* one of a trade */
+            Recruit one, two;
+            int j;
+
+            hub_recruit(&c, (uint8_t)k, &one);
+            for (j = k + 1; j < HUB_RECRUITS; ++j) {
+                hub_recruit(&c, (uint8_t)j, &two);
+                CHECK(campaign_specialty(one.name) !=
+                      campaign_specialty(two.name));
+            }
+        }
+        /* Three drivers, three names, each with a perk to show. */
+        for (k = 0; k < HUB_DRIVERS; ++k) {
+            Driver one, two;
+            int j;
+
+            hub_driver(&c, (uint8_t)k, &one);
+            CHECK(one.level >= 1 && one.level <= CAM_LEVEL_MAX &&
+                  (one.traits & DRV_PERKS) && !(one.hidden & DRV_PERKS) &&
+                  !(one.traits & one.hidden));
+            for (j = k + 1; j < HUB_DRIVERS; ++j) {
+                hub_driver(&c, (uint8_t)j, &two);
+                CHECK(strcmp(one.name, two.name));
+            }
+        }
         hub_next_day(&c);
     }
 
@@ -172,14 +195,26 @@ static void test_hiring(void)
     CHECK(r.taken && !strcmp(c.squad[0].name, r.name));
     CHECK(hub_hire_recruit(&c, 1) == HUB_OK);
     CHECK(hub_hire_recruit(&c, 2) == HUB_OK);
-    CHECK(hub_hire_recruit(&c, 3) == HUB_NO_ROOM);      /* a sedan seats 3 */
+    CHECK(hub_hire_recruit(&c, 3) == HUB_OK);           /* four, in a sedan */
 
-    CHECK(hub_hire_driver(&c, WHEEL_NO_ENTANGLEMENTS) == HUB_NO_MONEY);
-    CHECK(c.nuyen == CAM_START_NUYEN);
-    CHECK(hub_hire_driver(&c, WHEEL_CLOSE_SPOT) == HUB_OK);
-    CHECK(c.nuyen == CAM_START_NUYEN - 1000);
-    CHECK(hub_hire_driver(&c, WHEEL_CLOSE_SPOT) == HUB_OWNED);
-    CHECK(hub_hire_driver(&c, WHEEL_FLAKY) == HUB_OK);  /* always free */
+    /* No fee: they take a cut. Whoever had the job is gone. */
+    {
+        Driver d;
+
+        CHECK(!hub_driver(&c, 1, &d));
+        CHECK(hub_hire_driver(&c, 1) == HUB_OK);
+        CHECK(!strcmp(c.driver.name, d.name) && c.nuyen == CAM_START_NUYEN);
+        CHECK(hub_hire_driver(&c, 1) == HUB_OWNED);
+        CHECK(hub_hire_driver(&c, HUB_DRIVERS) == HUB_NOT_OWNED);
+        CHECK(hub_hire_driver(&c, 2) == HUB_OK);
+        CHECK(hub_driver(&c, 1, &d));       /* dropped: not coming back */
+    }
+
+    /* The chop-shop cousin takes a quarter off. */
+    c.driver.traits = DRV_COUSIN;
+    CHECK(hub_garage_price(&c, 3500) == 3500 - 875);
+    c.driver.traits = 0;
+    CHECK(hub_garage_price(&c, 3500) == 3500);
 }
 
 static void test_shops(void)
@@ -280,6 +315,20 @@ static void key(int k)
     hub_ui_draw(&app);
 }
 
+/* Whether the screen has such a row, without pressing it. */
+static int choose_quietly(const char *text)
+{
+    int i;
+
+    for (i = 0; i < 40; ++i) {
+        if (strstr(hub_ui_selected(&app), text)) {
+            return 1;
+        }
+        key(UI_DOWN);
+    }
+    return 0;
+}
+
 /* Move down to the row containing text and press OK. */
 static int choose(const char *text)
 {
@@ -364,10 +413,10 @@ static void test_title(void)
     CHECK(app.title_track == BJ_SID_NEON_DRIFT);
     CHECK(choose("SID TRACK"));
     CHECK(choose("SCANLINES"));
-    CHECK(app.difficulty == DIFF_HARD && !app.scanlines);
+    CHECK(app.difficulty == DIFF_HARD && app.scanlines == SCAN_HEAVY);
     CHECK(app.title_track == BJ_SID_BLACK_ICE);
     hub_ui_init(&app, SAVE, 99);
-    CHECK(app.difficulty == DIFF_HARD && !app.scanlines);
+    CHECK(app.difficulty == DIFF_HARD && app.scanlines == SCAN_HEAVY);
     CHECK(app.title_track == BJ_SID_BLACK_ICE);
     remove(SAVE ".cfg");
     hub_ui_init(&app, SAVE, 99);
@@ -419,7 +468,8 @@ static void test_screens(void)
     CHECK(strstr(hub_ui_selected(&app), "TAKE THE JOB"));
     key(UI_OK);
     CHECK(app.c.job.active);
-    CHECK(strstr(hub_ui_selected(&app), "ROLL OUT"));
+    CHECK(app.screen == SCR_PREP);              /* straight on to the hack */
+    CHECK(strstr(hub_ui_selected(&app), "PLANT THE BACKDOOR"));
     key(UI_BACK);
     key(UI_BACK);
     CHECK(app.screen == SCR_HUB);
@@ -452,10 +502,10 @@ static void test_screens(void)
     key(UI_BACK);
     key(UI_BACK);
     CHECK(app.screen == SCR_HUB);
-    CHECK(choose("CREW AND GEAR"));
+    hub_ui_key(&app, UI_CHAR, 'c');
     CHECK(choose("1 "));
     CHECK(app.screen == SCR_MERC);
-    CHECK(choose("WEAPON"));
+    CHECK(choose("10MM PISTOL"));
     CHECK(app.screen == SCR_PICK);
     CHECK(choose("VIPER"));
     CHECK(app.screen == SCR_MERC);
@@ -463,7 +513,7 @@ static void test_screens(void)
     CHECK(app.c.stash[0] == CAM_STARTER_WEAPON);
 
     /* Dismissing takes two presses. */
-    CHECK(choose("DISMISS"));
+    CHECK(choose("LET THEM GO"));
     CHECK(app.c.squad[0].level);
     key(UI_OK);
     CHECK(!app.c.squad[0].level && app.screen == SCR_CREW);
@@ -510,7 +560,7 @@ static void roll_out(uint16_t seed)
     CHECK(choose("NEW GAME"));
     CHECK(choose("JACK IN"));
     CHECK(choose("SLICK-RICK"));
-    for (i = 0; i < 6; ++i) {
+    for (i = 0; i < 4; ++i) {            /* as many as the van takes */
         key(UI_OK);
         key(UI_DOWN);
     }
@@ -518,9 +568,35 @@ static void roll_out(uint16_t seed)
     CHECK(choose("CONTRACT BOARD"));
     CHECK(choose("VEX"));
     CHECK(choose("TAKE THE JOB"));
-    CHECK(choose("ROLL OUT"));
-    CHECK(app.screen == SCR_MISSION && app.mission.m.phase == MIS_SCOUT);
+    CHECK(app.screen == SCR_PREP && !app.c.job.intel);
     CHECK(saved_matches());
+}
+
+/* From prep, out to the job: nothing to do at the curb. */
+static void go_in(void)
+{
+    /* No rolling out without a backdoor: put a bare one in if need be. */
+    if (!(app.c.job.intel & INTEL_DONE)) {
+        CHECK(!choose_quietly("ROLL OUT"));
+        app.c.job.intel = INTEL_DONE;
+    }
+    CHECK(choose("ROLL OUT"));
+    CHECK(app.screen == SCR_MISSION && app.mission.m.phase == MIS_COMBAT);
+    CHECK(app.mission.m.scout_bonus == app.c.job.edge);
+    CHECK(app.mission.m.mapped != 0 ||
+          !(app.c.job.intel & INTEL_MAPPED));
+    CHECK(saved_matches());
+}
+
+/* Off the deck: the report, then back to prep. */
+static void read_intel(void)
+{
+    CHECK(app.screen == SCR_INTEL && (app.c.job.intel & INTEL_DONE));
+    CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+    CHECK(saved_matches());
+    CHECK(choose("PREP THE CREW"));
+    CHECK(app.screen == SCR_PREP);
+    CHECK(!choose_quietly("PLANT"));            /* one go at it */
 }
 
 /* Sit in the van until the job is over, then settle and come home. */
@@ -531,12 +607,13 @@ static void sit_it_out(void)
     int i;
 
     for (i = 0; i < 200 && app.mission.view != MV_TALLY; ++i) {
-        if (app.mission.view == MV_FEED) {
-            key(UI_OK);                       /* skip the playback */
-        } else if (app.mission.m.phase == MIS_CLEARED) {
+        if (app.mission.m.phase == MIS_CLEARED) {
             CHECK(choose("PUSH ON"));
         } else if (app.mission.m.phase == MIS_COMBAT) {
-            CHECK(choose("WATCH"));
+            if (app.mission.paused) {
+                CHECK(choose("RUN THE CLOCK"));
+            }
+            frames(400);
         } else {
             CHECK(choose("DEBRIEF"));
         }
@@ -545,32 +622,157 @@ static void sit_it_out(void)
     CHECK(!app.c.job.active && app.c.day == day + 1);
     CHECK(app.c.contracts_won == won + app.mission.tally.won);
     CHECK(saved_matches());
+    /* Enter reads the ledger through; left and right turn its pages. */
+    CHECK(app.mission.page == 0);
+    hub_ui_draw(&app);
+    key(UI_OK);
+    CHECK(app.mission.page == 1);
+    hub_ui_draw(&app);
+    key(UI_OK);
+    CHECK(app.mission.page == 2);
+    hub_ui_draw(&app);
+    /* A level gained adds a page of faces. */
+    app.mission.tally.levelled = 0;
+    app.mission.tally.driver_up = 0;
+    key(UI_LEFT);
+    key(UI_RIGHT);
+    CHECK(strstr(hub_ui_selected(&app), "DEAD DROP") != 0);
+    key(UI_RIGHT);
+    CHECK(app.mission.page == 0);
+    app.mission.tally.levelled = 1 | 2;
+    key(UI_LEFT);
+    CHECK(app.mission.page == 3);
+    hub_ui_draw(&app);
+    CHECK(strstr(hub_ui_selected(&app), "DEAD DROP") != 0);
+    key(UI_RIGHT);
+    CHECK(app.mission.page == 0);
+    key(UI_LEFT);
+    CHECK(app.mission.page == 3 && app.screen == SCR_MISSION);
     CHECK(choose("BACK TO THE DEAD DROP"));
     CHECK(app.screen == SCR_HUB);
 }
 
+static void press(char ch)
+{
+    hub_ui_key(&app, UI_CHAR, ch);
+}
+
+/* The clock, the targets, the pages and an upload. */
+static void test_the_hud(void)
+{
+    MissionUi *u = &app.mission;
+    uint8_t first, ram;
+    int x, y;
+
+    roll_out(14);
+    app.c.deck.roms |= (1u << ROM_IFF_FLIP) | (1u << ROM_OPTIC_GLITCH) |
+                       (1u << ROM_SERVO_LOCK);
+    go_in();
+    CHECK(u->m.phase == MIS_COMBAT && u->paused && u->tab == UI_MODE_CAM);
+    frames(600);
+    CHECK(u->m.turn == 0);                       /* a room opens paused */
+
+    /* Left and right walk the targets; a click picks one too. */
+    first = u->target;
+    CHECK(first != MIS_NONE);
+    key(UI_RIGHT);
+    CHECK(u->target != first);
+    key(UI_LEFT);
+    CHECK(u->target == first);
+    key(UI_RIGHT);
+    mission_ui_spot(first < MIS_FOES ? (uint8_t)(WHO_FOE + first)
+                                     : WHO_TURRET, &x, &y);
+    hub_ui_click(&app, PANE_X + x, PANE_Y + y);
+    CHECK(u->target == first);
+
+    /* An upload takes its RAM at once and lands as the clock runs. */
+    ram = u->m.ram;
+    CHECK(choose("SERVO_LOCK") || choose("OPTIC_GLITCH"));
+    CHECK(u->m.ram < ram && u->m.turn == 0);
+
+    press('p');
+    frames(mission_ui_turn_frames(u) + 2);
+    CHECK(u->m.turn == 1);
+    press('p');
+    frames(600);
+    CHECK(u->m.turn == 1);
+
+    press('+');
+    CHECK(u->speed == 2);
+    press('-');
+    press('-');
+    press('-');
+    CHECK(u->speed == 0);
+    press('+');
+
+    /* The other pages hold the clock. */
+    press('p');
+    press('m');
+    CHECK(u->tab == UI_MODE_MAP);
+    frames(600);
+    CHECK(u->m.turn == 1);
+    press('2');
+    CHECK(u->tab == UI_MODE_DOSSIER && u->slot == 2);
+    frames(1);
+    press('e');
+    CHECK(u->slot == SLOT_TARGET);
+    frames(1);
+    press('h');
+    frames(1);
+    hub_ui_click(&app, 290, 150);                /* the CAM tab */
+    CHECK(u->tab == UI_MODE_CAM);
+    hub_ui_click(&app, 240, 40);                 /* a face in the squad */
+    CHECK(u->tab == UI_MODE_DOSSIER && u->slot == 1);
+    press('v');
+
+    /* A console is played at the deck, and the clock waits. */
+    u->paused = 1;
+    u->m.console = 1;
+    CHECK(choose("JACK INTO"));
+    CHECK(u->view == MV_HACK && u->sh.phase == PHASE_READY);
+    frames(2);
+    tap(BJ_IN_UP);
+    CHECK(u->sh.phase == PHASE_RUN);
+    for (x = 0; x < 4000 && u->sh.phase == PHASE_RUN; ++x) {
+        frames(1);
+    }
+    frames(120);
+    tap(BJ_IN_FIRE);
+    CHECK(u->view == MV_MENU && u->m.turn == 2);
+
+    /* Pulling out takes two presses. */
+    if (u->m.phase == MIS_COMBAT) {
+        CHECK(choose("PULL THEM OUT"));
+        CHECK(u->m.phase == MIS_COMBAT);
+        key(UI_OK);
+        CHECK(u->m.phase == MIS_LOST);
+    }
+    sit_it_out();
+}
+
 static void test_mission_screens(void)
 {
-    uint8_t ram;
     int i;
 
     /* The macro does the scouting. */
     roll_out(11);
     CHECK(choose("AUTORUN"));
-    CHECK(app.mission.view == MV_HACK && bj_result.used_autorun);
+    CHECK(app.screen == SCR_MISSION && app.mission.view == MV_HACK &&
+          bj_result.used_autorun);
     key(UI_OK);
-    CHECK(app.mission.view == MV_MENU && app.mission.m.phase == MIS_COMBAT);
+    read_intel();
+    go_in();
     sit_it_out();
 
     /* Playing the scout by hand: back out once, then jack in and let go. */
     roll_out(12);
-    CHECK(choose("JACK IN"));
+    CHECK(choose("PLANT"));
     CHECK(app.mission.view == MV_HACK && app.mission.sh.phase == PHASE_READY);
     frames(30);
     CHECK(app.mission.sh.phase == PHASE_READY);     /* waits for the player */
     key(UI_BACK);
-    CHECK(app.mission.view == MV_MENU && app.mission.m.phase == MIS_SCOUT);
-    CHECK(choose("JACK IN"));
+    CHECK(app.screen == SCR_PREP && !app.c.job.intel);  /* nothing spent */
+    CHECK(choose("PLANT"));
     frames(2);
     tap(BJ_IN_UP);
     CHECK(app.mission.sh.phase == PHASE_RUN);
@@ -580,36 +782,425 @@ static void test_mission_screens(void)
     CHECK(app.mission.sh.phase == PHASE_RESULT);
     frames(120);
     tap(BJ_IN_FIRE);
-    CHECK(app.mission.view == MV_MENU && app.mission.m.phase == MIS_COMBAT);
+    read_intel();
 
-    /* A live hack spends RAM either way. */
-    ram = app.mission.m.ram;
-    if (mission_can(&app.mission.m, &app.c, DO_IFF)) {
-        CHECK(choose("IFF_FLIP"));
-        CHECK(app.mission.view == MV_HACK);
-        hub_ui_key(&app, UI_CHAR, 'a');
-        frames(2);
-        key(UI_OK);
-        CHECK(app.mission.m.ram < ram);
-    }
-
-    /* Pulling out takes two presses. */
-    if (app.mission.view == MV_FEED) {
-        key(UI_OK);
-    }
-    if (app.mission.m.phase == MIS_COMBAT) {
-        CHECK(choose("PULL THEM OUT"));
-        CHECK(app.mission.m.phase == MIS_COMBAT);
-        key(UI_OK);
-        CHECK(app.mission.m.phase == MIS_LOST);
-    }
+    /* A shop visited from prep leads back to it. */
+    CHECK(choose("BUY QUICK-HACKS"));
+    CHECK(app.screen == SCR_PATCH);
+    key(UI_BACK);
+    CHECK(app.screen == SCR_PREP);
+    CHECK(choose("CREW AND GEAR"));
+    key(UI_BACK);
+    CHECK(app.screen == SCR_PREP);
+    key(UI_BACK);
+    CHECK(app.screen == SCR_HUB);
+    CHECK(choose("PATCH"));
+    key(UI_BACK);
+    CHECK(app.screen == SCR_HUB);
+    CHECK(choose("PREP:"));
+    go_in();
     sit_it_out();
 
-    /* Going in blind. */
+    test_the_hud();
+
+    /* Jacking straight out still gets the backdoor in, with little more. */
     roll_out(13);
-    CHECK(choose("BLIND"));
-    CHECK(app.mission.m.phase == MIS_COMBAT && !app.mission.m.mapped);
+    CHECK(choose("PLANT"));
+    frames(2);
+    tap(BJ_IN_UP);
+    frames(2);
+    tap(BJ_IN_ABORT);                 /* Esc */
+    CHECK(app.mission.sh.phase == PHASE_RESULT);
+    frames(120);
+    tap(BJ_IN_FIRE);
+    read_intel();
+    CHECK(app.c.job.data <= 1 && !app.c.job.payload);
+    go_in();
+    CHECK(!app.mission.m.mapped && app.mission.m.scout_bonus <= 1 &&
+          !app.mission.m.payload);
     sit_it_out();
+
+    /* All the way to .BIN: a payload goes in, and is set off once. */
+    roll_out(16);
+    CHECK(choose("PLANT"));
+    frames(2);
+    tap(BJ_IN_UP);
+    frames(2);
+    tap(BJ_IN_ABORT);                 /* Esc */
+    bj_result.reach = 100;               /* as if the run had made it */
+    bj_result.wave_skill_bonus = 5;
+    bj_result.ram_discount_pct = 50;
+    frames(120);
+    tap(BJ_IN_FIRE);
+    CHECK(app.screen == SCR_PAYLOAD && app.c.job.data == BJ_MARKS);
+    CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+    hub_ui_draw(&app);
+    CHECK(choose("BLACKOUT"));
+    CHECK(app.c.job.payload == PAY_BLACKOUT && saved_matches());
+    CHECK(choose("READ THE INTEL"));
+    CHECK(app.screen == SCR_INTEL && !hub_ui_clipped(&app));
+    hub_ui_draw(&app);
+    CHECK(choose("PREP THE CREW"));
+    CHECK(choose("PAYLOAD: BLACKOUT"));
+    key(UI_BACK);
+    CHECK(app.screen == SCR_PREP);
+    go_in();
+    CHECK(app.mission.m.mapped && app.mission.m.scout_bonus == 5 &&
+          app.mission.m.payload == PAY_BLACKOUT);
+    CHECK(choose("SET OFF BLACKOUT"));
+    CHECK(app.mission.order == DO_PAYLOAD);
+    hub_ui_draw(&app);
+    CHECK(choose("RUN THE CLOCK"));
+    for (i = 0; i < 2000 && app.mission.m.payload; ++i) {
+        frames(1);
+    }
+    CHECK(!app.mission.m.payload && app.mission.m.turn >= 1);
+    CHECK(!choose_quietly("SET OFF"));
+    sit_it_out();
+
+    /* A dropped job takes its backdoor with it. */
+    roll_out(15);
+    CHECK(choose("AUTORUN"));
+    key(UI_OK);
+    read_intel();
+    CHECK(choose("DROP THIS JOB"));
+    CHECK(app.c.job.active);                        /* asks first */
+    CHECK(choose("PRESS AGAIN"));
+    CHECK(app.screen == SCR_HUB && !app.c.job.active && !app.c.job.intel);
+    remove(SAVE);
+    remove(SAVE ".cfg");
+}
+
+/* The screen options, kept beside the save. */
+static void test_options(void)
+{
+    FILE *f;
+
+    remove(SAVE);
+    remove(SAVE ".cfg");
+    hub_ui_init(&app, SAVE, 7);
+    CHECK(app.scanlines == SCAN_LIGHT && !app.curve && !app.border &&
+          app.window == WINDOW_DEF);
+    CHECK(choose("OPTIONS"));
+    CHECK(choose("CRT CURVE"));
+    CHECK(choose("BORDER"));
+    CHECK(choose("WINDOW"));
+    CHECK(app.curve && app.border && app.window == WINDOW_DEF + 1);
+    CHECK(choose("WINDOW"));                  /* round to the smallest */
+    CHECK(app.window == WINDOW_MIN);
+    key(UI_LEFT);
+    CHECK(app.window == WINDOW_MAX);
+    CHECK(choose("SCANLINES"));
+    CHECK(choose("SCANLINES"));
+    CHECK(app.scanlines == SCAN_OFF);
+    hub_ui_draw(&app);
+    hub_ui_init(&app, SAVE, 7);
+    CHECK(app.curve && app.border && app.window == WINDOW_MAX &&
+          app.scanlines == SCAN_OFF);
+    hub_ui_next_window(&app);                 /* F2 */
+    CHECK(app.window == WINDOW_MIN);
+    CHECK(hub_ui_border(&app) == C_LBLUE);
+
+    /* A file from before the new options still counts. */
+    f = fopen(SAVE ".cfg", "w");
+    CHECK(f != 0);
+    if (f) {
+        fprintf(f, "2 1 1 0\n");
+        fclose(f);
+    }
+    hub_ui_init(&app, SAVE, 7);
+    CHECK(app.difficulty == DIFF_HARD && app.scanlines == SCAN_LIGHT &&
+          !app.curve && !app.border && app.window == WINDOW_DEF);
+    remove(SAVE ".cfg");
+}
+
+/* A pad has no letters: handles to pick from and shoulders for the tabs. */
+static void test_pad(void)
+{
+    int i;
+
+    remove(SAVE);
+    hub_ui_init(&app, SAVE, 7);
+    CHECK(choose("NEW GAME"));
+    CHECK(strstr(hub_ui_selected(&app), "HANDLE") != 0);
+    key(UI_RIGHT);
+    CHECK(!strcmp(app.handle, "ZERO"));
+    key(UI_RIGHT);
+    CHECK(!strcmp(app.handle, "NULLBYTE"));
+    key(UI_LEFT);
+    key(UI_LEFT);
+    CHECK(!strcmp(app.handle, "SECTOR7"));
+    key(UI_NEXT_TAB);                         /* no tabs out here */
+    CHECK(app.screen == SCR_CREATE);
+    CHECK(choose("JACK IN"));
+    CHECK(app.screen == SCR_HUB && !strcmp(app.c.netrunner.handle, "SECTOR7"));
+
+    key(UI_NEXT_TAB);
+    CHECK(app.screen == SCR_BOARD);
+    key(UI_NEXT_TAB);
+    CHECK(app.screen == SCR_MARKET);
+    key(UI_NEXT_TAB);
+    CHECK(app.screen == SCR_CREW);
+    key(UI_NEXT_TAB);
+    CHECK(app.screen == SCR_HUB);
+    key(UI_PREV_TAB);
+    CHECK(app.screen == SCR_CREW);
+    CHECK(choose("BACK"));
+    CHECK(choose("PATCH"));                   /* under no tab: from Home */
+    key(UI_NEXT_TAB);
+    CHECK(app.screen == SCR_BOARD);
+
+    /* On the job the shoulders go round Char, Hack, Map and Cam. */
+    roll_out(11);
+    go_in();
+    CHECK(app.mission.tab == UI_MODE_CAM);
+    key(UI_NEXT_TAB);
+    CHECK(app.mission.tab == UI_MODE_DOSSIER);
+    key(UI_NEXT_TAB);
+    CHECK(app.mission.tab == UI_MODE_HACK);
+    key(UI_NEXT_TAB);
+    CHECK(app.mission.tab == UI_MODE_MAP);
+    key(UI_NEXT_TAB);
+    CHECK(app.mission.tab == UI_MODE_CAM);
+    key(UI_PREV_TAB);
+    CHECK(app.mission.tab == UI_MODE_MAP);
+    key(UI_BACK);
+    CHECK(app.mission.tab == UI_MODE_CAM);
+
+    /* And they turn the ledger's pages. */
+    for (i = 0; i < 200 && app.mission.view != MV_TALLY; ++i) {
+        if (app.mission.m.phase == MIS_CLEARED) {
+            CHECK(choose("PUSH ON"));
+        } else if (app.mission.m.phase == MIS_COMBAT) {
+            if (app.mission.paused) {
+                CHECK(choose("RUN THE CLOCK"));
+            }
+            frames(400);
+        } else {
+            CHECK(choose("DEBRIEF"));
+        }
+    }
+    CHECK(app.mission.view == MV_TALLY);
+    key(UI_NEXT_TAB);
+    CHECK(app.mission.page == 1);
+    key(UI_PREV_TAB);
+    CHECK(app.mission.page == 0);
+}
+
+/* Nobody the bar or the phone can offer goes without a face of their own. */
+static void test_faces(void)
+{
+    static Campaign c;
+    Recruit r;
+    Driver d;
+    int world, i;
+
+    campaign_new(&c, "ZERO", BJ_SKILL_CARRIER_STAB, DIFF_NORMAL, 5);
+    for (world = 0; world < 2000; ++world) {
+        c.world = (uint16_t)world;
+        for (i = 0; i < HUB_RECRUITS; ++i) {
+            hub_recruit(&c, (uint8_t)i, &r);
+            CHECK(portrait_named(r.name));
+        }
+        for (i = 0; i < HUB_DRIVERS; ++i) {
+            hub_driver(&c, (uint8_t)i, &d);
+            CHECK(portrait_named(d.name));
+        }
+    }
+    CHECK(portrait_named(c.driver.name));
+}
+
+/* Every screen inside the frame fits its pane; the tabs and the squad list
+ * get you around. */
+static void test_frame(void)
+{
+    static const int places[] = {
+        SCR_HUB, SCR_BOARD, SCR_MARKET, SCR_GEAR, SCR_ORDNANCE, SCR_SELL,
+        SCR_GARAGE, SCR_REPAIR, SCR_PATCH, SCR_LOADOUT, SCR_RICK, SCR_CREW,
+        SCR_MERC, SCR_PICK, SCR_DRIVER, SCR_PAYLOAD, SCR_RUNNER
+    };
+    int i, kind, act, part, chassis;
+
+    remove(SAVE);
+    hub_ui_init(&app, SAVE, 21);
+    CHECK(choose("NEW GAME"));
+    CHECK(choose("JACK IN"));
+    CHECK(choose("SLICK-RICK"));
+    for (i = 0; i < 4; ++i) {            /* as many as the van takes */
+        key(UI_OK);
+        key(UI_DOWN);
+    }
+    key(UI_BACK);
+
+    /* Rich, well known, every chip owned, a stash of worn gear. */
+    app.c.nuyen = 999999;
+    app.c.cred = 200;
+    app.c.deck.roms = 0xFFFF;
+    for (i = 0; i < CAM_STASH_MAX; ++i) {
+        app.c.stash[i] = PG_GEAR(i % GEAR_KINDS, 1 + i % 5, i % 3);
+    }
+    app.c.deck.gear = PG_GEAR(GEAR_DECK, 5, BJ_COND_JUNK);
+    app.c.squad[0].weapon = PG_GEAR(GEAR_WEAPON, 3, BJ_COND_JUNK);
+    app.c.squad[0].armor = PG_GEAR(GEAR_ARMOR, 3, BJ_COND_JUNK);
+    app.c.squad[0].level = 5;
+    app.c.squad[0].hp = campaign_max_hp(5);
+
+    for (chassis = 1; chassis <= 4; ++chassis) {
+        app.c.vehicle.chassis = (uint8_t)chassis;
+        for (i = 0; i < (int)(sizeof places / sizeof places[0]); ++i) {
+            for (kind = 0; kind < GEAR_KINDS; ++kind) {
+                app.screen = (uint8_t)places[i];
+                app.kind = (uint8_t)kind;
+                app.cond = (uint8_t)kind;
+                app.seat = 0;
+                CHECK(!hub_ui_clipped(&app));
+                hub_ui_draw(&app);
+            }
+        }
+    }
+    app.screen = SCR_KIT;
+    CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+    hub_ui_draw(&app);
+    /* The most a driver can show still fits, at the wheel and at the bar. */
+    app.c.driver.level = CAM_LEVEL_MAX;
+    app.c.driver.xp = 999;
+    app.c.driver.traits = DRV_PARKING | DRV_CASUAL | DRV_PLATES | DRV_SKIMS |
+                          DRV_LEADFOOT;
+    app.screen = SCR_DRIVER;
+    CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+    hub_ui_draw(&app);
+    app.screen = SCR_RICK;
+    CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+    hub_ui_draw(&app);
+    app.screen = SCR_HUB;
+    CHECK(hub_ui_all_visible(&app));
+
+    /* The phone: a full one scrolls, and nothing on a row is cut off. */
+    app.screen = SCR_PEOPLE;
+    CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+    hub_ui_draw(&app);
+    memset(app.c.stash, 0, sizeof app.c.stash);
+    memset(app.c.squad, 0, sizeof app.c.squad);
+    memset(app.c.contacts, 0, sizeof app.c.contacts);
+    for (i = 0; i < CAM_CONTACTS; ++i) {
+        CHECK(campaign_hire(&app.c, "KESTREL", 5) == 0);
+        CHECK(campaign_fire(&app.c, 0));
+    }
+    app.c.contacts[0].away = CAM_LAID_UP;
+    while (campaign_drivers(&app.c) < CAM_DRIVERS) {
+        Driver d = app.c.driver;
+
+        campaign_new_wheel(&app.c, &d);
+    }
+    app.screen = SCR_PHONE;
+    CHECK(!hub_ui_clipped(&app));
+    hub_ui_draw(&app);
+    app.screen = SCR_WHEELS;
+    CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+    hub_ui_draw(&app);
+
+    /* Laid up does not pick up; the next one does, and leaves the phone. */
+    app.screen = SCR_PHONE;
+    app.cursor[SCR_PHONE] = 0;
+    CHECK(choose("KESTREL"));
+    CHECK(campaign_contacts(&app.c) == CAM_CONTACTS && !app.c.squad[0].level);
+    key(UI_DOWN);
+    key(UI_OK);
+    CHECK(campaign_contacts(&app.c) == CAM_CONTACTS - 1 &&
+          app.c.squad[0].level == 5);
+
+    /* A story briefing is read, not scrolled: all of it shows. */
+    for (act = 0; act < CAM_ACTS; ++act) {
+        for (part = 0; part < STORY_ACTS[act].parts; ++part) {
+            app.c.story_done = (uint8_t)act;
+            app.c.story_part = (uint8_t)part;
+            app.c.story_active = 1;
+            app.c.job.active = 0;
+            app.screen = SCR_BOARD;
+            app.cursor[SCR_BOARD] = 0;
+            CHECK(choose("ACT "));
+            CHECK(app.screen == SCR_BRIEF);
+            CHECK(hub_ui_all_visible(&app) && !hub_ui_clipped(&app));
+            CHECK(choose("TAKE THE JOB"));
+            CHECK(app.screen == SCR_PREP);
+            CHECK(!hub_ui_clipped(&app));
+            hub_ui_draw(&app);
+            app.screen = SCR_INTEL;
+            CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+            app.c.job.intel = INTEL_DONE | INTEL_MAPPED | INTEL_ALERT;
+            for (i = 0; i <= BJ_MARKS; ++i) {   /* it grows mark by mark */
+                app.c.job.data = (uint8_t)i;
+                app.cursor[SCR_INTEL] = 0;
+                CHECK(!hub_ui_clipped(&app));
+                hub_ui_draw(&app);
+            }
+            app.screen = SCR_PACK;
+            CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+            hub_ui_draw(&app);
+        }
+    }
+    app.c.job.active = 0;
+    app.c.story_done = app.c.story_active = app.c.story_part = 0;
+
+    /* The four tabs, by click and by letter. */
+    app.screen = SCR_HUB;
+    hub_ui_click(&app, 248, 128);
+    CHECK(app.screen == SCR_BOARD);
+    hub_ui_click(&app, 296, 128);
+    CHECK(app.screen == SCR_MARKET);
+    hub_ui_click(&app, 248, 154);
+    CHECK(app.screen == SCR_CREW);
+    hub_ui_click(&app, 296, 154);
+    CHECK(app.screen == SCR_HUB);
+    hub_ui_key(&app, UI_CHAR, 'j');
+    CHECK(app.screen == SCR_BOARD);
+    hub_ui_key(&app, UI_CHAR, 'M');
+    CHECK(app.screen == SCR_MARKET);
+    hub_ui_key(&app, UI_CHAR, 'c');
+    CHECK(app.screen == SCR_CREW);
+    hub_ui_key(&app, UI_CHAR, 'h');
+    CHECK(app.screen == SCR_HUB);
+
+    /* The squad list: the deck, a merc, the driver. */
+    hub_ui_click(&app, 240, 20);
+    CHECK(app.screen == SCR_RUNNER && strstr(hub_ui_selected(&app), "DECK"));
+    hub_ui_draw(&app);
+    CHECK(choose("DECK LOADOUT") && app.screen == SCR_LOADOUT);
+    key(UI_BACK);
+    CHECK(app.screen == SCR_RUNNER);
+    CHECK(choose("SWAP THE DECK") && app.screen == SCR_PICK);
+    key(UI_BACK);
+    CHECK(app.screen == SCR_RUNNER);
+    hub_ui_click(&app, 240, 40);
+    CHECK(app.screen == SCR_MERC && app.seat == 0);
+    hub_ui_draw(&app);
+    hub_ui_click(&app, 240, 100);
+    CHECK(app.screen == SCR_DRIVER);
+    hub_ui_key(&app, UI_CHAR, '1');
+    CHECK(app.screen == SCR_MERC);
+    app.c.squad[1].level = 0;
+    memset(app.c.contacts, 0, sizeof app.c.contacts);
+    hub_ui_key(&app, UI_CHAR, '2');                /* empty: go and hire */
+    CHECK(app.screen == SCR_RICK);
+    campaign_fire(&app.c, 0);
+    hub_ui_key(&app, UI_CHAR, '2');                /* or call someone    */
+    CHECK(app.screen == SCR_PHONE);
+
+    /* Clicking a row of the list picks it. */
+    hub_ui_key(&app, UI_CHAR, 'h');
+    hub_ui_draw(&app);
+    hub_ui_click(&app, PANE_X + 60, PANE_Y + 45);
+    CHECK(app.screen == SCR_MARKET);
+
+    /* W, A, S and D stand in for the arrows. */
+    hub_ui_key(&app, UI_CHAR, 'h');
+    app.cursor[SCR_HUB] = 0;
+    CHECK(strstr(hub_ui_selected(&app), "CONTRACT BOARD"));
+    hub_ui_key(&app, UI_CHAR, 's');
+    CHECK(strstr(hub_ui_selected(&app), "SHADOW-MARKET"));
+    hub_ui_key(&app, UI_CHAR, 'w');
+    hub_ui_key(&app, UI_CHAR, ' ');
+    CHECK(app.screen == SCR_BOARD);
     remove(SAVE);
     remove(SAVE ".cfg");
 }
@@ -635,14 +1226,16 @@ static void test_random_play(void)
     for (i = 0; i < 40000; ++i) {
         int k = keys[rand() % (sizeof keys / sizeof keys[0])];
 
-        if (rand() % 20 == 0) {
+        if (rand() % 40 == 0 && app.screen != SCR_CREATE) {
+            hub_ui_key(&app, UI_CHAR, "jmchwasd012345 "[rand() % 15]);
+        } else if (rand() % 20 == 0) {
             hub_ui_click(&app, rand() % SCREEN_W, rand() % SCREEN_H);
         } else {
             hub_ui_key(&app, k, 0);
         }
         if (app.screen == SCR_MISSION) {       /* the deck needs time */
             if (rand() % 3 == 0) {
-                hub_ui_key(&app, UI_CHAR, 'a');
+                hub_ui_key(&app, UI_CHAR, "aaapp+-cmvhet012345"[rand() % 19]);
             }
             app.pad_tapped = rand() % 4 ? 0 : BJ_IN_UP;
             for (n = (uint16_t)(rand() % 40); n; --n) {
@@ -650,6 +1243,11 @@ static void test_random_play(void)
             }
         }
         app.quit = 0;
+        /* Random thumbs never reach .BIN: hand them a full dash. */
+        if (app.screen == SCR_PREP && app.c.job.active && rand() % 8 == 0) {
+            app.c.job.intel = INTEL_DONE | INTEL_MAPPED;
+            app.c.job.data = BJ_MARKS;
+        }
         seen[app.screen] = 1;
         hub_ui_draw(&app);
         if (app.screen != SCR_TITLE && app.screen != SCR_CREATE &&
@@ -678,6 +1276,10 @@ int main(void)
     test_software();
     test_screens();
     test_mission_screens();
+    test_faces();
+    test_frame();
+    test_options();
+    test_pad();
     test_random_play();
     if (failures) {
         printf("%d hub checks failed\n", failures);

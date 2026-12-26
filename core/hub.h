@@ -17,7 +17,8 @@ enum HubResult {
     HUB_NO_ROOM,      /* stash, seats or mod slots are full                 */
     HUB_OWNED,        /* already have it                                    */
     HUB_NOT_OWNED,    /* nothing to act on                                  */
-    HUB_BUSY          /* a job is already on the books                      */
+    HUB_BUSY,         /* a job is already on the books                      */
+    HUB_LAID_UP       /* not picking up yet                                 */
 };
 
 /* --- contract board ------------------------------------------------------ */
@@ -70,7 +71,7 @@ uint8_t hub_story_offer(const Campaign *c, Offer *out);
 
 /* --- Slick-Rick's -------------------------------------------------------- */
 #define HUB_RECRUITS 4
-#define HUB_DRIVERS  2
+#define HUB_DRIVERS  3
 
 typedef struct {
     const char *name;
@@ -81,10 +82,16 @@ typedef struct {
 /* Higher levels drink here as Street Cred grows. */
 void hub_recruit(const Campaign *c, uint8_t i, Recruit *out);
 uint8_t hub_hire_recruit(Campaign *c, uint8_t i);
-/* The two perk drivers looking for work today: an enum Wheelman each. */
-uint8_t hub_driver(const Campaign *c, uint8_t i);
-uint16_t hub_driver_fee(uint8_t wheelman);      /* one-off; rookie is free  */
-uint8_t hub_hire_driver(Campaign *c, uint8_t wheelman);
+/* Driver i looking for work today; 1 when they are already spoken for. */
+uint8_t hub_driver(const Campaign *c, uint8_t i, Driver *out);
+/* Whoever had the wheel goes into the phone. */
+uint8_t hub_hire_driver(Campaign *c, uint8_t i);
+/* Call merc i in the phone back onto the crew, or driver i to the wheel. */
+uint8_t hub_call(Campaign *c, uint8_t i);
+uint8_t hub_call_driver(Campaign *c, uint8_t i);
+const char *hub_trait_name(uint16_t trait);      /* one DRV_* bit            */
+/* A van or mod's price, after the driver's cousin. */
+uint16_t hub_garage_price(const Campaign *c, uint16_t price);
 
 /* --- Shadow-Market ------------------------------------------------------- */
 const char *hub_gear_name(uint8_t gear);
@@ -109,23 +116,35 @@ uint16_t hub_mod_price(uint8_t mod);
 uint8_t hub_buy_mod(Campaign *c, uint8_t mod);
 const char *hub_chassis_name(uint8_t chassis);  /* 1..4                     */
 uint16_t hub_chassis_price(uint8_t chassis);
+const char *hub_specialty_name(uint8_t spec);
 uint8_t hub_upgrade_chassis(Campaign *c);
 
 /* --- Patch's stall ------------------------------------------------------- */
-enum SoftKind { SOFT_ROM = 0, SOFT_PROGRAM, SOFT_AUTORUN };
+enum SoftKind { SOFT_ROM = 0, SOFT_PROGRAM, SOFT_AUTORUN, SOFT_PAYLOAD };
 
 typedef struct {
     const char *name;
     const char *what;        /* one line, 38 columns at most                */
     uint16_t price;
     uint8_t kind;
-    uint8_t id;              /* RomId, BJ_ATK_* or AUTORUN version          */
+    uint8_t id;              /* RomId, BJ_ATK_*, AUTORUN version or PAY_*   */
 } Software;
 
-#define HUB_SOFTWARE 11
+#define HUB_SOFTWARE 15
 extern const Software HUB_STOCK[HUB_SOFTWARE];
 
 uint8_t hub_owns(const Campaign *c, uint8_t i);
+
+/* "-" for PAY_NONE. */
+const char *hub_payload_name(uint8_t payload);
+const char *hub_payload_what(uint8_t payload);
+
+/* Install a payload on the job: it needs a dash that reached the end, and
+ * one the deck owns. Returns HUB_OK or HUB_NOT_OWNED. */
+uint8_t hub_install(Campaign *c, uint8_t payload);
+/* Put a RomId on the deck, loading a daemon. 0 if it was there already. */
+uint8_t hub_give_rom(Campaign *c, uint8_t rom);
+const char *hub_rom_name(uint8_t rom);
 uint8_t hub_buy_software(Campaign *c, uint8_t i);
 
 /* --- loadout ------------------------------------------------------------- */

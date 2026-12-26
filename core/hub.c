@@ -22,16 +22,28 @@ static const char *gear_names[GEAR_KINDS][5] = {
 
 static const char *item_names[ITEM_COUNT] = {
     "REPAIR KIT", "EMP GRENADE", "THERMAL FRAG", "RAM BATTERY",
-    "BREACH SPIKE", "JAMMER BEACON", "AUTO-SPLICER"
+    "BREACH SPIKE", "JAMMER BEACON", "AUTO-SPLICER",
+    "AP ROUNDS", "SHOCK ROUNDS", "FRAG PACK", "TRAUMA KIT", "ARMOR CLOAK"
 };
 static const uint16_t item_price[ITEM_COUNT] = {
-    350, 300, 350, 250, 400, 550, 1400
+    350, 300, 350, 250, 400, 550, 1400,
+    400, 400, 500, 600, 500          /* PROPOSED: specialist kit */
 };
 
-/* PROPOSED: one-off fees for perk drivers; the design gives none. */
-static const uint16_t driver_fee[WHEEL_COUNT] = { 0, 1000, 1500, 2500 };
+static const char *driver_names[12] = {
+    "TICK", "WREN", "DEX", "OTTO", "RUE", "BISHOP",
+    "NIKO", "GIZMO", "VANCE", "ZIP", "BOOKER", "LUZ"
+};
+static const char *trait_names[DRV_TRAITS] = {
+    "BEST PARKING", "DRIVES CASUAL", "SPOOFS PLATES", "HOT EXTRACT",
+    "CHOP-SHOP KIN", "SKIMS A CUT", "PADS EXPENSES", "NODS OFF",
+    "LEAD FOOT"
+};
 
 static const uint16_t chassis_price[5] = { 0, 0, 3500, 9000, 18000 };
+static const char *specialty_names[SPEC_COUNT] = {
+    "BREACHER", "TECHIE", "HEAVY", "MEDIC", "FACE"
+};
 static const char *chassis_names[5] = {
     "", "RUST-BUCKET SEDAN", "CARGO VAN", "STEALTH VAN", "ARMORED APC"
 };
@@ -50,17 +62,57 @@ const Software HUB_STOCK[HUB_SOFTWARE] = {
       2000, SOFT_PROGRAM, BJ_ATK_PIERCE },
     { "ARC_WAVE", "ATTACK: TALL, REACHES ICE",
       2000, SOFT_PROGRAM, BJ_ATK_ARC },
-    { "AUTORUN.SH V2.0", "MACRO HACK: +2 WAVE, +5% TRACE",
+    { "AUTORUN.SH V2.0", "RUNS THE DASH TO 50% FOR YOU",
       2500, SOFT_AUTORUN, 2 },
-    { "AUTORUN.SH V3.0", "MACRO HACK: +3 WAVE, +2% TRACE",
+    { "AUTORUN.SH V3.0", "RUNS THE DASH TO 75% FOR YOU",
       6000, SOFT_AUTORUN, 3 },
     { "BLACK_ICE.SID", "SOUNDTRACK CHIP: INDUSTRIAL",
       600, SOFT_ROM, ROM_SID_BLACK_ICE },
     { "ZERO_COOL.SID", "SOUNDTRACK CHIP: ELECTRO-FUNK",
       600, SOFT_ROM, ROM_SID_ZERO_COOL },
     { "GHOST_DUB.SID", "SOUNDTRACK CHIP: STEALTH",
-      600, SOFT_ROM, ROM_SID_GHOST_DUB }
+      600, SOFT_ROM, ROM_SID_GHOST_DUB },
+    { "KILLSWITCH.PKG", "PAYLOAD: FREEZES ALL MACHINES",
+      1500, SOFT_PAYLOAD, PAY_KILLSWITCH },
+    { "TURNCOAT.PKG", "PAYLOAD: THE TURRET IS YOURS",
+      1500, SOFT_PAYLOAD, PAY_TURNCOAT },
+    { "TRAUMA_DROP.PKG", "PAYLOAD: HEALS THE WHOLE CREW",
+      2000, SOFT_PAYLOAD, PAY_TRAUMA },
+    { "LOCKDOWN.PKG", "PAYLOAD: ONE GUARD FEWER A ROOM",
+      2500, SOFT_PAYLOAD, PAY_LOCKDOWN }
 };
+
+const char *hub_payload_name(uint8_t payload)
+{
+    static const char *const name[PAY_COUNT] = {
+        "-", "BLACKOUT", "KILLSWITCH", "TURNCOAT", "TRAUMA_DROP", "LOCKDOWN"
+    };
+
+    return name[payload < PAY_COUNT ? payload : PAY_NONE];
+}
+
+const char *hub_payload_what(uint8_t payload)
+{
+    static const char *const what[PAY_COUNT] = {
+        "-", "EVERY GUARD IN THE ROOM IS BLIND.",
+        "EVERY MACHINE AND THE TURRET STOPS.",
+        "THE TURRET IS YOURS, NO BURNOUT.",
+        "EVERY MERC GETS HALF HEALTH BACK.",
+        "ONE GUARD A ROOM IS SEALED OUT."
+    };
+
+    return what[payload < PAY_COUNT ? payload : PAY_NONE];
+}
+
+uint8_t hub_install(Campaign *c, uint8_t payload)
+{
+    if (!c->job.active || c->job.data < BJ_MARKS || payload == PAY_NONE ||
+        payload >= PAY_COUNT || !(c->payloads & (1u << payload))) {
+        return HUB_NOT_OWNED;
+    }
+    c->job.payload = payload;
+    return HUB_OK;
+}
 
 static const char *fixer_names[CAM_FIXERS] = {
     "VEX", "MAMA ZERA", "MR. ZERO", "STORY"
@@ -207,6 +259,10 @@ uint8_t hub_accept(Campaign *c, const Offer *offer)
     c->job.sec = offer->sec;
     c->job.story = offer->story;
     c->job.seed = offer->seed;
+    c->job.intel = 0;
+    c->job.edge = 0;
+    c->job.data = 0;
+    c->job.payload = PAY_NONE;
     return HUB_OK;
 }
 
@@ -218,6 +274,10 @@ void hub_drop_job(Campaign *c)
     c->job.sec = 0;
     c->job.story = 0;
     c->job.seed = 0;
+    c->job.intel = 0;
+    c->job.edge = 0;
+    c->job.data = 0;
+    c->job.payload = PAY_NONE;
 }
 
 void hub_next_day(Campaign *c)
@@ -226,6 +286,8 @@ void hub_next_day(Campaign *c)
         ++c->day;
     }
     c->hired_today = 0;
+    c->trace = c->trace > CAM_TRACE_COOL
+        ? (uint8_t)(c->trace - CAM_TRACE_COOL) : 0;
 }
 
 uint8_t hub_story_offer(const Campaign *c, Offer *out)
@@ -269,7 +331,10 @@ static uint8_t recruit_name(const Campaign *c, uint8_t i)
     for (n = 0; n <= i; ++n) {
         name = (uint8_t)(roll(c, ROLL_NAME, n) % MERC_NAMES);
         for (k = 0; k < n; ++k) {
-            if (taken[k] == name) {          /* step on to a free one */
+            /* The bar never has two of a trade, or two of a name. */
+            if (taken[k] == name ||
+                campaign_specialty(merc_names[taken[k]]) ==
+                    campaign_specialty(merc_names[name])) {
                 name = (uint8_t)((name + 1) % MERC_NAMES);
                 k = 0xFF;                    /* and look again */
             }
@@ -281,12 +346,26 @@ static uint8_t recruit_name(const Campaign *c, uint8_t i)
 
 void hub_recruit(const Campaign *c, uint8_t i, Recruit *out)
 {
+    uint8_t name, k;
     uint8_t best = c->cred < 10 ? 2 : c->cred < 25 ? 3 : c->cred < 45 ? 4 : 5;
 
     i %= HUB_RECRUITS;
-    out->name = merc_names[recruit_name(c, i)];
+    name = recruit_name(c, i);
+    /* Someone in the phone is called, not met again: a stranger of the same
+     * trade has their stool. */
+    for (k = 0; k < MERC_NAMES &&
+                campaign_knows(c, merc_names[(name + k) % MERC_NAMES]); ++k) {
+    }
+    while (k && k < MERC_NAMES &&
+           (campaign_knows(c, merc_names[(name + k) % MERC_NAMES]) ||
+            campaign_specialty(merc_names[(name + k) % MERC_NAMES]) !=
+                campaign_specialty(merc_names[name]))) {
+        ++k;
+    }
+    out->name = merc_names[(name + k) % MERC_NAMES];
     out->level = (uint8_t)(1 + roll(c, ROLL_LEVEL, i) % best);
-    out->taken = ((c->hired_today >> i) & 1u) || on_crew(c, out->name);
+    out->taken = k >= MERC_NAMES || ((c->hired_today >> i) & 1u) ||
+                 on_crew(c, out->name);
 }
 
 uint8_t hub_hire_recruit(Campaign *c, uint8_t i)
@@ -307,31 +386,130 @@ uint8_t hub_hire_recruit(Campaign *c, uint8_t i)
     return HUB_OK;
 }
 
-uint8_t hub_driver(const Campaign *c, uint8_t i)
+/* One of the flaws that would cost this driver something. */
+static uint16_t flaw_for(uint8_t perk, uint16_t dice)
 {
-    uint8_t first = (uint8_t)(roll(c, ROLL_DRIVER, 0) % 3);
+    uint16_t pick[4];
+    uint8_t n = 2;
 
-    return (uint8_t)(WHEEL_CLOSE_SPOT + (first + (i % HUB_DRIVERS)) % 3);
+    pick[0] = DRV_SKIMS;
+    pick[1] = DRV_EXPENSES;
+    if (perk < 3) {                      /* they help with the backdoor */
+        pick[n++] = DRV_NODS;
+    }
+    if (perk == 1 || perk == 2) {        /* and cover the trace         */
+        pick[n++] = DRV_LEADFOOT;
+    }
+    return pick[dice % n];
 }
 
-uint16_t hub_driver_fee(uint8_t wheelman)
+/* Three names a day, none alike and none already in the phone. */
+static uint8_t driver_name(const Campaign *c, uint8_t i)
 {
-    return wheelman < WHEEL_COUNT ? driver_fee[wheelman] : 0;
+    uint8_t taken[HUB_DRIVERS];
+    uint8_t n, k, name = 0;
+
+    for (n = 0; n <= i; ++n) {
+        name = (uint8_t)((roll(c, ROLL_DRIVER, 8) % 12 + n * 5) % 12);
+        for (k = 0; k <= n; ++k) {
+            if (campaign_knows_driver(c, driver_names[name]) ||
+                (k < n && taken[k] == name)) {
+                name = (uint8_t)((name + 1) % 12);
+                k = 0xFF;                    /* and look again */
+            }
+        }
+        taken[n] = name;
+    }
+    return name;
 }
 
-uint8_t hub_hire_driver(Campaign *c, uint8_t wheelman)
+uint8_t hub_driver(const Campaign *c, uint8_t i, Driver *out)
 {
-    if (wheelman >= WHEEL_COUNT) {
+    uint8_t best = c->cred < 10 ? 2 : c->cred < 25 ? 3 : c->cred < 45 ? 4 : 5;
+    uint8_t level, perk, name, k;
+    uint16_t traits, hidden = 0, dice, bit;
+
+    i %= HUB_DRIVERS;
+    name = driver_name(c, i);
+    level = (uint8_t)(1 + roll(c, ROLL_DRIVER, i) % best);
+    perk = (uint8_t)(roll(c, ROLL_DRIVER, (uint8_t)(16 + i)) % 5);
+
+    traits = (uint16_t)(1u << perk);
+    if (level >= 3) {
+        traits |= (uint16_t)(1u << ((perk + 2) % 5));
+    }
+    if (level >= 5) {
+        traits |= (uint16_t)(1u << ((perk + 4) % 5));
+    }
+
+    /* Two in three have a bad habit; some of those have two. */
+    dice = roll(c, ROLL_DRIVER, (uint8_t)(24 + i));
+    if (dice % 100 < 65) {
+        hidden = flaw_for(perk, (uint16_t)(dice >> 8));
+        dice = roll(c, ROLL_DRIVER, (uint8_t)(32 + i));
+        if (dice % 100 < 45) {
+            hidden |= flaw_for(perk, (uint16_t)(dice >> 8));
+        }
+    }
+    /* A seasoned driver has already shown what a rookie has not. */
+    for (k = 2; k <= level; k += 2) {
+        bit = (uint16_t)(hidden & (uint16_t)(0u - hidden));
+        hidden ^= bit;
+        traits |= bit;
+    }
+
+    campaign_driver_set(out, driver_names[name], level, traits, hidden);
+    return ((c->hired_today >> (HUB_RECRUITS + i)) & 1u) ||
+           !strcmp(c->driver.name, out->name);
+}
+
+uint8_t hub_hire_driver(Campaign *c, uint8_t i)
+{
+    Driver d;
+
+    if (i >= HUB_DRIVERS) {
         return HUB_NOT_OWNED;
     }
-    if (c->vehicle.wheelman == wheelman) {
+    if (hub_driver(c, i, &d)) {
         return HUB_OWNED;
     }
-    if (!pay(c, driver_fee[wheelman])) {
-        return HUB_NO_MONEY;
-    }
-    c->vehicle.wheelman = wheelman;
+    campaign_new_wheel(c, &d);
+    c->hired_today |= (uint8_t)(1u << (HUB_RECRUITS + i));
     return HUB_OK;
+}
+
+uint8_t hub_call(Campaign *c, uint8_t i)
+{
+    if (i >= campaign_contacts(c)) {
+        return HUB_NOT_OWNED;
+    }
+    if (c->contacts[i].away) {
+        return HUB_LAID_UP;
+    }
+    return campaign_call(c, i) == CAM_NO_SEAT ? HUB_NO_ROOM : HUB_OK;
+}
+
+uint8_t hub_call_driver(Campaign *c, uint8_t i)
+{
+    return campaign_call_driver(c, i) ? HUB_OK : HUB_NOT_OWNED;
+}
+
+const char *hub_trait_name(uint16_t trait)
+{
+    uint8_t i;
+
+    for (i = 0; i < DRV_TRAITS; ++i) {
+        if (trait == (uint16_t)(1u << i)) {
+            return trait_names[i];
+        }
+    }
+    return "";
+}
+
+uint16_t hub_garage_price(const Campaign *c, uint16_t price)
+{
+    return campaign_driver_has(c, DRV_COUSIN)
+        ? (uint16_t)(price - price / 4) : price;
 }
 
 /* --- Shadow-Market --------------------------------------------------------- */
@@ -486,7 +664,7 @@ uint8_t hub_buy_mod(Campaign *c, uint8_t mod)
     if (!campaign_install_mod(c, mod)) {
         return HUB_NO_ROOM;
     }
-    if (!pay(c, hub_mod_price(mod))) {
+    if (!pay(c, hub_garage_price(c, hub_mod_price(mod)))) {
         c->vehicle.mods = before;
         return HUB_NO_MONEY;
     }
@@ -496,6 +674,11 @@ uint8_t hub_buy_mod(Campaign *c, uint8_t mod)
 const char *hub_chassis_name(uint8_t chassis)
 {
     return chassis >= 1 && chassis <= 4 ? chassis_names[chassis] : "";
+}
+
+const char *hub_specialty_name(uint8_t spec)
+{
+    return spec < SPEC_COUNT ? specialty_names[spec] : "";
 }
 
 uint16_t hub_chassis_price(uint8_t chassis)
@@ -508,7 +691,8 @@ uint8_t hub_upgrade_chassis(Campaign *c)
     if (c->vehicle.chassis >= 4) {
         return HUB_OWNED;
     }
-    if (!pay(c, chassis_price[c->vehicle.chassis + 1])) {
+    if (!pay(c, hub_garage_price(c,
+                                 chassis_price[c->vehicle.chassis + 1]))) {
         return HUB_NO_MONEY;
     }
     ++c->vehicle.chassis;
@@ -531,7 +715,34 @@ uint8_t hub_owns(const Campaign *c, uint8_t i)
     if (s->kind == SOFT_PROGRAM) {
         return (c->programs & (1u << s->id)) != 0;
     }
+    if (s->kind == SOFT_PAYLOAD) {
+        return (c->payloads & (1u << s->id)) != 0;
+    }
     return c->deck.autorun_tier >= s->id;
+}
+
+uint8_t hub_give_rom(Campaign *c, uint8_t rom)
+{
+    if (rom < 1 || rom >= ROM_END || (c->deck.roms & (1u << rom))) {
+        return 0;
+    }
+    c->deck.roms |= (uint16_t)(1u << rom);
+    /* A new daemon goes straight into its slot. */
+    if (rom >= ROM_GROUND_SLAM && rom <= ROM_PHASE_DASH) {
+        c->deck.daemon_slots[rom - ROM_GROUND_SLAM] = 1;
+    }
+    return 1;
+}
+
+const char *hub_rom_name(uint8_t rom)
+{
+    static const char *const name[ROM_END] = {
+        "-", "BLACK_ICE.SID", "ZERO_COOL.SID", "GHOST_DUB.SID",
+        "IFF_FLIP.EXE", "OPTIC_GLITCH.SYS", "SERVO_LOCK.BIN",
+        "GROUND_SLAM.EXE", "CLOCK_SLIP.DAT", "PHASE_DASH.SYS"
+    };
+
+    return rom < ROM_END ? name[rom] : "-";
 }
 
 uint8_t hub_buy_software(Campaign *c, uint8_t i)
@@ -549,13 +760,11 @@ uint8_t hub_buy_software(Campaign *c, uint8_t i)
         return HUB_NO_MONEY;
     }
     if (s->kind == SOFT_ROM) {
-        c->deck.roms |= (uint16_t)(1u << s->id);
-        /* A new daemon goes straight into its slot. */
-        if (s->id >= ROM_GROUND_SLAM && s->id <= ROM_PHASE_DASH) {
-            c->deck.daemon_slots[s->id - ROM_GROUND_SLAM] = 1;
-        }
+        hub_give_rom(c, s->id);
     } else if (s->kind == SOFT_PROGRAM) {
         c->programs |= (uint8_t)(1u << s->id);
+    } else if (s->kind == SOFT_PAYLOAD) {
+        c->payloads |= (uint8_t)(1u << s->id);
     } else {
         c->deck.autorun_tier = s->id;
     }

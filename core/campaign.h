@@ -20,23 +20,40 @@
 #define CAM_NAME_LEN      11     /* 10 characters and a NUL                 */
 #define CAM_SQUAD_MAX     4
 #define CAM_STASH_MAX     12
+#define CAM_CONTACTS      12     /* mercs the phone holds                   */
+#define CAM_DRIVERS       6      /* and drivers                             */
+#define CAM_LAID_UP       2      /* jobs a merc who went down sits out      */
 #define CAM_LEVEL_MAX     5
 #define CAM_ACTS          5
 #define CAM_PAYROLL_CAP   75     /* percent                                 */
+#define CAM_TRACE_COOL    25     /* trace shed by each day that passes      */
+#define PERK_FREE_CARE    0x01   /* Mama Zera's people patch the crew free  */
 #define CAM_START_NUYEN   1500
 #define CAM_START_REF     3
 #define CAM_NO_SEAT       0xFF
 #define CAM_FIXERS        4      /* three brokers, and the story       */
-#define CAM_SAVE_MAX      192    /* bytes; a save is shorter than this      */
+#define CAM_SAVE_MAX      640    /* bytes; a save is shorter than this      */
 
 enum Difficulty {
     DIFF_EASY = 0, DIFF_NORMAL, DIFF_HARD, DIFF_CYBERPSYCHOSIS, DIFF_COUNT
 };
 
-enum Wheelman {
-    WHEEL_FLAKY = 0, WHEEL_CLOSE_SPOT, WHEEL_DRIVE_CASUAL,
-    WHEEL_NO_ENTANGLEMENTS, WHEEL_COUNT
-};
+/* The driver waits in the car with the netrunner, and only ever helps: a perk
+ * adds something, a flaw takes back some of that or some of the pay. */
+#define DRV_PARKING      0x0001  /* +2 backdoor roll, +4 MU                 */
+#define DRV_CASUAL       0x0002  /* +1 backdoor roll, -25% trace            */
+#define DRV_PLATES       0x0004  /* +1 roll, +2 MU, -15% trace, one fumble  */
+#define DRV_EXTRACT      0x0008  /* a pull-out still pays a quarter         */
+#define DRV_COUSIN       0x0010  /* a quarter off vans and mods             */
+#define DRV_SKIMS        0x0020  /* takes more of the pay                   */
+#define DRV_EXPENSES     0x0040  /* bills the netrunner after every job     */
+#define DRV_NODS         0x0080  /* their backdoor bonus is gone            */
+#define DRV_LEADFOOT     0x0100  /* their trace cover is gone               */
+#define DRV_PERKS        0x001F
+#define DRV_FLAWS        0x01E0
+#define DRV_TRAITS       9
+#define DRV_SKIM_PCT     5       /* PROPOSED                                */
+#define DRV_EXPENSE      150     /* PROPOSED                                */
 
 #define VAN_SIGINT_DISH      0x01
 #define VAN_TRUNK_MAINFRAME  0x02
@@ -44,12 +61,22 @@ enum Wheelman {
 #define VAN_LOOT_MULE        0x08
 #define VAN_ALL_MODS         0x0F
 
-/* A flaky wheelman's trouble on the current job. */
-enum Mishap { MISHAP_NONE = 0, MISHAP_COPS, MISHAP_DEAD_BATTERY, MISHAP_COUNT };
-
 enum Consumable {
     ITEM_REPAIR_KIT = 0, ITEM_EMP, ITEM_FRAG, ITEM_RAM_BATTERY,
-    ITEM_BREACH_SPIKE, ITEM_JAMMER, ITEM_SPLICER, ITEM_COUNT
+    ITEM_BREACH_SPIKE, ITEM_JAMMER, ITEM_SPLICER,
+    /* Specialist kit, in Specialty order; used up on the job. */
+    ITEM_AP_ROUNDS, ITEM_SHOCK_ROUNDS, ITEM_FRAG_PACK, ITEM_TRAUMA_KIT,
+    ITEM_CLOAK, ITEM_COUNT
+};
+
+/* What a merc is good at. It goes with the name. */
+enum Specialty {
+    SPEC_BREACHER = 0,   /* turrets and armor                                */
+    SPEC_TECHIE,         /* machines                                         */
+    SPEC_HEAVY,          /* crowds                                           */
+    SPEC_MEDIC,          /* gets one of the downed back up                   */
+    SPEC_FACE,           /* looks after a captive, and the fee               */
+    SPEC_COUNT
 };
 
 /* Gear is one byte, packed as procgen's salvage: PG_GEAR(kind, tier,
@@ -88,9 +115,44 @@ typedef struct {
 typedef struct {
     uint8_t chassis;             /* 1..4                                    */
     uint8_t mods;                /* VAN_*                                   */
-    uint8_t wheelman;            /* enum Wheelman                           */
-    uint8_t mishap;              /* enum Mishap                             */
 } Vehicle;
+
+typedef struct {
+    char name[CAM_NAME_LEN];
+    uint8_t level;               /* 1..5                                    */
+    uint16_t xp;
+    uint16_t traits;             /* DRV_*: what has shown, and is at work   */
+    uint16_t hidden;             /* flaws yet to show                       */
+} Driver;
+
+/* A merc who is not on the crew now. The phone is filled from the front. */
+typedef struct {
+    char name[CAM_NAME_LEN];
+    uint8_t level;               /* 1..5, 0 = no entry                      */
+    uint16_t xp;
+    uint8_t away;                /* jobs before they pick up                */
+    uint8_t weapon;              /* what they will turn up with             */
+    uint8_t armor;
+} Contact;
+
+/* The backdoor, planted before the crew is sent in. */
+#define INTEL_DONE     0x01      /* tried: there is no second go            */
+#define INTEL_MAPPED   0x02      /* floor plan read; hacks cost half        */
+#define INTEL_ALERT    0x04      /* they noticed: extra guards              */
+#define INTEL_SPOOFED  0x08      /* the driver's one save has been used     */
+#define INTEL_ALL      0x0F
+
+/* One-shot programs: a dash to the end of the bus installs one, to be set
+ * off during the job. */
+enum Payload {
+    PAY_NONE = 0,
+    PAY_BLACKOUT,        /* every guard in the room is blind                */
+    PAY_KILLSWITCH,      /* every machine in the room freezes               */
+    PAY_TURNCOAT,        /* the turret is yours, with no burnout            */
+    PAY_TRAUMA,          /* every merc gets half their health back          */
+    PAY_LOCKDOWN,        /* one guard a room is sealed out, and no sweep    */
+    PAY_COUNT
+};
 
 /* The contract the netrunner has taken. */
 typedef struct {
@@ -100,6 +162,10 @@ typedef struct {
     uint8_t sec;                 /* 1..10                                   */
     uint8_t story;               /* 0, or the act this is a part of         */
     uint16_t seed;               /* for procgen_generate_mission()          */
+    uint8_t intel;               /* INTEL_*: how the backdoor went          */
+    uint8_t edge;                /* and what it adds to every quick-hack    */
+    uint8_t data;                /* marks reached on the dash, 0..4         */
+    uint8_t payload;             /* PAY_* installed, after a full run       */
 } Job;
 
 typedef struct {
@@ -120,9 +186,14 @@ typedef struct {
     Netrunner netrunner;
     Cyberdeck deck;
     Vehicle vehicle;
+    Driver driver;
     SquadMember squad[CAM_SQUAD_MAX];
     uint8_t stash[CAM_STASH_MAX];/* spare gear bytes                        */
     uint8_t items[ITEM_COUNT];
+    uint8_t perks;               /* PERK_*                                  */
+    uint8_t payloads;            /* bit n: PAY_n is owned                   */
+    Contact contacts[CAM_CONTACTS];
+    Driver drivers[CAM_DRIVERS]; /* level 0 = no entry                      */
 } Campaign;
 
 /* --- new game ------------------------------------------------------------ */
@@ -132,14 +203,44 @@ void campaign_new(Campaign *c, const char *handle, uint8_t skill_flag,
 uint16_t campaign_next_seed(Campaign *c);
 
 /* --- vehicle ------------------------------------------------------------- */
-uint8_t campaign_seats(const Campaign *c);        /* squad size             */
 uint8_t campaign_mod_slots(const Campaign *c);
 uint8_t campaign_install_mod(Campaign *c, uint8_t mod);    /* 0 = no room   */
 
+/* --- the driver ---------------------------------------------------------- */
+void campaign_driver_set(Driver *d, const char *name, uint8_t level,
+                         uint16_t traits, uint16_t hidden);
+uint8_t campaign_driver_has(const Campaign *c, uint16_t trait);
+uint8_t campaign_driver_rate(const Driver *d);     /* percent they ask      */
+uint8_t campaign_driver_cut(const Campaign *c);    /* and get, under the cap */
+/* A job's XP. Flaws show at levels 2 and 4, perks arrive at 3 and 5; returns
+ * the DRV_* bits that are new. */
+uint16_t campaign_driver_gain(Campaign *c, uint8_t xp);
+
+/* --- the phone ----------------------------------------------------------- */
+uint8_t campaign_contacts(const Campaign *c);      /* how many mercs        */
+uint8_t campaign_drivers(const Campaign *c);       /* and drivers           */
+uint8_t campaign_knows(const Campaign *c, const char *name);
+uint8_t campaign_knows_driver(const Campaign *c, const char *name);
+/* Back onto the crew. CAM_NO_SEAT when the crew is full or they are still
+ * laid up. */
+uint8_t campaign_call(Campaign *c, uint8_t i);
+/* Swaps a driver in the phone for the one at the wheel. */
+uint8_t campaign_call_driver(Campaign *c, uint8_t i);
+/* A new driver takes the wheel and the old one goes into the phone. */
+void campaign_new_wheel(Campaign *c, const Driver *d);
+/* A merc who went down goes home, kit and all, for CAM_LAID_UP jobs. */
+void campaign_lay_up(Campaign *c, uint8_t seat);
+/* A job goes by for everyone laid up. */
+void campaign_rest(Campaign *c);
+
 /* --- squad --------------------------------------------------------------- */
+uint8_t campaign_specialty(const char *name);              /* SPEC_*       */
+/* Whether anyone on the crew has it. */
+uint8_t campaign_has_specialty(const Campaign *c, uint8_t spec);
 /* Returns the seat, or CAM_NO_SEAT. New hires bring a starter kit. */
 uint8_t campaign_hire(Campaign *c, const char *name, uint8_t level);
-/* Better kit than the starter goes to the stash. 0 if it would not fit. */
+/* Better kit than the starter goes to the stash, and they stay in the phone.
+ * 0 if the kit would not fit. */
 uint8_t campaign_fire(Campaign *c, uint8_t seat);
 uint8_t campaign_max_hp(uint8_t level);
 uint8_t campaign_attack(uint8_t level);           /* bonus on the d20       */
@@ -160,7 +261,7 @@ uint8_t campaign_equip(Campaign *c, uint8_t stash_index, uint8_t seat);
 uint8_t campaign_deck_tier(const Campaign *c);
 uint8_t campaign_deck_cpu(const Campaign *c);
 uint8_t campaign_deck_prog(const Campaign *c);
-uint8_t campaign_ram(const Campaign *c);   /* deck, wheelman, van, mishap   */
+uint8_t campaign_ram(const Campaign *c);   /* deck, driver, van             */
 int8_t campaign_scout_mod(const Campaign *c);
 uint8_t campaign_scale_trace(const Campaign *c, uint8_t amount);
 
@@ -168,6 +269,8 @@ uint8_t campaign_scale_trace(const Campaign *c, uint8_t amount);
 /* A contract's pay at this difficulty. base_pay is procgen's. */
 uint16_t campaign_contract_pay(const Campaign *c, uint16_t base_pay);
 /* Fill in a bit_jumper config for a job. base_pay is before difficulty. */
+/* The DC a hack must beat at this security level. */
+uint8_t campaign_node_dc(const Campaign *c, uint8_t sec_level);
 void campaign_hack_config(Campaign *c, BitJumperConfig *cfg, uint8_t context,
                           uint8_t sec_level, uint16_t base_pay);
 void campaign_apply_hack(Campaign *c, const BitJumperResult *r);

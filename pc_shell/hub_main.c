@@ -1,6 +1,11 @@
 /*
  * The Dead Drop on the PC: a window around pc_shell/hub_ui.c.
  *
+ * Keys: arrows, Enter, Esc, Tab and Shift+Tab, F2 for the window size. A pad
+ * does the same with the cross or left stick, A, B and the shoulders; on a
+ * job Y looks at the target, Start pauses, the triggers set the clock and X
+ * runs AUTORUN.SH at the deck.
+ *
  * Options:
  *   --save PATH     use this save file (default savegame.dat)
  *   --debug         F5 wins the job, F6 gives cash, F7 gives Street Cred
@@ -17,6 +22,7 @@
 
 #include "raylib.h"
 
+#include "crt.h"
 #include "gfx.h"
 #include "hub_ui.h"
 #include "savefile.h"
@@ -24,7 +30,12 @@
 #include "sid_synth.h"
 
 #define AUDIO_FRAMES 1536      /* about 35 ms a buffer                     */
-#define SCANLINE_ALPHA 82      /* of 255: how much a dark line takes       */
+#define BORDER_X 16            /* the Commodore border, in picture pixels  */
+#define BORDER_Y 14
+#define STICK    0.5f          /* how far is a push                        */
+
+/* Of 255: how much a dark line takes, by SCAN_*. */
+static const int scan_alpha[SCAN_COUNT] = { 0, 82, 150 };
 
 static HubApp app;
 
@@ -121,7 +132,7 @@ static int screenshot(const char *path)
     ImageResizeNN(&big, SCREEN_W * 3, SCREEN_H * 3);
     if (app.scanlines) {
         Color *p = (Color *)big.data;
-        int i, keep = 255 - SCANLINE_ALPHA;
+        int i, keep = 255 - scan_alpha[app.scanlines];
 
         for (i = 0; i < big.width * big.height; ++i) {
             if (i / big.width % 3 == 2) {
@@ -136,6 +147,29 @@ static int screenshot(const char *path)
     return ok ? 0 : 1;
 }
 
+/* 0..3: up, down, left, right, on the cross or the left stick. */
+static int pad_toward(int dir)
+{
+    static const int button[4] = {
+        GAMEPAD_BUTTON_LEFT_FACE_UP, GAMEPAD_BUTTON_LEFT_FACE_DOWN,
+        GAMEPAD_BUTTON_LEFT_FACE_LEFT, GAMEPAD_BUTTON_LEFT_FACE_RIGHT
+    };
+    float push;
+
+    if (!IsGamepadAvailable(0)) {
+        return 0;
+    }
+    push = GetGamepadAxisMovement(0, dir < 2 ? GAMEPAD_AXIS_LEFT_Y
+                                             : GAMEPAD_AXIS_LEFT_X);
+    return IsGamepadButtonDown(0, button[dir]) ||
+           (dir & 1 ? push > STICK : push < -STICK);
+}
+
+static int pad(int button)
+{
+    return IsGamepadAvailable(0) && IsGamepadButtonPressed(0, button);
+}
+
 /* The minigame wants to know what is held down, not just what was pressed. */
 static void read_pad(void)
 {
@@ -143,30 +177,42 @@ static void read_pad(void)
         int key, alt, pad;
         uint8_t bit;
     } binds[] = {
-        { KEY_UP, KEY_W, GAMEPAD_BUTTON_LEFT_FACE_UP, BJ_IN_UP },
-        { KEY_DOWN, KEY_S, GAMEPAD_BUTTON_LEFT_FACE_DOWN, BJ_IN_DOWN },
-        { KEY_LEFT, KEY_A, GAMEPAD_BUTTON_LEFT_FACE_LEFT, BJ_IN_LEFT },
-        { KEY_RIGHT, KEY_D, GAMEPAD_BUTTON_LEFT_FACE_RIGHT, BJ_IN_RIGHT },
+        { KEY_UP, KEY_W, 0, BJ_IN_UP },
+        { KEY_DOWN, KEY_S, 0, BJ_IN_DOWN },
+        { KEY_LEFT, KEY_A, 0, BJ_IN_LEFT },
+        { KEY_RIGHT, KEY_D, 0, BJ_IN_RIGHT },
         { KEY_SPACE, KEY_F, GAMEPAD_BUTTON_RIGHT_FACE_DOWN, BJ_IN_FIRE },
         { KEY_ENTER, KEY_KP_ENTER, GAMEPAD_BUTTON_RIGHT_FACE_DOWN,
           BJ_IN_FIRE },
         { KEY_ESCAPE, KEY_ESCAPE, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT,
           BJ_IN_ABORT }
     };
+    static uint8_t pushed;
+    uint8_t push = 0;
     size_t i;
-    int pad = IsGamepadAvailable(0);
+    int gamepad = IsGamepadAvailable(0);
 
     app.pad_held = 0;
     for (i = 0; i < sizeof binds / sizeof binds[0]; ++i) {
         if (IsKeyDown(binds[i].key) || IsKeyDown(binds[i].alt) ||
-            (pad && IsGamepadButtonDown(0, binds[i].pad))) {
+            (gamepad && binds[i].pad &&
+             IsGamepadButtonDown(0, binds[i].pad))) {
             app.pad_held |= binds[i].bit;
         }
         if (IsKeyPressed(binds[i].key) || IsKeyPressed(binds[i].alt) ||
-            (pad && IsGamepadButtonPressed(0, binds[i].pad))) {
+            (binds[i].pad && pad(binds[i].pad))) {
             app.pad_tapped |= binds[i].bit;
         }
     }
+    /* The first four bindings are the directions, in pad_toward's order. */
+    for (i = 0; i < 4; ++i) {
+        if (pad_toward((int)i)) {
+            push |= binds[i].bit;
+        }
+    }
+    app.pad_held |= push;
+    app.pad_tapped |= (uint8_t)(push & ~pushed);
+    pushed = push;
     if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
         app.pad_held |= BJ_IN_FIRE;
     }
@@ -177,37 +223,109 @@ static void read_pad(void)
 static int pressed(int key)
 {
     return IsKeyPressed(key) ||
-           (key != KEY_ENTER && key != KEY_ESCAPE && IsKeyPressedRepeat(key));
+           (key != KEY_ENTER && key != KEY_KP_ENTER && key != KEY_ESCAPE &&
+            IsKeyPressedRepeat(key));
 }
 
-static int pad(int button)
+/* A direction held on the pad repeats as a held key does. */
+static int pad_stepped(int dir)
 {
-    return IsGamepadAvailable(0) && IsGamepadButtonPressed(0, button);
+    static int frames[4];
+
+    if (!pad_toward(dir)) {
+        frames[dir] = 0;
+        return 0;
+    }
+    ++frames[dir];
+    return frames[dir] == 1 || (frames[dir] > 24 && frames[dir] % 6 == 0);
 }
 
-static void read_input(int scale)
+/* What the rest of the pad does out on a job. */
+static void pad_on_job(void)
+{
+    if (mission_ui_hacking(&app.mission)) {
+        if (pad(GAMEPAD_BUTTON_RIGHT_FACE_LEFT)) {
+            hub_ui_key(&app, UI_CHAR, 'a');               /* AUTORUN.SH */
+        }
+        return;
+    }
+    if (pad(GAMEPAD_BUTTON_RIGHT_FACE_UP)) {
+        hub_ui_key(&app, UI_CHAR, 'e');                   /* the target */
+    }
+    if (pad(GAMEPAD_BUTTON_MIDDLE_RIGHT)) {
+        hub_ui_key(&app, UI_CHAR, 'p');                   /* pause      */
+    }
+    if (pad(GAMEPAD_BUTTON_LEFT_TRIGGER_2)) {
+        hub_ui_key(&app, UI_CHAR, '-');
+    }
+    if (pad(GAMEPAD_BUTTON_RIGHT_TRIGGER_2)) {
+        hub_ui_key(&app, UI_CHAR, '+');
+    }
+}
+
+/* The framebuffer pixel under the mouse. 0 if it is off the picture. */
+static int pointed(int *x, int *y)
+{
+    Vector2 at = GetMousePosition();
+    float scale = (float)app.window;
+    float u = (at.x - (app.border ? BORDER_X : 0) * scale) /
+              (SCREEN_W * scale);
+    float v = (at.y - (app.border ? BORDER_Y : 0) * scale) /
+              (SCREEN_H * scale);
+
+    if (u < 0 || u >= 1 || v < 0 || v >= 1) {
+        return 0;
+    }
+    crt_bend(app.curve, &u, &v);
+    if (u < 0 || u >= 1 || v < 0 || v >= 1) {
+        return 0;
+    }
+    *x = (int)(u * SCREEN_W);
+    *y = (int)(v * SCREEN_H);
+    return 1;
+}
+
+static void read_input(void)
 {
     static const struct {
-        int key, pad, ui;
+        int key, alt, pad, dir, ui;
     } binds[] = {
-        { KEY_UP, GAMEPAD_BUTTON_LEFT_FACE_UP, UI_UP },
-        { KEY_DOWN, GAMEPAD_BUTTON_LEFT_FACE_DOWN, UI_DOWN },
-        { KEY_LEFT, GAMEPAD_BUTTON_LEFT_FACE_LEFT, UI_LEFT },
-        { KEY_RIGHT, GAMEPAD_BUTTON_LEFT_FACE_RIGHT, UI_RIGHT },
-        { KEY_ENTER, GAMEPAD_BUTTON_RIGHT_FACE_DOWN, UI_OK },
-        { KEY_ESCAPE, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT, UI_BACK },
-        { KEY_BACKSPACE, 0, UI_ERASE },
-        { KEY_F5, 0, UI_DEBUG_WIN },
-        { KEY_F6, 0, UI_DEBUG_CASH },
-        { KEY_F7, 0, UI_DEBUG_CRED }
+        { KEY_UP, 0, 0, 1, UI_UP },
+        { KEY_DOWN, 0, 0, 2, UI_DOWN },
+        { KEY_LEFT, 0, 0, 3, UI_LEFT },
+        { KEY_RIGHT, 0, 0, 4, UI_RIGHT },
+        { KEY_ENTER, KEY_KP_ENTER, GAMEPAD_BUTTON_RIGHT_FACE_DOWN, 0, UI_OK },
+        { KEY_ESCAPE, 0, GAMEPAD_BUTTON_RIGHT_FACE_RIGHT, 0, UI_BACK },
+        { KEY_BACKSPACE, 0, 0, 0, UI_ERASE },
+        { 0, 0, GAMEPAD_BUTTON_LEFT_TRIGGER_1, 0, UI_PREV_TAB },
+        { 0, 0, GAMEPAD_BUTTON_RIGHT_TRIGGER_1, 0, UI_NEXT_TAB },
+        { KEY_F5, 0, 0, 0, UI_DEBUG_WIN },
+        { KEY_F6, 0, 0, 0, UI_DEBUG_CASH },
+        { KEY_F7, 0, 0, 0, UI_DEBUG_CRED }
     };
     size_t i;
-    int ch;
+    int ch, x, y;
 
     for (i = 0; i < sizeof binds / sizeof binds[0]; ++i) {
-        if (pressed(binds[i].key) || (binds[i].pad && pad(binds[i].pad))) {
+        int hit = (binds[i].key && pressed(binds[i].key)) ||
+                  (binds[i].alt && pressed(binds[i].alt)) ||
+                  (binds[i].pad && pad(binds[i].pad));
+
+        /* Always count the pad's frames, whether or not a key hit. */
+        if (binds[i].dir && pad_stepped(binds[i].dir - 1)) {
+            hit = 1;
+        }
+        if (hit) {
             hub_ui_key(&app, binds[i].ui, 0);
         }
+    }
+    if (pressed(KEY_TAB)) {
+        hub_ui_key(&app, IsKeyDown(KEY_LEFT_SHIFT) ||
+                         IsKeyDown(KEY_RIGHT_SHIFT) ? UI_PREV_TAB
+                                                    : UI_NEXT_TAB, 0);
+    }
+    if (app.screen == SCR_MISSION) {
+        pad_on_job();
     }
     while ((ch = GetCharPressed()) != 0) {
         if (ch < 127) {
@@ -224,25 +342,50 @@ static void read_input(int scale)
             hub_ui_key(&app, UI_CHAR, '3');
         }
     }
-    if (GetMouseDelta().x != 0 || GetMouseDelta().y != 0) {
-        Vector2 over = GetMousePosition();
-
-        hub_ui_hover(&app, (int)over.x / scale, (int)over.y / scale);
+    if ((GetMouseDelta().x != 0 || GetMouseDelta().y != 0) && pointed(&x, &y)) {
+        hub_ui_hover(&app, x, y);
     }
-    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-        Vector2 at = GetMousePosition();
-
-        hub_ui_click(&app, (int)at.x / scale, (int)at.y / scale);
+    if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && pointed(&x, &y)) {
+        hub_ui_click(&app, x, y);
     }
+}
+
+static void fit_window(void)
+{
+    SetWindowSize((SCREEN_W + (app.border ? 2 * BORDER_X : 0)) * app.window,
+                  (SCREEN_H + (app.border ? 2 * BORDER_Y : 0)) * app.window);
+}
+
+/* Put the framebuffer in the window: the border round it, then the tube. */
+static void present(Texture2D screen)
+{
+    static Color pixels[SCREEN_W * SCREEN_H];
+    const uint8_t *edge = gfx_palette[hub_ui_border(&app) & 15];
+    int scale = app.window;
+    Rectangle picture = {
+        (float)((app.border ? BORDER_X : 0) * scale),
+        (float)((app.border ? BORDER_Y : 0) * scale),
+        (float)(SCREEN_W * scale), (float)(SCREEN_H * scale)
+    };
+
+    hub_ui_draw(&app);
+    to_rgba(pixels);
+    UpdateTexture(screen, pixels);
+
+    BeginDrawing();
+    ClearBackground(app.border ? (Color){ edge[0], edge[1], edge[2], 255 }
+                               : BLACK);
+    crt_draw(screen, picture, scale, scan_alpha[app.scanlines] / 255.0f,
+             app.curve);
+    EndDrawing();
 }
 
 int main(int argc, char **argv)
 {
-    static Color pixels[SCREEN_W * SCREEN_H];
     const char *save = SAVEFILE_NAME, *keys = 0, *shot = 0;
     static SidSynth synth;
     static int16_t audio[AUDIO_FRAMES];
-    int debug = 0, mute = 0, sound = 0, scale = 3, applied = 3, i;
+    int debug = 0, mute = 0, sound = 0, scale, bordered, i;
     uint8_t playing = BJ_SID_SFX_ONLY;
     AudioStream stream = { 0 };
     Texture2D screen;
@@ -277,8 +420,11 @@ int main(int argc, char **argv)
         return screenshot(shot);
     }
 
-    InitWindow(SCREEN_W * scale, SCREEN_H * scale,
+    InitWindow(SCREEN_W * app.window, SCREEN_H * app.window,
                "GHOSTWIRE//64 - THE DEAD DROP");
+    scale = app.window;
+    bordered = 0;
+    crt_load();
     SetExitKey(KEY_NULL);             /* Esc goes back, it does not quit */
     SetTargetFPS(60);
     blank = GenImageColor(SCREEN_W, SCREEN_H, BLACK);
@@ -300,13 +446,14 @@ int main(int argc, char **argv)
 
     while (!WindowShouldClose() && !app.quit) {
         if (IsKeyPressed(KEY_F2)) {
-            scale = scale == 3 ? 4 : 3;
+            hub_ui_next_window(&app);
         }
-        if (scale != applied) {
-            SetWindowSize(SCREEN_W * scale, SCREEN_H * scale);
-            applied = scale;
+        if (app.window != scale || app.border != bordered) {
+            scale = app.window;
+            bordered = app.border;
+            fit_window();
         }
-        read_input(scale);
+        read_input();
         read_pad();
         hub_ui_tick(&app);
         if (sound && wanted_track() != playing) {
@@ -317,29 +464,14 @@ int main(int argc, char **argv)
             sid_synth_render(&synth, audio, AUDIO_FRAMES, audio_frame);
             UpdateAudioStream(stream, audio, AUDIO_FRAMES);
         }
-        hub_ui_draw(&app);
-        to_rgba(pixels);
-        UpdateTexture(screen, pixels);
-
-        BeginDrawing();
-        ClearBackground(BLACK);
-        DrawTexturePro(screen, (Rectangle){ 0, 0, SCREEN_W, SCREEN_H },
-                       (Rectangle){ 0, 0, (float)(SCREEN_W * scale),
-                                    (float)(SCREEN_H * scale) },
-                       (Vector2){ 0, 0 }, 0.0f, WHITE);
-        if (app.scanlines) {
-            for (i = 0; i < SCREEN_H; ++i) {
-                DrawRectangle(0, i * scale + scale - 1, SCREEN_W * scale, 1,
-                              (Color){ 0, 0, 0, SCANLINE_ALPHA });
-            }
-        }
-        EndDrawing();
+        present(screen);
     }
 
     if (sound) {
         UnloadAudioStream(stream);
         CloseAudioDevice();
     }
+    crt_unload();
     UnloadTexture(screen);
     CloseWindow();
     return 0;

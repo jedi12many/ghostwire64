@@ -28,14 +28,45 @@ static int roll(int n)
     return (int)((dice >> 16) % (uint32_t)n);
 }
 
+/* How far an average player gets: to the end one dash in seven, past three
+ * quarters and past halfway most of the rest, and now and then nowhere. */
+static BitJumperResult dash(const BitJumperConfig *cfg)
+{
+    BitJumperResult r;
+    int pick = roll(100);
+    int far = pick < 15 ? 100 : pick < 45 ? 78 : pick < 85 ? 55 : 10;
+    int head = 5 * (cfg->deck_cpu + cfg->prog_tier + cfg->van_scout_mod +
+                    (cfg->deck_condition == BJ_COND_JUNK ? -3
+                     : cfg->deck_condition == BJ_COND_WORN ? -1 : 0));
+
+    memset(&r, 0, sizeof r);
+    r.completed = 1;
+    if (far < 100) {
+        far += head > BJ_HEAD_MAX ? BJ_HEAD_MAX : head;
+        far = far < 0 ? 0 : far > 99 ? 99 : far;
+        r.trace_delta = 12;                      /* most dashes end in a crash */
+    }
+    r.reach = (uint8_t)far;
+    r.outcome_tier = BJ_OUT_SUCCESS;
+    r.wave_skill_bonus =
+        (int8_t)bit_jumper_mark_bonus((uint8_t)(far / BJ_MARK_PCT));
+    r.ram_discount_pct = far >= 2 * BJ_MARK_PCT ? BJ_RAM_DISCOUNT : 0;
+    return r;
+}
+
 /* What an average player gets out of a hack: the check with their runner's
  * bonus on top, as in the simulator. */
 static BitJumperResult play(const BitJumperConfig *cfg)
 {
     BitJumperResult r;
     int live = cfg->context == BJ_CTX_LIVE_HACK;
-    int d = 1 + roll(20);
-    int pick = roll(100);
+    int d, pick;
+
+    if (cfg->dash) {
+        return dash(cfg);
+    }
+    d = 1 + roll(20);
+    pick = roll(100);
     int wave = pick < 45 ? 4 : pick < 85 ? 2 : -1;
     int total = d + cfg->deck_cpu + cfg->prog_tier + wave +
                 cfg->van_scout_mod +
@@ -65,7 +96,7 @@ static void crew(Campaign *c, uint8_t level, uint8_t tier, uint8_t kit,
 
     campaign_new(c, "BOT", BJ_SKILL_CARRIER_STAB, DIFF_NORMAL, seed);
     c->vehicle.chassis = 2;
-    c->vehicle.wheelman = WHEEL_CLOSE_SPOT;
+    campaign_driver_set(&c->driver, "DEX", 1, DRV_PARKING, 0);
     c->vehicle.mods = VAN_SIGINT_DISH;
     c->deck.gear = PG_GEAR(GEAR_DECK, tier, BJ_COND_MINT);
     c->deck.roms |= (1u << ROM_OPTIC_GLITCH) | (1u << ROM_SERVO_LOCK);
@@ -86,7 +117,7 @@ static void crew(Campaign *c, uint8_t level, uint8_t tier, uint8_t kit,
 /* What the hub gives you on day one, after hiring what the money allows. */
 static void rookies(Campaign *c, uint8_t hires, uint16_t seed)
 {
-    static const char *name[3] = { "A", "B", "C" };
+    static const char *name[4] = { "A", "B", "C", "D" };
     uint8_t i;
 
     campaign_new(c, "BOT", BJ_SKILL_CARRIER_STAB, DIFF_NORMAL, seed);
@@ -119,26 +150,47 @@ static void take_story(Campaign *c, uint8_t act, uint8_t part)
 
 /* --- the bot netrunner ---------------------------------------------------- */
 
-static uint8_t choose(const Mission *m, const Campaign *c)
+/* The toughest untouched target this quick-hack fits. */
+static uint8_t best_target(const Mission *m, const Campaign *c, uint8_t hack)
 {
-    static const uint8_t order[] = { DO_CONSOLE, DO_IFF, DO_SERVO, DO_OPTIC };
-    uint8_t i, alive = 0;
+    uint8_t i, best = MIS_NONE, hp = 0;
 
-    for (i = 0; i < MIS_FOES; ++i) {
-        alive = (uint8_t)(alive + (m->foe[i].hp != 0 && !m->foe[i].frozen &&
-                                   !m->foe[i].blinded));
+    for (i = 0; i <= MIS_TGT_TURRET; ++i) {
+        uint8_t size = i == MIS_TGT_TURRET ? m->turret_hp : m->foe[i].hp;
+
+        if (size > hp && mission_can_hack(m, c, hack, i)) {
+            best = i;
+            hp = size;
+        }
     }
-    if (m->ram < 8 && mission_can(m, c, DO_BATTERY)) {
-        return DO_BATTERY;
-    }
+    return best;
+}
+
+/* Upload what is worth uploading, then say what to do with the turn. */
+static uint8_t choose(Mission *m, const Campaign *c)
+{
+    static const uint8_t order[] = { DO_IFF, DO_SERVO, DO_OPTIC };
+    uint8_t i, t, k;
+
     for (i = 0; i < sizeof order; ++i) {
-        if (!mission_can(m, c, order[i])) {
-            continue;
+        for (k = 0; k < MIS_UPLOADS; ++k) {
+            t = best_target(m, c, order[i]);
+            if (t == MIS_NONE ||
+                (t < MIS_FOES && m->foe[t].hp < 10)) {
+                break;
+            }
+            CHECK(mission_hack(m, c, order[i], t));
         }
-        if ((order[i] == DO_SERVO || order[i] == DO_OPTIC) && alive < 2) {
-            continue;
-        }
-        return order[i];
+    }
+    if (mission_can(m, c, DO_PAYLOAD) &&
+        (m->foe[1].hp || m->turret_hp)) {
+        return DO_PAYLOAD;
+    }
+    if (mission_can(m, c, DO_CONSOLE)) {
+        return DO_CONSOLE;
+    }
+    if (m->ram < 4 && mission_can(m, c, DO_BATTERY)) {
+        return DO_BATTERY;
     }
     return DO_WATCH;
 }
@@ -155,6 +207,9 @@ static int run(Mission *m, Campaign *c, int scout)
         mission_hack_config(m, c, &cfg, BJ_CTX_PRE_SCOUT);
         r = play(&cfg);
         mission_scout(m, c, &r);
+        if (r.reach == 100) {
+            m->payload = PAY_BLACKOUT;
+        }
     } else {
         mission_scout(m, c, 0);
     }
@@ -171,7 +226,7 @@ static int run(Mission *m, Campaign *c, int scout)
         }
         act = choose(m, c);
         CHECK(mission_can(m, c, act));
-        if (mission_is_hack(act)) {
+        if (act == DO_CONSOLE) {
             mission_hack_config(m, c, &cfg, BJ_CTX_LIVE_HACK);
             r = play(&cfg);
             mission_turn(m, c, act, &r);
@@ -297,20 +352,49 @@ static void test_scout(void)
     }
 }
 
+/* A crew that cannot die against defenders that cannot, for timing. */
+static void hold(Mission *m, Campaign *c)
+{
+    uint8_t i;
+
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        c->squad[i].hp = 250;
+    }
+    for (i = 0; i < MIS_FOES; ++i) {
+        if (m->foe[i].hp) {
+            m->foe[i].hp = 250;
+        }
+    }
+}
+
+static int told(const Mission *m, uint8_t type)
+{
+    uint8_t i;
+    int n = 0;
+
+    for (i = 0; i < m->events; ++i) {
+        n += m->event[i].type == type;
+    }
+    return n;
+}
+
+static uint8_t foe_of(const Mission *m, uint8_t tech)
+{
+    uint8_t i;
+
+    for (i = 0; i < MIS_FOES; ++i) {
+        if (m->foe[i].hp && m->foe[i].is_tech == tech) {
+            return i;
+        }
+    }
+    return MIS_NONE;
+}
+
 static void test_actions(void)
 {
     static Campaign c;
     static Mission m;
-    BitJumperResult ok, no;
-    uint8_t ram;
-
-    memset(&ok, 0, sizeof ok);
-    ok.completed = 1;
-    ok.ram_discount_pct = 50;
-    ok.outcome_tier = BJ_OUT_SUCCESS;
-    no = ok;
-    no.ram_discount_pct = 0;
-    no.outcome_tier = BJ_OUT_FAIL;
+    uint8_t ram, t;
 
     rookies(&c, 2, 3);
     take(&c, CORP_KUROGANE, 2, 5);
@@ -320,23 +404,103 @@ static void test_actions(void)
     CHECK(!mission_can(&m, &c, DO_BATTERY));         /* none carried */
     CHECK(!mission_can(&m, &c, DO_CONSOLE));
 
+    /* A quick-hack holds its RAM and lands a turn later. */
     crew(&c, 3, 3, 1, 7);
     take(&c, CORP_KUROGANE, 6, 5);
     mission_start(&m, &c);
     mission_scout(&m, &c, 0);
-    CHECK(mission_can(&m, &c, DO_SERVO) || mission_can(&m, &c, DO_OPTIC));
+    hold(&m, &c);
+    t = foe_of(&m, 1);
+    CHECK(t != MIS_NONE);
+    CHECK(!mission_can_hack(&m, &c, DO_OPTIC, t));   /* not a machine job */
     ram = m.ram;
-    mission_turn(&m, &c, DO_OPTIC, &no);             /* denied: half */
-    CHECK(m.ram == ram - 4);
-    CHECK(m.turn == 1);
+    CHECK(mission_hack(&m, &c, DO_SERVO, t));
+    CHECK(m.ram == ram - 6 && m.up[2].action == DO_SERVO);
+    CHECK(!mission_hack(&m, &c, DO_SERVO, t));       /* one at a time */
+    mission_turn(&m, &c, DO_SERVO, 0);               /* not an order */
+    CHECK(m.turn == 0);
+    mission_turn(&m, &c, DO_WATCH, 0);
+    CHECK(!m.up[2].action && told(&m, EV_HACK_OK) + told(&m, EV_HACK_FAIL) == 1);
+    CHECK(!told(&m, EV_HACK_OK) || m.foe[t].frozen == 2);
+
+    /* Its chances are what the screen says. */
+    {
+        int i, ok = 0, odds = mission_hack_odds(&m, &c);
+        static Mission n;
+        static Campaign d;
+
+        for (i = 0; i < 2000; ++i) {
+            n = m;
+            d = c;
+            n.rng = (uint16_t)(i * 977u);
+            n.foe[t].frozen = 0;
+            n.ram = n.ram_max;
+            CHECK(mission_hack(&n, &d, DO_SERVO, t));
+            mission_turn(&n, &d, DO_WATCH, 0);
+            ok += told(&n, EV_HACK_OK);
+        }
+        CHECK(ok / 20 >= odds - 5 && ok / 20 <= odds + 5);
+    }
+
+    /* A target that drops first gives the RAM back. */
+    crew(&c, 3, 3, 0, 7);
+    take(&c, CORP_KUROGANE, 6, 5);
+    mission_start(&m, &c);
+    mission_scout(&m, &c, 0);
+    m.foe[t].hp = 1;
+    for (ram = 0; ram < MIS_FOES; ++ram) {           /* only that one left */
+        if (ram != t) {
+            m.foe[ram].hp = 0;
+        }
+    }
+    m.turret_hp = 0;
+    ram = m.ram;
+    CHECK(mission_hack(&m, &c, DO_SERVO, t));
+    m.up[2].left = 3;
+    {
+        int turns;
+
+        for (turns = 0; turns < 6 && m.phase == MIS_COMBAT; ++turns) {
+            mission_turn(&m, &c, DO_WATCH, 0);
+        }
+    }
+    CHECK(m.phase != MIS_COMBAT && m.ram == ram);
+
+    /* A turned turret fires on its owners, then burns out. */
+    crew(&c, 3, 3, 0, 7);
+    take(&c, CORP_KUROGANE, 6, 5);
+    mission_start(&m, &c);
+    mission_scout(&m, &c, 0);
+    m.turret_hp = m.turret_max = 30;
+    m.turret_ours = 3;
+    m.turret_dmg = 8;
+    hold(&m, &c);
+    mission_turn(&m, &c, DO_WATCH, 0);
+    CHECK(told(&m, EV_TURNCOAT) == 1 && !told(&m, EV_TURRET_HIT));
+    hold(&m, &c);
+    mission_turn(&m, &c, DO_WATCH, 0);
+    hold(&m, &c);
+    mission_turn(&m, &c, DO_WATCH, 0);
+    CHECK(told(&m, EV_TURRET_DOWN) == 1 && !m.turret_hp);
+
+    /* The scout's bonus rides on every quick-hack, and RAM trickles back. */
+    crew(&c, 1, 1, 0, 8);
+    take(&c, CORP_KUROGANE, 6, 5);
+    mission_start(&m, &c);
+    mission_scout(&m, &c, 0);
+    ram = mission_hack_odds(&m, &c);
+    m.scout_bonus = 4;
+    CHECK(mission_hack_odds(&m, &c) == ram + 20);
+    m.ram = 3;
+    hold(&m, &c);
+    mission_turn(&m, &c, DO_WATCH, 0);
+    CHECK(m.ram == 4);
 
     crew(&c, 3, 3, 1, 8);
     take(&c, CORP_KUROGANE, 6, 5);
     mission_start(&m, &c);
     mission_scout(&m, &c, 0);
-    if (mission_can(&m, &c, DO_SPIKE)) {
-        CHECK(0);                                    /* none carried */
-    }
+    CHECK(!mission_can(&m, &c, DO_SPIKE));           /* none carried */
     c.items[ITEM_BREACH_SPIKE] = 1;
     mission_turn(&m, &c, DO_SPIKE, 0);
     CHECK(c.items[ITEM_BREACH_SPIKE] == 0);
@@ -345,7 +509,8 @@ static void test_actions(void)
     mission_turn(&m, &c, DO_ABORT, 0);
     CHECK(m.phase == MIS_LOST && m.aborted);
 
-    /* Between rooms the wounded get a quarter back; the downed stay down. */
+    /* Between rooms the wounded get a quarter back; the downed stay down.
+     * The netrunner can still call it off there. */
     crew(&c, 3, 3, 0, 8);
     take(&c, CORP_KUROGANE, 6, 5);
     mission_start(&m, &c);
@@ -354,6 +519,7 @@ static void test_actions(void)
     c.squad[1].hp = 0;
     c.squad[2].hp = campaign_max_hp(3);
     m.phase = MIS_CLEARED;
+    CHECK(mission_can(&m, &c, DO_ABORT));
     mission_next_room(&m, &c);
     CHECK(m.room == 1 && c.squad[0].hp == 3 + campaign_max_hp(3) / 4);
     CHECK(!c.squad[1].hp && c.squad[2].hp == campaign_max_hp(3));
@@ -413,7 +579,7 @@ static void test_story_rules(void)
     CHECK(m.phase == MIS_COMBAT && waves > 0);
     mission_turn(&m, &c, DO_CONSOLE, &ok);
     CHECK(m.phase == MIS_COMBAT && m.uploading == 1);
-    CHECK(!mission_can(&m, &c, DO_IFF) && mission_can(&m, &c, DO_WATCH));
+    CHECK(!mission_can(&m, &c, DO_SERVO) && mission_can(&m, &c, DO_WATCH));
     mission_turn(&m, &c, DO_WATCH, 0);
     CHECK(m.phase == MIS_WON);
 
@@ -435,7 +601,7 @@ static void test_story_rules(void)
     mission_scout(&m, &c, &ok);
     CHECK(m.mapped == 3);
     m.room = 2;
-    CHECK(mission_cost(&m, DO_SERVO) == 10);
+    CHECK(mission_cost(&m, DO_SERVO) == 6);
 
     /* V: the mech falls, then the Architect has to be beaten at the deck. */
     crew(&c, 5, 5, 0, 5);
@@ -460,6 +626,202 @@ static void test_story_rules(void)
     CHECK(m.phase == MIS_WON);
 }
 
+/* One merc of each trade: "A" breaches, "B" is the techie, "C" the heavy,
+ * "D" the medic, "E" the face. */
+static void test_specialists(void)
+{
+    static const char *name[SPEC_COUNT] = { "A", "B", "C", "D", "E" };
+    static Campaign c;
+    static Mission m;
+    static Tally t;
+    int i, seen;
+
+    for (i = 0; i < SPEC_COUNT; ++i) {
+        CHECK(campaign_specialty(name[i]) == i);
+    }
+
+    /* Kit goes in with the trade it is for, and is used up at the end. A
+     * cloak stays home unless there is a captive. */
+    crew(&c, 3, 3, 0, 7);                   /* A, B, C, D */
+    for (i = 0; i < SPEC_COUNT; ++i) {
+        c.items[ITEM_AP_ROUNDS + i] = 1;
+    }
+    take(&c, 0, 3, 77);
+    mission_start(&m, &c);
+    CHECK(m.kit == ((1u << SPEC_BREACHER) | (1u << SPEC_TECHIE) |
+                    (1u << SPEC_HEAVY) | (1u << SPEC_MEDIC)));
+    CHECK(m.revives == 2 && m.frags == 2);
+    mission_scout(&m, &c, 0);
+    m.phase = MIS_WON;
+    mission_settle(&m, &c, &t);
+    CHECK(!c.items[ITEM_AP_ROUNDS] && !c.items[ITEM_TRAUMA_KIT] &&
+          c.items[ITEM_CLOAK] == 1);
+
+    /* The medic gets the fallen up, once, at half; the dice may put them
+     * straight back down, so look for the event. */
+    crew(&c, 3, 3, 0, 8);
+    take(&c, 0, 3, 78);
+    mission_start(&m, &c);
+    CHECK(!m.kit && m.revives == 1);
+    mission_scout(&m, &c, 0);
+    c.squad[0].hp = 0;
+    mission_turn(&m, &c, DO_WATCH, 0);
+    for (i = 0, seen = 0; i < m.events; ++i) {
+        seen += m.event[i].type == EV_REVIVE && m.event[i].b == 0 &&
+                m.event[i].v == campaign_max_hp(3) / 2;
+    }
+    CHECK(seen == 1 && !m.revives && c.squad[0].hp);
+
+    /* The heavy's pack is thrown into a crowd. */
+    crew(&c, 3, 3, 0, 9);
+    c.items[ITEM_FRAG_PACK] = 1;
+    take(&c, 0, 3, 79);
+    mission_start(&m, &c);
+    mission_scout(&m, &c, 0);
+    for (i = 0; i < MIS_FOES; ++i) {        /* two guards to aim at */
+        m.foe[i].is_tech = 0;
+        m.foe[i].hp = m.foe[i].max_hp = i < 2 ? 60 : 0;
+    }
+    mission_turn(&m, &c, DO_WATCH, 0);
+    CHECK(m.frags == 1);
+
+    /* No medic, no second wind. */
+    crew(&c, 3, 3, 0, 10);
+    c.squad[3].level = 0;
+    take(&c, 0, 3, 80);
+    mission_start(&m, &c);
+    CHECK(!m.revives);
+}
+
+/* A room of two guards and a machine, with a turret, and this payload. */
+static void ready(Mission *m, Campaign *c, uint8_t payload)
+{
+    int i;
+
+    crew(c, 3, 3, 0, 7);
+    take(c, CORP_KUROGANE, 3, 99);
+    c->job.intel = INTEL_DONE;
+    c->job.payload = payload;
+    mission_start(m, c);
+    mission_scout(m, c, 0);
+    for (i = 0; i < MIS_FOES; ++i) {
+        m->foe[i].is_tech = i == 2;
+        m->foe[i].archetype = 0;
+        m->foe[i].hp = m->foe[i].max_hp = i < 3 ? 200 : 0;
+        m->foe[i].blinded = m->foe[i].frozen = 0;
+    }
+    m->turret_hp = m->turret_max = 200;
+}
+
+static int events(const Mission *m, uint8_t type)
+{
+    int i, n = 0;
+
+    for (i = 0; i < m->events; ++i) {
+        n += m->event[i].type == type;
+    }
+    return n;
+}
+
+/* Each payload: once, with no RAM and no roll. */
+static void test_payloads(void)
+{
+    static Campaign c;
+    static Mission m;
+    uint8_t ram;
+    int i;
+
+    ready(&m, &c, PAY_NONE);
+    CHECK(!mission_can(&m, &c, DO_PAYLOAD));
+
+    ready(&m, &c, PAY_BLACKOUT);
+    CHECK(m.payload == PAY_BLACKOUT && mission_can(&m, &c, DO_PAYLOAD));
+    ram = m.ram;
+    mission_turn(&m, &c, DO_PAYLOAD, 0);
+    CHECK(events(&m, EV_PAYLOAD) == 1 && m.foe[0].blinded == 2 &&
+          m.foe[1].blinded == 2 && !m.foe[2].blinded && m.ram >= ram);
+    CHECK(!m.payload && !mission_can(&m, &c, DO_PAYLOAD));
+
+    ready(&m, &c, PAY_KILLSWITCH);
+    mission_turn(&m, &c, DO_PAYLOAD, 0);
+    CHECK(m.foe[2].frozen == 2 && !m.foe[0].frozen && m.turret_stun == 2);
+
+    ready(&m, &c, PAY_TURNCOAT);
+    mission_turn(&m, &c, DO_PAYLOAD, 0);
+    for (i = 0; i < 6 && m.phase == MIS_COMBAT; ++i) {
+        for (ram = 0; ram < CAM_SQUAD_MAX; ++ram) {
+            c.squad[ram].hp = campaign_max_hp(3);
+        }
+        mission_turn(&m, &c, DO_WATCH, 0);
+    }
+    CHECK(m.turret_ours > 200 && m.turret_hp);      /* no burnout */
+    ready(&m, &c, PAY_TURNCOAT);
+    m.turret_hp = 0;
+    CHECK(!mission_can(&m, &c, DO_PAYLOAD));        /* nothing to turn */
+
+    ready(&m, &c, PAY_TRAUMA);
+    CHECK(!mission_can(&m, &c, DO_PAYLOAD));        /* nobody is hurt */
+    c.squad[0].hp = 0;
+    c.squad[1].hp = 1;
+    CHECK(mission_can(&m, &c, DO_PAYLOAD));
+    mission_turn(&m, &c, DO_PAYLOAD, 0);
+    CHECK(events(&m, EV_REVIVE) >= 2 && events(&m, EV_PAYLOAD) == 1);
+
+    ready(&m, &c, PAY_LOCKDOWN);
+    m.foe[1].hp = 150;                      /* the weaker of the guards */
+    mission_turn(&m, &c, DO_PAYLOAD, 0);
+    CHECK(events(&m, EV_SEALED) == 1 && !m.foe[1].hp && m.foe[0].hp &&
+          m.locked && m.swept);
+
+    /* The air-gapped vault is out of reach. */
+    ready(&m, &c, PAY_BLACKOUT);
+    m.rule = RULE_AIRGAP;
+    m.room = (uint8_t)(m.def.room_count - 1);
+    CHECK(!mission_can(&m, &c, DO_PAYLOAD));
+}
+
+/* What the driver does to the money at the end of a job. */
+static void test_driver_pay(void)
+{
+    static Campaign c;
+    static Mission m;
+    static Tally t;
+
+    crew(&c, 3, 3, 0, 21);
+    take(&c, 0, 3, 91);
+    c.driver.traits = DRV_PARKING | DRV_EXPENSES;
+    mission_start(&m, &c);
+    mission_scout(&m, &c, 0);
+    m.phase = MIS_WON;
+    c.nuyen = 10000;
+    mission_settle(&m, &c, &t);
+    CHECK(t.driver_pct == 4 && t.driver == t.pay * 4u / 100u &&
+          t.expenses == DRV_EXPENSE && !t.hot);
+    CHECK(c.nuyen == 10000 + t.pay + t.vault - t.fixer - t.crew - t.driver -
+                     t.expenses - t.medivac);
+    CHECK(c.driver.xp == 3);
+
+    /* Pulled out: nothing, unless the driver knows how to get paid. */
+    crew(&c, 3, 3, 0, 22);
+    take(&c, 0, 3, 92);
+    mission_start(&m, &c);
+    mission_scout(&m, &c, 0);
+    mission_turn(&m, &c, DO_ABORT, 0);
+    mission_settle(&m, &c, &t);
+    CHECK(!t.pay && !t.driver && !t.hot);
+
+    crew(&c, 3, 3, 0, 22);
+    take(&c, 0, 3, 92);
+    c.driver.traits = DRV_EXTRACT;
+    mission_start(&m, &c);
+    mission_scout(&m, &c, 0);
+    mission_turn(&m, &c, DO_ABORT, 0);
+    c.nuyen = 10000;
+    mission_settle(&m, &c, &t);
+    CHECK(t.hot && !t.won && t.pay == hub_pay(&c, 3) / 4 && t.fixer &&
+          !c.driver.xp);
+}
+
 static void test_settle(void)
 {
     static Campaign c;
@@ -473,13 +835,21 @@ static void test_settle(void)
     mission_scout(&m, &c, 0);
     m.phase = MIS_WON;
     m.vault = 1;
+    m.def.loot_drop_type = LOOT_NUYEN;
     c.squad[1].hp = 0;
     mission_settle(&m, &c, &t);
     CHECK(t.won && t.downs == 1 && !t.act_done && !t.bonus);
     CHECK(t.pay == hub_pay(&c, 3) && t.vault > 0 && t.crew > 0 && t.fixer > 0);
-    CHECK(c.nuyen == 10000 + t.pay + t.vault - t.fixer - t.crew - t.medivac);
+    CHECK(t.driver > 0);
+    CHECK(c.nuyen == 10000 + t.pay + t.vault - t.fixer - t.crew - t.driver -
+                     t.medivac);
     CHECK(!c.job.active && c.day == 2 && c.contracts_won == 1);
-    CHECK(c.squad[1].hp == campaign_max_hp(c.squad[1].level));
+    /* Whoever went down has gone home, for two jobs, and the ledger still
+     * knows them. */
+    CHECK(t.laid == 2 && t.was[1].level == 3 && !c.squad[1].level);
+    CHECK(campaign_knows(&c, t.was[1].name) &&
+          c.contacts[0].away == CAM_LAID_UP);
+    CHECK(c.squad[0].hp == campaign_max_hp(c.squad[0].level));
 
     /* A wipe pays the doctor and nothing else, and never goes below zero. */
     crew(&c, 3, 3, 0, 9);
@@ -503,6 +873,156 @@ static void test_settle(void)
     mission_settle(&m, &c, &t);
     CHECK(t.act_done == 1 && t.bonus == STORY_ACTS[0].reward);
     CHECK(c.story_done == 1 && !c.story_active);
+}
+
+/* A job won with the vault open, holding what the test says. */
+static void ledger(Campaign *c, Tally *t, uint8_t vault, uint8_t type,
+                   uint8_t item)
+{
+    static Mission m;
+
+    take(c, CORP_KUROGANE, 3, 5);
+    mission_start(&m, c);
+    mission_scout(&m, c, 0);
+    m.phase = MIS_WON;
+    m.vault = vault;
+    m.def.loot_drop_type = type;
+    m.def.loot_item_id = item;
+    mission_settle(&m, c, t);
+}
+
+static void test_vault(void)
+{
+    static Campaign c;
+    static Mission m;
+    Tally t;
+    uint32_t cash, before;
+    uint8_t gun = PG_GEAR(GEAR_WEAPON, 3, BJ_COND_WORN), i;
+
+    crew(&c, 2, 2, 0, 9);
+    take(&c, CORP_KUROGANE, 3, 5);
+    mission_start(&m, &c);
+    cash = campaign_contract_pay(&c, m.def.vault_bonus);
+
+    ledger(&c, &t, 1, LOOT_NUYEN, 0);
+    CHECK(t.cache == CACHE_CASH && t.vault == cash);
+    ledger(&c, &t, 2, LOOT_GEAR, gun);          /* the mule opens nothing */
+    CHECK(t.cache == CACHE_MULE && t.vault == cash / 2 && !c.stash[0]);
+    ledger(&c, &t, 0, LOOT_GEAR, gun);
+    CHECK(t.cache == CACHE_NONE && !t.vault && !c.stash[0]);
+
+    ledger(&c, &t, 1, LOOT_GEAR, gun);
+    CHECK(t.cache == CACHE_GEAR && t.cache_item == gun && !t.vault);
+    CHECK(c.stash[0] == gun);
+    for (i = 1; i < CAM_STASH_MAX; ++i) {
+        c.stash[i] = gun;
+    }
+    ledger(&c, &t, 1, LOOT_GEAR, gun);
+    CHECK(t.cache == CACHE_GEAR_SOLD && t.vault == hub_sell_price(gun));
+
+    c.deck.roms &= (uint16_t)~(1u << ROM_CLOCK_SLIP);
+    c.deck.daemon_slots[1] = 0;
+    ledger(&c, &t, 1, LOOT_ROM, ROM_CLOCK_SLIP);
+    CHECK(t.cache == CACHE_ROM && !t.vault);
+    CHECK((c.deck.roms & (1u << ROM_CLOCK_SLIP)) && c.deck.daemon_slots[1]);
+    before = c.nuyen;
+    ledger(&c, &t, 1, LOOT_ROM, ROM_CLOCK_SLIP);
+    CHECK(t.cache == CACHE_ROM_SPARE && t.vault == cash);
+    CHECK(c.nuyen == before + t.pay + cash - t.fixer - t.crew - t.driver);
+
+    /* Every drop procgen can roll is one the ledger can hand over. */
+    for (i = 0; i < 200; ++i) {
+        MissionDef d;
+
+        procgen_generate_mission(&d, (uint8_t)(i % 4),
+                                 (uint8_t)(1 + i % 10), (uint16_t)(i * 97));
+        if (d.loot_drop_type == LOOT_GEAR) {
+            CHECK(hub_gear_price(d.loot_item_id) > 0);
+        } else if (d.loot_drop_type == LOOT_ROM) {
+            CHECK(d.loot_item_id >= 1 && d.loot_item_id < ROM_END);
+        }
+    }
+}
+
+static void test_progression(void)
+{
+    static Campaign c;
+    static Mission m;
+    Tally t;
+    uint8_t i;
+
+    /* Cred, XP and a level, and the night cools the trace. */
+    crew(&c, 1, 1, 0, 9);
+    c.cred = 8;
+    c.squad[0].xp = 9;
+    c.netrunner.xp = 8;
+    c.trace = 60;
+    ledger(&c, &t, 0, LOOT_NUYEN, 0);
+    CHECK(t.xp == 3 && t.cred == 8 && c.cred == 11);
+    CHECK(t.levelled == (1 | 2) && c.netrunner.level == 2);
+    CHECK(c.squad[0].level == 2 && c.squad[1].level == 1);
+    CHECK(t.new_act == 1 && !t.new_district);
+    CHECK(c.trace + CAM_TRACE_COOL == t.trace);
+    hub_next_day(&c);
+    hub_next_day(&c);
+    CHECK(!c.trace);                      /* waiting cools it too */
+
+    /* A lost job teaches nothing. */
+    crew(&c, 2, 2, 0, 9);
+    take(&c, CORP_KUROGANE, 3, 5);
+    mission_start(&m, &c);
+    mission_scout(&m, &c, 0);
+    m.phase = MIS_LOST;
+    mission_settle(&m, &c, &t);
+    CHECK(!t.xp && !t.levelled && !c.cred && t.cache == CACHE_NONE);
+
+    /* Act I: the chip and the next district. */
+    crew(&c, 2, 2, 0, 9);
+    take_story(&c, 1, 1);
+    mission_start(&m, &c);
+    mission_scout(&m, &c, 0);
+    m.phase = MIS_WON;
+    mission_settle(&m, &c, &t);
+    CHECK(t.prize_rom == ROM_SID_BLACK_ICE && t.new_district == 2);
+    CHECK(c.deck.roms & (1u << ROM_SID_BLACK_ICE));
+
+    /* Act II: AUTORUN.SH v2.0. */
+    memset(&t, 0, sizeof t);
+    mission_act_prize(&c, 2, 0, &t);
+    CHECK(t.prize_autorun == 2 && c.deck.autorun_tier == 2);
+
+    /* Act III: free care only if the captive walks, and from then on. */
+    for (i = 0; i < 2; ++i) {
+        crew(&c, 3, 3, 0, 9);
+        c.nuyen = 20000;
+        take_story(&c, 3, 2);
+        mission_start(&m, &c);
+        mission_scout(&m, &c, 0);
+        m.phase = MIS_WON;
+        m.vip_max = MIS_VIP_HP;
+        m.vip_hp = i ? MIS_VIP_HP : 0;
+        c.squad[1].hp = 0;
+        mission_settle(&m, &c, &t);
+        CHECK(t.act_done == 3 && t.prize_rom == ROM_SID_ZERO_COOL);
+        CHECK(t.prize_care == i && t.free_care == i && t.downs == 1);
+        CHECK(!t.medivac == !!i && c.perks == (i ? PERK_FREE_CARE : 0));
+    }
+    ledger(&c, &t, 0, LOOT_NUYEN, 0);
+    CHECK(t.free_care && !t.medivac);
+
+    /* Act IV: the deck goes to the stash, or is sold if that is full. */
+    for (i = 0; i < 2; ++i) {
+        uint8_t deck = PG_GEAR(GEAR_DECK, 4, BJ_COND_WORN), k;
+
+        crew(&c, 4, 4, 0, 9);
+        for (k = 0; i && k < CAM_STASH_MAX; ++k) {
+            c.stash[k] = deck;
+        }
+        memset(&t, 0, sizeof t);
+        mission_act_prize(&c, 4, 0, &t);
+        CHECK(t.prize_gear == deck && t.prize_sold == i);
+        CHECK(c.stash[0] == deck && t.bonus == (i ? hub_sell_price(deck) : 0));
+    }
 }
 
 /* --- balance -------------------------------------------------------------- */
@@ -624,11 +1144,12 @@ static void print_balance(void)
             printf("\n");
         }
     }
-    printf("\nDay one (WORN starter kit, T1 deck, flaky wheelman)\n");
+    printf("\nDay one (WORN starter kit, T1 deck, rookie driver)\n");
     for (sec = 1; sec <= 3; ++sec) {
-        printf("SEC %u: two hires %d%%, three hires %d%%, blind %d%%\n", sec,
-               rookie_rate(2, sec, 1), rookie_rate(3, sec, 1),
-               rookie_rate(3, sec, 0));
+        printf("SEC %u: two hires %d%%, three %d%%, four %d%%, "
+               "four blind %d%%\n", sec, rookie_rate(2, sec, 1),
+               rookie_rate(3, sec, 1), rookie_rate(4, sec, 1),
+               rookie_rate(4, sec, 0));
     }
     printf("\nStory parts, on-level crew with kit\n");
     for (act = 1; act <= CAM_ACTS; ++act) {
@@ -652,7 +1173,12 @@ int main(int argc, char **argv)
     test_scout();
     test_actions();
     test_story_rules();
+    test_specialists();
+    test_payloads();
+    test_driver_pay();
     test_settle();
+    test_vault();
+    test_progression();
 
     /* Every kind of job runs to an end. */
     for (i = 0; i < 4000; ++i) {

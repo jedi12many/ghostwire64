@@ -33,6 +33,7 @@ static const int8_t condition_mods[3] = {
     0, BJ_WORN_ROLL_MOD, BJ_JUNK_ROLL_MOD
 };
 static const uint8_t autorun_trace[3] = { 8, 5, 2 };
+static const uint8_t mark_bonus[BJ_MARKS + 1] = { 0, 1, 2, 3, 5 };
 
 void bit_jumper_reset_tuning(void)
 {
@@ -213,6 +214,11 @@ int16_t bit_jumper_jump_impulse(void)
                      bj_tuning.jump_adjust);
 }
 
+/* The campaign calls this with the minigame swapped out, so on the C64 it
+ * stays in memory. */
+#ifdef GW_OVERLAYS
+#pragma code-name(push, "CODE")
+#endif
 void bit_jumper_default_config(BitJumperConfig *cfg)
 {
     cfg->context = BJ_CTX_PRE_SCOUT;
@@ -236,7 +242,11 @@ void bit_jumper_default_config(BitJumperConfig *cfg)
     cfg->sid_track_id = BJ_SID_NEON_DRIFT;
     cfg->contract_pay = 1200;      /* a SEC 1 contract */
     cfg->prng_seed = 0xACE1u;
+    cfg->dash = 0;
 }
+#ifdef GW_OVERLAYS
+#pragma code-name(pop)
+#endif
 
 void bit_jumper_init(const BitJumperConfig *cfg)
 {
@@ -267,6 +277,7 @@ void bit_jumper_init(const BitJumperConfig *cfg)
     bj.cfg.sid_track_id = clamp_u8(cfg->sid_track_id, 0, BJ_SID_COUNT - 1);
     bj.cfg.contract_pay = cfg->contract_pay;
     bj.cfg.prng_seed = cfg->prng_seed;
+    bj.cfg.dash = cfg->dash != 0;
     tier = bj.cfg.deck_tier;
     seed_dice(cfg->prng_seed);
     bj.glitch_ticks = 0;
@@ -370,6 +381,7 @@ void bit_jumper_init(const BitJumperConfig *cfg)
     bj_result.entanglement_used = 0;
     bj_result.junk_glitched = 0;
     bj_result.bonus_nuyen = 0;
+    bj_result.reach = 0;
 
     bj.next_cell = (uint8_t)(BJ_FOOT_MID / BJ_CELL_W);
     for (i = bj.next_cell; i <= bj.goal_cell; ++i) {
@@ -379,11 +391,70 @@ void bit_jumper_init(const BitJumperConfig *cfg)
     }
 }
 
+uint8_t bit_jumper_mark_bonus(uint8_t mark)
+{
+    return mark_bonus[mark > BJ_MARKS ? BJ_MARKS : mark];
+}
+
+int8_t bit_jumper_head_start(void)
+{
+    /* What would have gone on a die is 5% a point. */
+    int16_t head = (int16_t)(5 * (bj.cfg.deck_cpu + bj.cfg.prog_tier +
+                                  condition_mods[bj.cfg.deck_condition] +
+                                  bj.cfg.van_scout_mod));
+
+    return (int8_t)(head > BJ_HEAD_MAX ? BJ_HEAD_MAX : head);
+}
+
+uint8_t bit_jumper_reach(void)
+{
+    int16_t pct = 0;
+
+    if (bj_result.used_autorun) {
+        /* It runs to its version's mark, and never to the end. */
+        return (uint8_t)(bj.cfg.autorun_tier * BJ_MARK_PCT);
+    }
+    if (bj_result.reached_bin) {
+        return 100;
+    }
+    if (bj_result.total_pulses) {
+        /* At most 240 cells, so this stays inside 16 bits. */
+        pct = (int16_t)(bj_result.pulses_crossed * 100u /
+                        bj_result.total_pulses);
+    }
+    pct = (int16_t)(pct + bit_jumper_head_start());
+    return (uint8_t)(pct < 0 ? 0 : pct > 99 ? 99 : pct);
+}
+
+/* The end of a dash. Nothing is rolled: what was passed is kept. */
+static void bank(uint8_t trace)
+{
+    bj_result.reach = bit_jumper_reach();
+    bj_result.wave_skill_bonus =
+        (int8_t)mark_bonus[bj_result.reach / BJ_MARK_PCT];
+    bj_result.ram_discount_pct =
+        bj_result.reach >= 2 * BJ_MARK_PCT ? BJ_RAM_DISCOUNT : 0;
+    bj_result.outcome_tier = BJ_OUT_SUCCESS;
+    if (junk_glitch()) {
+        bj_result.junk_glitched = 1;
+        trace = (uint8_t)(trace + BJ_TRACE_GLITCH);
+    }
+    bj_result.trace_delta = trace;
+    bj_result.completed = 1;
+    bj.events |= BJ_EV_DONE;
+}
+
 /* The 1d20 check. trace is what the run itself has already earned. */
 static void resolve(uint8_t trace)
 {
-    uint8_t raw = roll_d20();
+    uint8_t raw;
     uint8_t won;
+
+    if (bj.cfg.dash) {
+        bank(trace);
+        return;
+    }
+    raw = roll_d20();
 
     bj_result.raw_d20 = raw;
     bj_result.cpu_bonus = bj.cfg.deck_cpu;

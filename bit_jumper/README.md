@@ -1,4 +1,6 @@
-# Bit Jumper
+# Backdoor Dash
+
+(The folder and the code keep the old name, Bit Jumper.)
 
 The hacking minigame for GHOSTWIRE // 64, inside the 40x25 split-screen UI.
 Milestone A is the UI shell and platforming. Milestone B adds the C64 joystick

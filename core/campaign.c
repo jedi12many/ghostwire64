@@ -10,13 +10,9 @@ static const uint8_t level_cut[6]     = { 0, 8, 11, 14, 18, 22 };
 static const uint16_t level_xp[6]     = { 0, 0, 10, 25, 50, 90 };
 static const uint8_t deck_ram[6]      = { 0, 12, 16, 24, 32, 40 };
 static const uint8_t deck_prog[6]     = { 0, 1, 1, 2, 2, 3 };
-static const uint8_t chassis_seats[5] = { 0, 3, 4, 4, 4 };
 static const uint16_t act_cred[CAM_ACTS] = { 10, 25, 45, 70, 100 };
 
-/* By enum Wheelman. trace is a percentage of the normal amount. */
-static const int8_t wheel_scout[WHEEL_COUNT] = { -1, 2, 1, 1 };
-static const uint8_t wheel_ram[WHEEL_COUNT]  = { 0, 4, 0, 2 };
-static const uint8_t wheel_trace[WHEEL_COUNT] = { 115, 100, 75, 85 };
+static const uint8_t driver_pct[6]    = { 0, 4, 5, 6, 8, 10 };
 
 /* By enum Difficulty. */
 static const int8_t diff_dc[DIFF_COUNT]   = { -2, 0, 1, 2 };
@@ -40,6 +36,77 @@ static void copy_name(char *to, const char *from, const char *fallback)
     }
 }
 
+/* --- the driver ----------------------------------------------------------- */
+
+void campaign_driver_set(Driver *d, const char *name, uint8_t level,
+                         uint16_t traits, uint16_t hidden)
+{
+    memset(d, 0, sizeof *d);
+    copy_name(d->name, name, "PIP");
+    d->level = level;
+    d->xp = level_xp[level];
+    d->traits = traits;
+    d->hidden = hidden;
+}
+
+/* Who a new game starts with: one perk, and one bad habit to find. */
+static void rookie_driver(Campaign *c)
+{
+    campaign_driver_set(&c->driver, "PIP", 1, DRV_EXTRACT,
+                        (c->world & 1u) ? DRV_SKIMS : DRV_EXPENSES);
+}
+
+uint8_t campaign_driver_has(const Campaign *c, uint16_t trait)
+{
+    return (c->driver.traits & trait) != 0;
+}
+
+uint8_t campaign_driver_rate(const Driver *d)
+{
+    uint8_t pct = driver_pct[d->level];
+
+    if (d->traits & DRV_SKIMS) {
+        pct = (uint8_t)(pct + DRV_SKIM_PCT);
+    }
+    return pct;
+}
+
+uint8_t campaign_driver_cut(const Campaign *c)
+{
+    uint8_t pct = campaign_driver_rate(&c->driver);
+    uint8_t room = (uint8_t)(CAM_PAYROLL_CAP - campaign_payroll_pct(c));
+
+    return pct < room ? pct : room;
+}
+
+uint16_t campaign_driver_gain(Campaign *c, uint8_t xp)
+{
+    Driver *d = &c->driver;
+    uint16_t before = d->traits, bit;
+    uint8_t level, i, start;
+
+    d->xp = (uint16_t)(d->xp + xp);
+    level = campaign_level_for_xp(d->xp);
+    while (d->level < level) {
+        ++d->level;
+        if (d->level == 2 || d->level == 4) {
+            bit = (uint16_t)(d->hidden & (uint16_t)(0u - d->hidden));
+            d->hidden = (uint16_t)(d->hidden ^ bit);
+            d->traits = (uint16_t)(d->traits | bit);
+            continue;
+        }
+        start = (uint8_t)(((d->name[0] & 0x7F) + d->level) % 5);
+        for (i = 0; i < 5; ++i) {
+            bit = (uint16_t)(1u << ((start + i) % 5));
+            if (!(d->traits & bit)) {
+                d->traits = (uint16_t)(d->traits | bit);
+                break;
+            }
+        }
+    }
+    return (uint16_t)(d->traits & (uint16_t)~before);
+}
+
 void campaign_new(Campaign *c, const char *handle, uint8_t skill_flag,
                   uint8_t difficulty, uint16_t seed)
 {
@@ -50,6 +117,7 @@ void campaign_new(Campaign *c, const char *handle, uint8_t skill_flag,
     c->world = (uint16_t)(seed ^ 0x5D1Cu);
     c->day = 1;
     c->programs = 1u << BJ_ATK_PULSE;
+    c->payloads = 1u << PAY_BLACKOUT;
 
     copy_name(c->netrunner.handle, handle, "ZERO");
     c->netrunner.level = 1;
@@ -66,7 +134,7 @@ void campaign_new(Campaign *c, const char *handle, uint8_t skill_flag,
     c->deck.safe_trace = 1;
 
     c->vehicle.chassis = 1;
-    c->vehicle.wheelman = WHEEL_FLAKY;
+    rookie_driver(c);
 }
 
 uint16_t campaign_next_seed(Campaign *c)
@@ -76,11 +144,6 @@ uint16_t campaign_next_seed(Campaign *c)
 }
 
 /* --- vehicle -------------------------------------------------------------- */
-
-uint8_t campaign_seats(const Campaign *c)
-{
-    return chassis_seats[c->vehicle.chassis];
-}
 
 uint8_t campaign_mod_slots(const Campaign *c)
 {
@@ -106,6 +169,30 @@ uint8_t campaign_install_mod(Campaign *c, uint8_t mod)
 }
 
 /* --- squad ---------------------------------------------------------------- */
+
+uint8_t campaign_specialty(const char *name)
+{
+    uint8_t h = 0;
+
+    while (*name) {
+        /* The low seven bits, so that PETSCII gives the same trade. */
+        h = (uint8_t)(h * 10 + (*name++ & 0x7F));
+    }
+    return (uint8_t)(h % SPEC_COUNT);
+}
+
+uint8_t campaign_has_specialty(const Campaign *c, uint8_t spec)
+{
+    uint8_t i;
+
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        if (c->squad[i].level &&
+            campaign_specialty(c->squad[i].name) == spec) {
+            return 1;
+        }
+    }
+    return 0;
+}
 
 uint8_t campaign_max_hp(uint8_t level)
 {
@@ -164,7 +251,7 @@ uint8_t campaign_hire(Campaign *c, const char *name, uint8_t level)
     SquadMember *m;
     uint8_t i;
 
-    if (level < 1 || level > CAM_LEVEL_MAX || hired(c) >= campaign_seats(c)) {
+    if (level < 1 || level > CAM_LEVEL_MAX || hired(c) >= CAM_SQUAD_MAX) {
         return CAM_NO_SEAT;
     }
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
@@ -193,6 +280,167 @@ static uint8_t stash_room(const Campaign *c)
     return n;
 }
 
+/* --- the phone ------------------------------------------------------------ */
+
+uint8_t campaign_contacts(const Campaign *c)
+{
+    uint8_t n = 0;
+
+    while (n < CAM_CONTACTS && c->contacts[n].level) {
+        ++n;
+    }
+    return n;
+}
+
+uint8_t campaign_drivers(const Campaign *c)
+{
+    uint8_t n = 0;
+
+    while (n < CAM_DRIVERS && c->drivers[n].level) {
+        ++n;
+    }
+    return n;
+}
+
+uint8_t campaign_knows(const Campaign *c, const char *name)
+{
+    uint8_t i;
+
+    for (i = 0; i < CAM_CONTACTS; ++i) {
+        if (c->contacts[i].level && !strcmp(c->contacts[i].name, name)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+uint8_t campaign_knows_driver(const Campaign *c, const char *name)
+{
+    uint8_t i;
+
+    for (i = 0; i < CAM_DRIVERS; ++i) {
+        if (c->drivers[i].level && !strcmp(c->drivers[i].name, name)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void forget(Campaign *c, uint8_t i)
+{
+    for (; i + 1 < CAM_CONTACTS; ++i) {
+        c->contacts[i] = c->contacts[i + 1];
+    }
+    memset(&c->contacts[CAM_CONTACTS - 1], 0, sizeof c->contacts[0]);
+}
+
+/* A full phone loses the number of the least seasoned. */
+static void remember(Campaign *c, const SquadMember *m, uint8_t away,
+                     uint8_t weapon, uint8_t armor)
+{
+    uint8_t n = campaign_contacts(c), i, worst = 0;
+    Contact *to;
+
+    if (n == CAM_CONTACTS) {
+        for (i = 1; i < n; ++i) {
+            if (c->contacts[i].xp < c->contacts[worst].xp) {
+                worst = i;
+            }
+        }
+        forget(c, worst);
+        --n;
+    }
+    to = &c->contacts[n];
+    memcpy(to->name, m->name, CAM_NAME_LEN);
+    to->level = m->level;
+    to->xp = m->xp;
+    to->away = away;
+    to->weapon = weapon;
+    to->armor = armor;
+}
+
+uint8_t campaign_call(Campaign *c, uint8_t i)
+{
+    const Contact *k;
+    uint8_t seat;
+
+    if (i >= campaign_contacts(c) || c->contacts[i].away) {
+        return CAM_NO_SEAT;
+    }
+    k = &c->contacts[i];
+    seat = campaign_hire(c, k->name, k->level);
+    if (seat != CAM_NO_SEAT) {
+        c->squad[seat].xp = k->xp;
+        c->squad[seat].weapon = k->weapon;
+        c->squad[seat].armor = k->armor;
+        forget(c, i);
+    }
+    return seat;
+}
+
+uint8_t campaign_call_driver(Campaign *c, uint8_t i)
+{
+    Driver d;
+
+    if (i >= campaign_drivers(c)) {
+        return 0;
+    }
+    d = c->drivers[i];
+    c->drivers[i] = c->driver;
+    c->driver = d;
+    return 1;
+}
+
+void campaign_new_wheel(Campaign *c, const Driver *d)
+{
+    uint8_t n = campaign_drivers(c), i, worst = 0;
+
+    if (n == CAM_DRIVERS) {
+        for (i = 1; i < n; ++i) {
+            if (c->drivers[i].xp < c->drivers[worst].xp) {
+                worst = i;
+            }
+        }
+        for (i = worst; i + 1 < CAM_DRIVERS; ++i) {
+            c->drivers[i] = c->drivers[i + 1];
+        }
+        n = CAM_DRIVERS - 1;
+    }
+    c->drivers[n] = c->driver;
+    c->driver = *d;
+}
+
+void campaign_lay_up(Campaign *c, uint8_t seat)
+{
+    SquadMember *m;
+
+    if (seat >= CAM_SQUAD_MAX || !c->squad[seat].level) {
+        return;
+    }
+    m = &c->squad[seat];
+    /* Their kit stays with the crew, for whoever stands in. With no room in
+     * the stash, it goes with them. */
+    if (m->weapon != CAM_STARTER_WEAPON && campaign_stash_add(c, m->weapon)) {
+        m->weapon = CAM_STARTER_WEAPON;
+    }
+    if (m->armor != CAM_STARTER_ARMOR && campaign_stash_add(c, m->armor)) {
+        m->armor = CAM_STARTER_ARMOR;
+    }
+    remember(c, m, CAM_LAID_UP, m->weapon, m->armor);
+    memset(m, 0, sizeof *m);
+}
+
+void campaign_rest(Campaign *c)
+{
+    uint8_t i;
+
+    for (i = 0; i < CAM_CONTACTS; ++i) {
+        if (c->contacts[i].away) {
+            --c->contacts[i].away;
+        }
+    }
+}
+
 uint8_t campaign_fire(Campaign *c, uint8_t seat)
 {
     SquadMember *m;
@@ -213,6 +461,7 @@ uint8_t campaign_fire(Campaign *c, uint8_t seat)
     if (m->armor != CAM_STARTER_ARMOR) {
         campaign_stash_add(c, m->armor);
     }
+    remember(c, m, 0, CAM_STARTER_WEAPON, CAM_STARTER_ARMOR);
     memset(m, 0, sizeof *m);
     return 1;
 }
@@ -299,21 +548,36 @@ uint8_t campaign_deck_prog(const Campaign *c)
 
 uint8_t campaign_ram(const Campaign *c)
 {
-    uint8_t ram = (uint8_t)(deck_ram[campaign_deck_tier(c)] +
-                            wheel_ram[c->vehicle.wheelman]);
+    uint8_t ram = deck_ram[campaign_deck_tier(c)];
+
+    if (campaign_driver_has(c, DRV_PARKING)) {
+        ram = (uint8_t)(ram + 4);
+    }
+    if (campaign_driver_has(c, DRV_PLATES)) {
+        ram = (uint8_t)(ram + 2);
+    }
 
     if (c->vehicle.mods & VAN_TRUNK_MAINFRAME) {
         ram = (uint8_t)(ram + 6);
-    }
-    if (c->vehicle.mishap == MISHAP_DEAD_BATTERY) {
-        ram = (uint8_t)(ram - 4);
     }
     return ram < 8 ? 8 : ram;
 }
 
 int8_t campaign_scout_mod(const Campaign *c)
 {
-    int8_t mod = wheel_scout[c->vehicle.wheelman];
+    int8_t mod = 0;
+
+    if (!campaign_driver_has(c, DRV_NODS)) {
+        if (campaign_driver_has(c, DRV_PARKING)) {
+            mod += 2;
+        }
+        if (campaign_driver_has(c, DRV_CASUAL)) {
+            mod += 1;
+        }
+        if (campaign_driver_has(c, DRV_PLATES)) {
+            mod += 1;
+        }
+    }
 
     if (c->vehicle.mods & VAN_SIGINT_DISH) {
         mod = (int8_t)(mod + 2);
@@ -326,8 +590,18 @@ int8_t campaign_scout_mod(const Campaign *c)
 
 uint8_t campaign_scale_trace(const Campaign *c, uint8_t amount)
 {
-    uint16_t t = (uint16_t)(((uint16_t)amount *
-                             wheel_trace[c->vehicle.wheelman] + 50u) / 100u);
+    uint8_t pct = 100;
+    uint16_t t;
+
+    if (!campaign_driver_has(c, DRV_LEADFOOT)) {
+        if (campaign_driver_has(c, DRV_CASUAL)) {
+            pct = (uint8_t)(pct - 25);
+        }
+        if (campaign_driver_has(c, DRV_PLATES)) {
+            pct = (uint8_t)(pct - 15);
+        }
+    }
+    t = (uint16_t)(((uint16_t)amount * pct + 50u) / 100u);
 
     if (c->vehicle.mods & VAN_TRUNK_MAINFRAME) {
         t = (uint16_t)((t * 90u + 50u) / 100u);
@@ -339,6 +613,12 @@ uint8_t campaign_scale_trace(const Campaign *c, uint8_t amount)
 }
 
 /* --- hacks ---------------------------------------------------------------- */
+
+/* 10 + 1.2 a level. A live hack adds one more. */
+uint8_t campaign_node_dc(const Campaign *c, uint8_t sec_level)
+{
+    return (uint8_t)(10 + sec_level * 12 / 10 + diff_dc[c->difficulty]);
+}
 
 uint16_t campaign_contract_pay(const Campaign *c, uint16_t base_pay)
 {
@@ -359,6 +639,7 @@ void campaign_hack_config(Campaign *c, BitJumperConfig *cfg, uint8_t context,
 
     bit_jumper_default_config(cfg);
     cfg->context = live ? BJ_CTX_LIVE_HACK : BJ_CTX_PRE_SCOUT;
+    cfg->dash = !live;           /* the backdoor is a dash, not a roll */
     cfg->sec_level = sec_level;
     cfg->deck_tier = campaign_deck_tier(c);
     cfg->deck_cpu = campaign_deck_cpu(c);
@@ -367,14 +648,10 @@ void campaign_hack_config(Campaign *c, BitJumperConfig *cfg, uint8_t context,
     cfg->skill_flags = c->netrunner.skill_flags;
     cfg->attack_program = c->deck.attack_program;
     cfg->prog_tier = campaign_deck_prog(c);
-    /* 10 + 1.2 a level; a live hack adds one more in the minigame. */
-    cfg->node_dc = (uint8_t)(10 + sec_level * 12 / 10 +
-                             diff_dc[c->difficulty]);
-    /* The van helps the curbside scout. Cops at the window hurt later. */
-    cfg->van_scout_mod = !live ? campaign_scout_mod(c)
-        : c->vehicle.mishap == MISHAP_COPS ? -2 : 0;
-    cfg->has_no_entanglements =
-        c->vehicle.wheelman == WHEEL_NO_ENTANGLEMENTS;
+    cfg->node_dc = campaign_node_dc(c, sec_level);
+    /* The van and its driver help the backdoor, not the hacks after it. */
+    cfg->van_scout_mod = !live ? campaign_scout_mod(c) : 0;
+    cfg->has_no_entanglements = campaign_driver_has(c, DRV_PLATES);
     cfg->safe_trace_installed = c->deck.safe_trace;
     cfg->autorun_tier = c->deck.autorun_tier;
     for (i = 0; i < BJ_DMN_COUNT; ++i) {
@@ -483,12 +760,15 @@ uint8_t campaign_story_part_won(Campaign *c, uint8_t parts_in_act)
  * the fields in the order walk() visits them, low byte first. One routine
  * both writes and reads, so the two cannot drift apart.
  */
-#define SAVE_VERSION 1
+#define SAVE_VERSION 7  /* 2 perks 3 backdoor 4 kit 5 driver 6 phone 7 dash */
 #define SAVE_HEADER  9
 
 static uint8_t *io_at;
 static uint8_t io_loading;
+static uint8_t io_version;             /* of the save being read or made  */
 static Campaign io_campaign;           /* a save is built or checked here */
+static uint8_t io_wheel;               /* the driver, before version 5    */
+static uint8_t io_mishap;              /* and their trouble; unused       */
 
 static void io_u8(uint8_t *v)
 {
@@ -525,6 +805,15 @@ static void io_u32(uint32_t *v)
     io_u16(&lo);
     io_u16(&hi);
     *v = lo | ((uint32_t)hi << 16);
+}
+
+static void io_driver(Driver *d)
+{
+    io_bytes((uint8_t *)d->name, CAM_NAME_LEN);
+    io_u8(&d->level);
+    io_u16(&d->xp);
+    io_u16(&d->traits);
+    io_u16(&d->hidden);
 }
 
 static void walk(Campaign *c)
@@ -568,8 +857,8 @@ static void walk(Campaign *c)
 
     io_u8(&c->vehicle.chassis);
     io_u8(&c->vehicle.mods);
-    io_u8(&c->vehicle.wheelman);
-    io_u8(&c->vehicle.mishap);
+    io_u8(&io_wheel);
+    io_u8(&io_mishap);
 
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         m = &c->squad[i];
@@ -581,7 +870,40 @@ static void walk(Campaign *c)
         io_u8(&m->armor);
     }
     io_bytes(c->stash, CAM_STASH_MAX);
-    io_bytes(c->items, ITEM_COUNT);
+    io_bytes(c->items, ITEM_AP_ROUNDS);
+    if (io_version >= 2) {
+        io_u8(&c->perks);
+    }
+    if (io_version >= 3) {
+        io_u8(&c->job.intel);
+        io_u8(&c->job.edge);
+    }
+    if (io_version >= 4) {
+        io_bytes(c->items + ITEM_AP_ROUNDS, SPEC_COUNT);
+    }
+    if (io_version >= 5) {
+        io_driver(&c->driver);
+    }
+    if (io_version >= 6) {
+        for (i = 0; i < CAM_CONTACTS; ++i) {
+            Contact *k = &c->contacts[i];
+
+            io_bytes((uint8_t *)k->name, CAM_NAME_LEN);
+            io_u8(&k->level);
+            io_u16(&k->xp);
+            io_u8(&k->away);
+            io_u8(&k->weapon);
+            io_u8(&k->armor);
+        }
+        for (i = 0; i < CAM_DRIVERS; ++i) {
+            io_driver(&c->drivers[i]);
+        }
+    }
+    if (io_version >= 7) {
+        io_u8(&c->payloads);
+        io_u8(&c->job.data);
+        io_u8(&c->job.payload);
+    }
 }
 
 /* CRC-16/CCITT. */
@@ -611,7 +933,9 @@ uint16_t campaign_save(const Campaign *c, uint8_t *buf, uint16_t cap)
         return 0;
     }
     memcpy(&io_campaign, c, sizeof io_campaign);
+    io_version = SAVE_VERSION;
     io_loading = 0;
+    io_wheel = io_mishap = 0;
     io_at = buf + SAVE_HEADER;
     walk(&io_campaign);
     len = (uint16_t)(io_at - (buf + SAVE_HEADER));
@@ -647,6 +971,28 @@ static uint8_t terminated(const char *name)
     return name[CAM_NAME_LEN - 1] == 0;
 }
 
+/* Before version 5 the driver was one of four, with one thing they did. */
+static void old_driver(Campaign *c, uint8_t wheel)
+{
+    static const char *name[3] = { "VANCE", "NIKO", "ZIP" };
+    static const uint16_t perk[3] = { DRV_PARKING, DRV_CASUAL, DRV_PLATES };
+
+    if (wheel) {
+        campaign_driver_set(&c->driver, name[wheel - 1], 1, perk[wheel - 1],
+                            0);
+    } else {
+        rookie_driver(c);
+    }
+}
+
+/* Level 0 is an empty entry in the phone. */
+static uint8_t sane_driver(const Driver *d)
+{
+    return d->level <= CAM_LEVEL_MAX && terminated(d->name) &&
+           !(d->traits & (uint16_t)~(DRV_PERKS | DRV_FLAWS)) &&
+           !(d->hidden & (uint16_t)~DRV_FLAWS) && !(d->traits & d->hidden);
+}
+
 /* Reject anything the game could not have produced, so that a bad save can
  * never index outside a table. */
 static uint8_t sane(const Campaign *c)
@@ -663,10 +1009,12 @@ static uint8_t sane(const Campaign *c)
         c->deck.attack_program >= BJ_ATK_COUNT || c->deck.autorun_tier > 3 ||
         c->vehicle.chassis < 1 || c->vehicle.chassis > 4 ||
         c->vehicle.mods > VAN_ALL_MODS ||
-        c->vehicle.wheelman >= WHEEL_COUNT ||
-        c->vehicle.mishap >= MISHAP_COUNT ||
+        !sane_driver(&c->driver) || c->driver.level < 1 ||
         c->programs >= (1u << BJ_ATK_COUNT) || c->job.active > 1 ||
-        c->job.story > CAM_ACTS ||
+        c->job.story > CAM_ACTS || c->perks > PERK_FREE_CARE ||
+        c->job.intel > INTEL_ALL || c->job.data > BJ_MARKS ||
+        (c->payloads & 1u) || c->payloads >= (1u << PAY_COUNT) ||
+        c->job.payload >= PAY_COUNT ||
         (c->job.active && (c->job.fixer >= CAM_FIXERS ||
                            c->job.corp >= CORP_COUNT || c->job.sec < 1 ||
                            c->job.sec > 10))) {
@@ -683,11 +1031,25 @@ static uint8_t sane(const Campaign *c)
             return 0;
         }
     }
-    if (hired(c) > campaign_seats(c)) {
-        return 0;
-    }
     for (i = 0; i < CAM_STASH_MAX; ++i) {
         if (c->stash[i] && !any_gear(c->stash[i])) {
+            return 0;
+        }
+    }
+    for (i = 0; i < CAM_CONTACTS; ++i) {
+        const Contact *k = &c->contacts[i];
+
+        if (k->level > CAM_LEVEL_MAX || !terminated(k->name) ||
+            k->away > CAM_LAID_UP ||
+            (k->level && i && !c->contacts[i - 1].level) ||
+            (k->level && (!valid_gear(k->weapon, GEAR_WEAPON) ||
+                          !valid_gear(k->armor, GEAR_ARMOR)))) {
+            return 0;
+        }
+    }
+    for (i = 0; i < CAM_DRIVERS; ++i) {
+        if (!sane_driver(&c->drivers[i]) ||
+            (c->drivers[i].level && i && !c->drivers[i - 1].level)) {
             return 0;
         }
     }
@@ -702,9 +1064,11 @@ uint8_t campaign_load(Campaign *c, const uint8_t *buf, uint16_t len)
         buf[2] != 0x36 || buf[3] != 0x34) {
         return CAM_LOAD_NOT_A_SAVE;
     }
-    if (buf[4] != SAVE_VERSION) {
+    /* An older save loads with what it lacks left at zero. */
+    if (buf[4] < 1 || buf[4] > SAVE_VERSION) {
         return CAM_LOAD_VERSION;
     }
+    io_version = buf[4];
     size = payload_size();
     if ((uint16_t)(buf[5] | ((uint16_t)buf[6] << 8)) != size ||
         len < (uint16_t)(size + SAVE_HEADER) ||
@@ -716,6 +1080,18 @@ uint8_t campaign_load(Campaign *c, const uint8_t *buf, uint16_t len)
     io_loading = 1;
     io_at = (uint8_t *)buf + SAVE_HEADER;
     walk(&io_campaign);
+    if (io_version < 5) {
+        if (io_wheel > 3) {
+            return CAM_LOAD_DAMAGED;
+        }
+        old_driver(&io_campaign, io_wheel);
+    }
+    if (io_version < 7) {
+        /* A backdoor already in keeps what it had. */
+        io_campaign.payloads = 1u << PAY_BLACKOUT;
+        io_campaign.job.data =
+            (io_campaign.job.intel & INTEL_MAPPED) ? 2 : 0;
+    }
     if (!sane(&io_campaign)) {
         return CAM_LOAD_DAMAGED;
     }

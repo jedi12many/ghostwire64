@@ -1,7 +1,10 @@
 /*
- * The job on screen: the split-screen rails from the minigame shell, a mission
- * cam in the primary pane, and Bit Jumper itself for scouts and live hacks.
- * The rules are in core/mission.c. No Raylib here, so tests can drive it.
+ * The job on screen: a HUD with the squad down the right, the netrunner's
+ * views in the middle (Mission Cam, Dossier, Map, Deck) and a log below. The
+ * crew fights on its own, a turn at a time against the clock, while the player
+ * picks targets and uploads quick-hacks; the clock pauses and changes speed.
+ * The rules are in core/mission.c. mission_ui.c runs it and mission_draw.c
+ * draws it. No Raylib here, so tests can drive it.
  */
 #ifndef MISSION_UI_H
 #define MISSION_UI_H
@@ -13,39 +16,92 @@
 #include "ui_keys.h"
 
 enum MissionView {
-    MV_MENU = 0,         /* choosing what to do                             */
-    MV_FEED,             /* watching it happen                              */
-    MV_HACK,             /* at the deck                                     */
+    MV_MENU = 0,         /* in the van, watching and giving orders          */
+    MV_HACK,             /* at the deck, in the dash                        */
     MV_TALLY             /* settled up                                      */
 };
 
-#define MU_FEED_LINES   5
-#define MU_FEED_COLS    26
-#define MU_MENU_ROWS    6
-#define MU_ITEMS        (DO_COUNT + 1)
+/* What a row of the command list does: an action of the netrunner's (enum
+ * MisAction), or one of these. */
+enum MissionCmd {
+    CMD_NEXT = DO_COUNT, CMD_SETTLE,
+    CMD_HOME, CMD_RUN, CMD_SPEED,
+    CMD_NOTE,            /* not an order: says why there is no hack      */
+    CMD_PAGE             /* turn over the after-action ledger            */
+};
+
+/* Anyone or anything with a place on the cam. */
+#define WHO_SEAT      0                          /* + seat                  */
+#define WHO_VIP       (WHO_SEAT + CAM_SQUAD_MAX)
+#define WHO_FOE       (WHO_VIP + 1)              /* + foe slot              */
+#define WHO_TURRET    (WHO_FOE + MIS_FOES)
+#define WHO_CONSOLE   (WHO_TURRET + 1)
+
+#define SLOT_TARGET   6      /* the dossier's page for what is targeted     */
+
+#define MU_LOG        3
+#define MU_COLS       26     /* of the middle pane                          */
+#define MU_CMDS       12
+#define MU_ROWS       5      /* commands on screen at once                  */
+#define MU_FX         24
+#define MU_SPEEDS     4
+#define MU_PAGES      4      /* of the ledger: money, spoils, crew, levels  */
+/* The last page is only there when somebody went up a level. */
+#define MU_PAGE_COUNT(t) \
+    ((t)->levelled || (t)->driver_up ? MU_PAGES : MU_PAGES - 1)
+
+/* Gunfire, blasts and hacks: the only things on the cam that move. */
+enum FxKind { FX_NONE = 0, FX_SHOT, FX_MISS, FX_RING, FX_BOOM, FX_HACK,
+              FX_FAIL, FX_POP };
+
+typedef struct {
+    uint8_t kind;        /* enum FxKind                                     */
+    uint8_t age;
+    uint8_t life;
+    uint8_t color;
+    int16_t x0, y0, x1, y1;      /* pane-local                             */
+} Fx;
 
 typedef struct {
     Mission m;
     Tally tally;
-    Shell sh;            /* the rails, and the minigame's pane              */
+    uint8_t page;        /* of the ledger, 0..MU_PAGES-1                    */
+    Shell sh;            /* the minigame's pane                             */
     uint8_t view;        /* enum MissionView                                */
+    uint8_t tab;         /* UI_MODE_*                                       */
+    uint8_t slot;        /* the dossier's subject: 0-5, or SLOT_TARGET      */
+    uint8_t target;      /* foe slot, MIS_TGT_TURRET, or MIS_NONE           */
+    uint8_t confirm;     /* pulling out wants a second press                */
+    uint8_t pending;     /* what the deck run is for; DO_COUNT = backdoor   */
+    uint8_t mark;            /* dash marks announced so far                */
+    uint8_t done;        /* the player is finished with this job            */
+    char purse[8];
+
+    /* the command list as it stands */
+    uint8_t count;
+    uint8_t cmd[MU_CMDS];
+    uint8_t dim[MU_CMDS];
+    char label[MU_CMDS][MU_COLS + 1];
+    uint8_t chosen;      /* the command under the cursor                    */
     uint8_t cursor;
     uint8_t scroll;
-    uint8_t confirm;     /* pulling out wants a second press                */
-    uint8_t pending;     /* the hack's action; DO_COUNT = the curbside one  */
-    uint8_t done;        /* the player is finished with this job            */
-    char purse[8];       /* the rail's money, six cells at most             */
 
-    /* the menu as it stands */
-    uint8_t count;
-    uint8_t item[MU_ITEMS];
-    char label[MU_ITEMS][MU_FEED_COLS + 1];
-
-    /* playing back a turn */
+    /* the clock */
+    uint8_t paused;
+    uint8_t speed;       /* 0..MU_SPEEDS-1                                  */
+    uint8_t order;       /* queued for the next turn; DO_WATCH = nothing    */
+    uint16_t frames;     /* into this turn                                  */
     uint8_t shown;       /* events told so far                              */
     uint8_t wait;
+
+    /* what the cam has seen so far, behind the rules while a turn plays */
+    uint8_t foe_hp[MIS_FOES];
+    uint8_t seat_hp[CAM_SQUAD_MAX];
+    uint8_t turret_hp;
+    uint8_t vip_hp;
     char names[MIS_FOES][12];
-    char feed[MU_FEED_LINES][MU_FEED_COLS + 1];
+    char log[MU_LOG][UI_COLS + 1];
+    Fx fx[MU_FX];
 
     /* Bit Jumper runs at 50 Hz inside a 60 Hz shell */
     uint8_t clock;
@@ -56,6 +112,10 @@ typedef struct {
 
 /* Start the job on the books. */
 void mission_ui_begin(MissionUi *u, Campaign *c);
+/* Just the deck, to plant the backdoor on the job taken; quick lets
+ * AUTORUN.SH do it. u->done comes up when the player is through with it, and
+ * u->pending stays DO_COUNT. */
+void mission_ui_backdoor(MissionUi *u, Campaign *c, uint8_t quick);
 /* key is an enum UiKey. Settling up changes *c and sets the tally view. */
 void mission_ui_key(MissionUi *u, Campaign *c, int key, char ch);
 void mission_ui_click(MissionUi *u, Campaign *c, int x, int y);
@@ -65,7 +125,16 @@ void mission_ui_frame(MissionUi *u, Campaign *c, uint8_t held,
 void mission_ui_draw(MissionUi *u, const Campaign *c);
 /* 1 while a hack is at the deck, for the soundtrack. */
 uint8_t mission_ui_hacking(const MissionUi *u);
-/* The text of the selected menu row, for tests. */
+/* The text of the selected command, for tests. */
 const char *mission_ui_selected(MissionUi *u, const Campaign *c);
+
+/* Between the two halves. */
+void mission_ui_commands(MissionUi *u, const Campaign *c);
+/* Where WHO_* stands on the cam, pane-local. */
+void mission_ui_spot(uint8_t who, int *x, int *y);
+/* 1 once a turn: the clock shows on the screen. */
+uint16_t mission_ui_turn_frames(const MissionUi *u);
+const char *mission_ui_speed_name(const MissionUi *u);
+const char *mission_ui_hack_name(uint8_t action);
 
 #endif

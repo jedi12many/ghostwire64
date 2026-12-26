@@ -1,9 +1,10 @@
-# Campaign layer (Phase 2). The Bit Jumper minigame has its own Makefile in
+# Campaign layer (Phase 2). The Backdoor Dash minigame has its own Makefile in
 # bit_jumper/.
 #
 #   make run        The Dead Drop hub (build Raylib first: see bit_jumper/)
 #   make debug      the same, with F5 win job, F6 cash, F7 Street Cred
 #   make balance    mission win rates by security level
+#   make campaign   a bot plays whole campaigns on every difficulty
 #   make test       generator, campaign, hub, save and mission tests
 #   make contracts  print ten sample contracts
 #   make check6502  compile for the C64 and compare PC runs with sim65
@@ -22,17 +23,17 @@ PROCGEN  = core/procgen.c
 CAMPAIGN = core/campaign.c $(BJ)/bit_jumper_core.c
 HUB      = core/hub.c core/story.c
 MISSION  = core/mission.c core/story_maps.c
-SCREENS  = pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/title.c \
+SCREENS  = pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
            pc_shell/savefile.c $(GFXDIR)/gfx.c $(GFXDIR)/draw_pane.c \
            $(GFXDIR)/draw_ui.c $(BJ)/sid_audio.c $(MISSION)
 SOUND    = $(GFXDIR)/sid_synth.c
-HEADERS  = core/procgen.h core/campaign.h core/hub.h core/mission.h \
+HEADERS  = pc_shell/hud.h pc_shell/portrait.h pc_shell/crt.h core/procgen.h core/campaign.h core/hub.h core/mission.h \
            $(BJ)/bit_jumper_core.h $(BJ)/ui_state.h $(GFXDIR)/shell.h \
            pc_shell/mission_ui.h pc_shell/ui_keys.h \
            pc_shell/savefile.h pc_shell/hub_ui.h pc_shell/title.h $(GFXDIR)/gfx.h \
            $(BJ)/sid_audio.h $(GFXDIR)/sid_synth.h
 
-.PHONY: all run debug test balance contracts check6502 clean
+.PHONY: all run debug test balance campaign contracts check6502 clean
 
 all: build/deaddrop.exe
 
@@ -51,8 +52,8 @@ build/test_mission.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/test_miss
 build/test_hub.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) tests/test_hub.c $(HEADERS) | build
 	$(CC) $(CFLAGS) $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) tests/test_hub.c -o $@
 
-build/deaddrop.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) $(SOUND) pc_shell/hub_main.c $(HEADERS) | build
-	$(CC) $(CFLAGS) -I$(RAYLIB)/include $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) $(SOUND) pc_shell/hub_main.c -o $@ $(LDLIBS)
+build/deaddrop.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) $(SOUND) pc_shell/crt.c pc_shell/hub_main.c $(HEADERS) | build
+	$(CC) $(CFLAGS) -I$(RAYLIB)/include $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) $(SOUND) pc_shell/crt.c pc_shell/hub_main.c -o $@ $(LDLIBS)
 
 run: build/deaddrop.exe
 	$(CURDIR)/build/deaddrop.exe
@@ -63,12 +64,19 @@ debug: build/deaddrop.exe
 build/contracts.exe: $(PROCGEN) tools/contracts.c $(HEADERS) | build
 	$(CC) $(CFLAGS) $(PROCGEN) tools/contracts.c -o $@
 
+build/playthrough.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/playthrough.c tests/test_mission.c $(HEADERS) | build
+	$(CC) $(CFLAGS) $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/playthrough.c -o $@
+
 test: build/test_procgen.exe build/test_campaign.exe build/test_hub.exe \
-      build/test_mission.exe
+      build/test_mission.exe build/playthrough.exe
 	$(CURDIR)/build/test_procgen.exe
 	$(CURDIR)/build/test_campaign.exe
 	$(CURDIR)/build/test_hub.exe
 	$(CURDIR)/build/test_mission.exe
+	$(CURDIR)/build/playthrough.exe
+
+campaign: build/playthrough.exe
+	$(CURDIR)/build/playthrough.exe --report
 
 balance: build/test_mission.exe
 	$(CURDIR)/build/test_mission.exe --balance
@@ -107,3 +115,5 @@ check6502: | build
 
 clean:
 	git clean -fdX -- build
+
+include c64_shell/build.mk

@@ -14,7 +14,7 @@
 ### The 5-Step Contract Loop
 1. **Step 1 — "The Dead Drop" Hub & Approach:**
    * Hire runners & a Wheelman from **Slick-Rick**, buy/upgrade `MINT / WORN / JUNK` gear at the Shadow-Market, repair damaged gear at **Sparky's Garage**, slot Cyberdeck daemons & `.SID` tracks with **Patch**, and accept procedural or 5-Act Story contracts from **Vex (`15%`)**, **Mama Zera (`18%`, `-25%` Medivac)**, or **Mr. Zero (`10%`)**.
-   * **Active Wheelman & Van Relay:** Your getaway vehicle parks curbside as an RF command post—applying Wheelman Perks (`CLOSE_SPOT.PRK`, `DRIVE_CASUAL.EXE`, `NO_ENTANGLEMENTS.SYS`), Van Hacking Rigs (`SIGINT_DISH`, `TRUNK_MAINFRAME`, `FARADAY_HULL`), or Flaky Rookie Mishaps (`Cops Knocking on Van`, `Dead Aux Batteries`).
+   * **Active Wheelman & Van Relay:** Your getaway vehicle parks curbside as an RF command post—applying Driver Perks (and whatever flaws have shown) and Van Hacking Rigs (`SIGINT_DISH`, `TRUNK_MAINFRAME`, `FARADAY_HULL`).
 2. **Step 2 — Curbside Pre-Mission Scout (`Bit Jumper` or `AUTORUN.SH`):**
    * Jack into the target's outer subnet before breaching the building.
    * **Success:** Maps room layouts, unlocks security doors, and caches a **`50%` RAM cost discount** for live quick-hacks.
@@ -79,17 +79,22 @@ Condition applies uniformly across **Cyberdecks, Weapons, and Armor** without re
 
 ---
 
-## 5. Active Wheelman Perks, Mishaps & Vehicle Hacking Rigs
-Your getaway vehicle acts as an active **Electronic Warfare & RF Relay Command Post** during Steps 2 and 4, while gating squad seating and roof/trunk mod slots:
+## 5. The Driver & Vehicle Hacking Rigs
+Your getaway vehicle acts as an active **Electronic Warfare & RF Relay Command Post** during Steps 2 and 4, while gating roof/trunk mod slots. It carries only the netrunner and driver; the squad (up to `4`) makes its own way to the site:
 * **Vehicle Chassis Progression (`T1`–`T4`):**
-  * `T1 Rust-Bucket Sedan` (`3` Seats, `1` Mod Slot, `¥0` Starter) -> `T2 Reinforced Cargo Van` (`4` Seats, `2` Mod Slots, `¥3,500`) -> `T3 Stealth Command Van` (`4` Seats, `3` Mod Slots, `¥9,000`) -> `T4 Armored APC` (`4` Seats, `4` Mod Slots, `¥18,000`).
-* **Wheelman Perks (`LVL 2–5` Drivers):**
-  * **`CLOSE_SPOT.PRK` ("WTF — Always Gets the Front-Row Spot"):** Parks directly over the target's fiber/RF junction (`+2` Step 2 Scout Signal, `+4 MU` remote RAM).
-  * **`DRIVE_CASUAL.EXE` ("Fly Casual / Drive Inconspicuously"):** Blends into corporate traffic (`-25%` Step 2 & Step 4 Trace buildup).
-  * **`NO_ENTANGLEMENTS.SYS` ("Avoid Any Imperial Entanglements"):** Spoofs plates & police frequencies (cancels `Nat 1` Black ICE/patrol alerts once per run and applies `-1` to enemy turret/bot targeting).
-* **Rookie / Flaky Wheelman Mishaps (`LVL 1` Budget Drivers — `35%` trigger chance):**
-  * *Cops Knocking on Van Window:* `+15%` immediate Trace spike & `-2` penalty on Step 4 quick-hacks.
-  * *Forgot to Charge Aux Batteries:* `-4 MU` starting remote RAM.
+  * `T1 Rust-Bucket Sedan` (`1` Mod Slot, `¥0` Starter) -> `T2 Reinforced Cargo Van` (`2` Mod Slots, `¥3,500`) -> `T3 Stealth Command Van` (`3` Mod Slots, `¥9,000`) -> `T4 Armored APC` (`4` Mod Slots, `¥18,000`).
+* **The Driver:** A recruit who levels `1–5` like the crew and takes a cut of each job. The driver only ever helps: no flaw may make a mission harder than having no driver. One perk shows at hire, flaws show at `LVL 2` and `4`, further perks arrive at `LVL 3` and `5`. Hiring another lets the old one go for good.
+* **Driver Perks:**
+  * **`CLOSE_SPOT.PRK` (Best Parking):** `+2` backdoor roll, `+4 MU` remote RAM.
+  * **`DRIVE_CASUAL.EXE` (Drives Casual):** `+1` backdoor roll, `-25%` Trace.
+  * **`NO_ENTANGLEMENTS.SYS` (Spoofs Plates):** `+1` backdoor roll, `+2 MU`, `-15%` Trace, cancels one `Nat 1` per job, `-1` to enemy turret/bot targeting.
+  * **Hot Extract:** A pulled-out job still pays a quarter.
+  * **Chop-Shop Kin:** A quarter off vans and mods.
+* **Driver Flaws (they eat into the help or the payout):**
+  * *Skims a Cut:* `+5%` of the pay.
+  * *Pads Expenses:* `¥150` a job.
+  * *Nods Off:* the driver's backdoor bonus is gone.
+  * *Lead Foot:* the driver's Trace cover is gone.
 * **Vehicle Hacking Upgrades:**
   * `SIGINT_DISH` (`+2` Step 2 Scout Signal), `TRUNK_MAINFRAME` (`+6 MU` remote RAM & `-10%` Trace), `FARADAY_HULL` (`-25%` Trace & `+1` Scout Signal), and `SALVAGE_LOOT_MULE` (`50%` physical vault paydata recovery for non-hacker squads).
 

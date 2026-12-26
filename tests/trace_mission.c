@@ -17,14 +17,24 @@ static void hack(BitJumperResult *r, uint8_t context)
     *r = bj_result;
 }
 
+/* Upload to whatever will take it, then order something now and then. */
 static uint8_t pick(void)
 {
+    static const uint8_t hacks[] = { DO_IFF, DO_SERVO, DO_OPTIC };
     static const uint8_t order[] = {
-        DO_CONSOLE, DO_BATTERY, DO_IFF, DO_SERVO, DO_OPTIC, DO_SPIKE,
-        DO_JAMMER
+        DO_CONSOLE, DO_BATTERY, DO_SPIKE, DO_JAMMER
     };
-    uint8_t i;
+    uint8_t i, t;
 
+    for (i = 0; i < sizeof hacks; ++i) {
+        for (t = 0; t <= MIS_TGT_TURRET; ++t) {
+            if (mission_hack(&m, &c, hacks[i], t)) {
+                printf("up %u.%u odds %u\n", hacks[i], t,
+                       mission_hack_odds(&m, &c));
+                break;
+            }
+        }
+    }
     for (i = 0; i < sizeof order; ++i) {
         if (mission_can(&m, &c, order[i]) && (m.turn & 1) == 0) {
             return order[i];
@@ -91,9 +101,12 @@ static void job(uint8_t n)
         c.story_part = part[n];
     }
 
+    /* A different pair of perks and flaws each job. */
+    campaign_driver_set(&c.driver, "DEX", 1,
+                        (uint16_t)((1u << (n % 5)) | (32u << (n % 4))), 0);
     mission_start(&m, &c);
-    printf("job %u: ram %u mishap %u rule %u rooms %u\n", n, m.ram,
-           c.vehicle.mishap, m.rule, m.def.room_count);
+    printf("job %u: ram %u cut %u rule %u rooms %u\n", n, m.ram,
+           campaign_driver_cut(&c), m.rule, m.def.room_count);
     hack(&r, BJ_CTX_PRE_SCOUT);
     mission_scout(&m, &c, &r);
     printf("scout %u %u mapped %u alert %u\n", r.raw_d20, r.outcome_tier,
@@ -104,7 +117,7 @@ static void job(uint8_t n)
         } else {
             uint8_t a = pick();
 
-            if (mission_is_hack(a)) {
+            if (a == DO_CONSOLE) {
                 hack(&r, BJ_CTX_LIVE_HACK);
                 mission_turn(&m, &c, a, &r);
             } else {

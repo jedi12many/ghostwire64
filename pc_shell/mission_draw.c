@@ -1,0 +1,1066 @@
+/* Drawing the job: the HUD frame, the cam and the netrunner's other pages.
+ * See mission_ui.h. Everyone on the cam is a dot with a name; only the big
+ * threats and defences get an icon; nothing moves but fire, blasts and
+ * hacks. */
+#include "mission_ui.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "gfx.h"
+#include "hub.h"
+#include "hud.h"
+#include "portrait.h"
+
+/* The room on the cam, pane-local. */
+#define ROOM_Y       9
+#define ROOM_H       94
+#define INFO_Y       104
+#define CMD_Y        112
+
+static const char *cond_name[3] = { "MINT", "WORN", "JUNK" };
+
+/* --- small tools ---------------------------------------------------------- */
+
+/* Pane-local text. */
+static void text(int col, int y, const char *s, int color)
+{
+    gfx_text(PANE_X + col * 8, PANE_Y + y, s, color);
+}
+
+static void textf(int col, int y, int color, const char *fmt, ...)
+{
+    char buf[MU_COLS + 1];
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    text(col, y, buf, color);
+}
+
+static void scr(int x, int y, int color, const char *fmt, ...)
+{
+    char buf[UI_COLS + 1];
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    gfx_text(x, y, buf, color);
+}
+
+/* --- the frame ------------------------------------------------------------ */
+
+static void top_bar(const MissionUi *u, const Campaign *c)
+{
+    static const char *title[UI_MODE_COUNT] = {
+        "DOSSIER", "DECK", "MAP", "MISSION CAM"
+    };
+    char right[8];
+
+    if (u->m.story) {
+        snprintf(right, sizeof right, "ACT%u", u->m.story % 10u);
+    } else {
+        snprintf(right, sizeof right, "SEC%u", u->m.def.sec_level % 100u);
+    }
+    hud_top(c, right, u->view == MV_TALLY ? "LEDGER"
+                                          : title[u->tab % UI_MODE_COUNT]);
+}
+
+/* The borders either side of the middle pane; they flash on an alarm. */
+static void borders(const MissionUi *u)
+{
+    int color = C_LBLUE;
+
+    if (u->sh.ui.alert_ticks && ((u->sh.ui.alert_ticks / 6) & 1)) {
+        color = u->sh.ui.alert_color;
+    }
+    hud_borders(color);
+}
+
+static void rail(const MissionUi *u, const Campaign *c)
+{
+    static const char *const key[HUD_TABS] = { "[C]", "[H]", "[M]", "[V]" };
+    static const char *const tab[HUD_TABS] = { "CHAR", "HACK", "MAP", "CAM" };
+    static const uint8_t mode[HUD_TABS] = {
+        UI_MODE_DOSSIER, UI_MODE_HACK, UI_MODE_MAP, UI_MODE_CAM
+    };
+    int i, active = -1;
+
+    for (i = 0; i < HUD_TABS; ++i) {
+        if (u->tab == mode[i]) {
+            active = i;
+        }
+    }
+    if (u->view == MV_TALLY) {             /* the ledger is none of these */
+        active = -1;
+    }
+    hud_rail(c, u->seat_hp,
+             u->tab == UI_MODE_DOSSIER ? u->slot : HUD_NO_SLOT);
+    hud_tabs(key, tab, active);
+}
+
+static void bottom(const MissionUi *u, const Campaign *c)
+{
+    int i;
+
+    gfx_rect(0, HUD_STATUS_Y, SCREEN_W, 8, C_BLUE);
+    gfx_text(0, HUD_STATUS_Y, "MU", C_WHITE);
+    hud_bar(18, HUD_STATUS_Y + 1, 40, 6, u->m.ram, u->m.ram_max, C_CYAN);
+    scr(60, HUD_STATUS_Y, C_WHITE, "%u/%u", u->m.ram, u->m.ram_max);
+    scr(112, HUD_STATUS_Y, C_LGREEN, "EMP:%u", c->items[ITEM_EMP]);
+    scr(168, HUD_STATUS_Y, C_LGREEN, "FRAG:%u", c->items[ITEM_FRAG]);
+    if (u->view == MV_MENU && u->m.phase == MIS_COMBAT) {
+        scr(224, HUD_STATUS_Y, u->paused ? C_YELLOW : C_LGREEN,
+            u->paused ? "PAUSED" : "RUNNING");
+        scr(288, HUD_STATUS_Y, C_WHITE, "%s", mission_ui_speed_name(u));
+    }
+    for (i = 0; i < MU_LOG; ++i) {
+        gfx_text(0, HUD_LOG_Y + i * 8, u->log[i],
+                 i == MU_LOG - 1 ? C_LGREEN : C_LBLUE);
+    }
+}
+
+/* --- the cam -------------------------------------------------------------- */
+
+static void bricks(int x, int y, int w, int h)
+{
+    int i, j;
+
+    gfx_rect(x, y, w, h, C_LBLUE);
+    for (j = 0; j < h; ++j) {
+        for (i = 0; i < w; ++i) {
+            if (j % 4 == 3 || (i + ((j / 4) & 1) * 6) % 12 == 11) {
+                gfx_px(x + i, y + j, C_BLUE);
+            }
+        }
+    }
+}
+
+static void room(const MissionUi *u)
+{
+    int x = PANE_X, y = PANE_Y + ROOM_Y, i, j;
+    int open = u->m.phase == MIS_CLEARED || u->m.phase == MIS_WON;
+
+    for (j = 14; j < ROOM_H - 8; j += 7) {
+        for (i = 6 + j % 11; i < BJ_PANE_W - 6; i += 19) {
+            gfx_px(x + i, y + j, C_DGREY);
+        }
+    }
+    bricks(x, y, BJ_PANE_W, 8);
+    bricks(x, y + ROOM_H - 8, BJ_PANE_W, 8);
+    bricks(x, y + 8, 4, ROOM_H - 16);
+    bricks(x + BJ_PANE_W - 4, y + 8, 4, ROOM_H - 16);
+    /* the way in, and the way on */
+    gfx_rect(x, y + 30, 4, 28, C_BLACK);
+    gfx_rect(x + 1, y + 30, 1, 28, C_YELLOW);
+    gfx_rect(x + BJ_PANE_W - 4, y + 30, 4, 28, open ? C_BLACK : C_MGREY);
+    gfx_rect(x + BJ_PANE_W - 2, y + 30, 1, 28, open ? C_LGREEN : C_DGREY);
+    /* cover */
+    for (i = 0; i < 2; ++i) {
+        int cy = PANE_Y + 26 + i * 34;
+
+        gfx_rect(x + 58, cy, 7, 16, C_MGREY);
+        hud_box(x + 58, cy, 7, 16, C_LGREY);
+    }
+}
+
+/* A dot with cut corners. */
+static void dot(int x, int y, int color)
+{
+    gfx_rect(x - 2, y - 3, 5, 7, color);
+    gfx_rect(x - 3, y - 2, 7, 5, color);
+}
+
+static void cross(int x, int y, int color)
+{
+    int i;
+
+    for (i = -3; i <= 3; ++i) {
+        gfx_px(x + i, y + i, color);
+        gfx_px(x + i, y - i, color);
+    }
+}
+
+/* Flickering over a wrecked machine. */
+static void flames(int x, int y, unsigned clock)
+{
+    int i;
+
+    for (i = -3; i <= 3; ++i) {
+        int h = 2 + (int)((clock / 6 + (unsigned)(i * 5 + 20)) * 7 % 6);
+
+        gfx_rect(x + i, y + 3 - h, 1, h, C_ORANGE);
+        gfx_rect(x + i, y + 3 - h / 2, 1, h / 2, C_YELLOW);
+    }
+}
+
+/* A name under its owner, kept inside the walls. */
+static void label(int x, int y, const char *s, int color)
+{
+    int w = (int)strlen(s) * 8, left = x - w / 2;
+
+    if (left < 5) {
+        left = 5;
+    }
+    if (left + w > BJ_PANE_W - 5) {
+        left = BJ_PANE_W - 5 - w;
+    }
+    gfx_text(PANE_X + left, PANE_Y + y, s, color);
+}
+
+static int boss(const Foe *f)
+{
+    return CORP_ENEMY_TABLE[f->archetype].tier == PG_BOSS_TIER;
+}
+
+/* Everyone's mark first, then every name, so that names stay readable. */
+static void units(const MissionUi *u, const Campaign *c, int names)
+{
+    int i, x, y;
+
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        const SquadMember *s = &c->squad[i];
+        char short_name[9];
+
+        if (!s->level) {
+            continue;
+        }
+        mission_ui_spot((uint8_t)(WHO_SEAT + i), &x, &y);
+        snprintf(short_name, sizeof short_name, "%.8s", s->name);
+        if (names) {
+            label(x, y + 5, short_name, u->seat_hp[i] ? C_LGREEN : C_DGREY);
+        } else if (u->seat_hp[i]) {
+            dot(PANE_X + x, PANE_Y + y, C_LGREEN);
+            hud_bar(PANE_X + x - 6, PANE_Y + y - 6, 13, 2, u->seat_hp[i],
+                campaign_max_hp(s->level),
+                hud_health_color(u->seat_hp[i], campaign_max_hp(s->level)));
+        } else {
+            cross(PANE_X + x, PANE_Y + y, C_RED);
+        }
+    }
+    if (u->m.vip_max) {
+        mission_ui_spot(WHO_VIP, &x, &y);
+        if (names) {
+            label(x, y + 5, "VIP", C_YELLOW);
+        } else if (u->vip_hp) {
+            dot(PANE_X + x, PANE_Y + y, C_YELLOW);
+            hud_bar(PANE_X + x - 6, PANE_Y + y - 6, 13, 2, u->vip_hp,
+                u->m.vip_max, C_YELLOW);
+        } else {
+            cross(PANE_X + x, PANE_Y + y, C_RED);
+        }
+    }
+
+    for (i = 0; i < MIS_FOES; ++i) {
+        const Foe *f = &u->m.foe[i];
+        int up = u->foe_hp[i] != 0, big, color, half;
+
+        if (!f->max_hp) {
+            continue;
+        }
+        mission_ui_spot((uint8_t)(WHO_FOE + i), &x, &y);
+        big = boss(f);
+        half = big ? 8 : 3;
+        color = !up ? C_DGREY : f->frozen ? C_LBLUE
+              : f->blinded ? C_YELLOW : f->is_tech ? C_CYAN : C_LRED;
+        if (names) {
+            label(x, y + half + 2, u->names[i], color);
+            continue;
+        }
+        if (!up) {
+            if (f->is_tech) {
+                flames(PANE_X + x, PANE_Y + y, u->sh.clock);
+            } else {
+                cross(PANE_X + x, PANE_Y + y, C_DGREY);
+            }
+            continue;
+        }
+        if (big) {
+            hud_icon(PANE_X + x - 8, PANE_Y + y - 8,
+                 f->is_tech ? IC_MECH : IC_SKULL, 2, color);
+        } else {
+            dot(PANE_X + x, PANE_Y + y, color);
+        }
+        hud_bar(PANE_X + x - 6, PANE_Y + y - half - 3, 13, 2, u->foe_hp[i],
+            f->max_hp, C_LRED);
+        if (f->frozen) {
+            hud_box(PANE_X + x - half - 2, PANE_Y + y - half - 1,
+                half * 2 + 4, half * 2 + 3, C_LBLUE);
+        }
+    }
+
+    if (u->m.turret_max) {
+        mission_ui_spot(WHO_TURRET, &x, &y);
+        if (!names) {
+            if (u->turret_hp) {
+                hud_icon(PANE_X + x - 8, PANE_Y + y - 8, IC_TURRET, 2,
+                     u->m.turret_ours ? C_LGREEN
+                     : u->m.turret_stun ? C_LBLUE : C_ORANGE);
+                hud_bar(PANE_X + x - 8, PANE_Y + y + 9, 16, 2, u->turret_hp,
+                    u->m.turret_max, C_ORANGE);
+            } else {
+                flames(PANE_X + x, PANE_Y + y, u->sh.clock);
+            }
+        }
+    }
+    if (u->m.console || u->m.uploading) {
+        mission_ui_spot(WHO_CONSOLE, &x, &y);
+        if (names) {
+            label(x, y + 10, u->m.uploading ? "SENDING" : "CONSOLE",
+                  C_LGREEN);
+        } else {
+            hud_icon(PANE_X + x - 8, PANE_Y + y - 8, IC_CONSOLE, 2, C_LGREEN);
+        }
+    }
+    if (!names && u->m.room + 1 == u->m.def.room_count) {
+        /* the vault CPU they came for */
+        hud_icon(PANE_X + 96, PANE_Y + 66, IC_VAULT, 2,
+             u->m.phase == MIS_WON && u->m.vault ? C_LGREEN : C_YELLOW);
+    }
+}
+
+static void line(int x0, int y0, int x1, int y1, int from, int to, int color)
+{
+    int steps = x1 > x0 ? x1 - x0 : x0 - x1;
+    int rise = y1 > y0 ? y1 - y0 : y0 - y1;
+    int i;
+
+    if (rise > steps) {
+        steps = rise;
+    }
+    for (i = from; i <= to && i <= steps; ++i) {
+        if (i >= 0) {
+            int d = steps ? steps : 1;
+
+            gfx_rect(PANE_X + x0 + (x1 - x0) * i / d,
+                     PANE_Y + y0 + (y1 - y0) * i / d, 2, 1, color);
+        }
+    }
+}
+
+static void ring(int x, int y, int r, int color)
+{
+    int i, j;
+
+    for (j = -r - 1; j <= r + 1; ++j) {
+        for (i = -r - 1; i <= r + 1; ++i) {
+            int d = i * i + j * j;
+
+            if (d >= r * r - r && d <= r * r + r) {
+                gfx_px(PANE_X + x + i, PANE_Y + y + j, color);
+            }
+        }
+    }
+}
+
+static void effects(const MissionUi *u)
+{
+    int n, i;
+
+    for (n = 0; n < MU_FX; ++n) {
+        const Fx *f = &u->fx[n];
+        int a = f->age, x = f->x1, y = f->y1;
+
+        switch (f->kind) {
+        case FX_SHOT:
+        case FX_MISS: {
+            int dx = x > f->x0 ? x - f->x0 : f->x0 - x;
+            int dy = y > f->y0 ? y - f->y0 : f->y0 - y;
+            int len = dx > dy ? dx : dy;
+            int head = len * (a + 2) / 9;
+
+            line(f->x0, f->y0, x, y, head - 14, head, f->color);
+            line(f->x0, f->y0, x, y, head - 34, head - 24, f->color);
+            if (a < 4) {                       /* muzzle flash */
+                gfx_rect(PANE_X + f->x0 - 3, PANE_Y + f->y0 - 1, 7, 3,
+                         C_YELLOW);
+                gfx_rect(PANE_X + f->x0 - 1, PANE_Y + f->y0 - 3, 3, 7,
+                         C_WHITE);
+            }
+            if (f->kind == FX_SHOT && a >= 7) {
+                cross(PANE_X + x, PANE_Y + y, a & 2 ? C_WHITE : C_ORANGE);
+            }
+            break;
+        }
+        case FX_RING:
+            ring(x, y, 2 + a, f->color);
+            ring(x, y, 2 + a / 2, C_WHITE);
+            break;
+        case FX_BOOM:
+            if (a < 10) {
+                gfx_rect(PANE_X + x - a, PANE_Y + y - a / 2, a * 2 + 1,
+                         a + 1, C_ORANGE);
+                gfx_rect(PANE_X + x - a / 2, PANE_Y + y - a, a + 1,
+                         a * 2 + 1, C_YELLOW);
+            }
+            for (i = 0; i < 8; ++i) {
+                static const int8_t way[8][2] = {
+                    { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 },
+                    { -1, 0 }, { -1, -1 }, { 0, -1 }, { 1, -1 }
+                };
+
+                gfx_rect(PANE_X + x + way[i][0] * (4 + a / 2),
+                         PANE_Y + y + way[i][1] * (4 + a / 2), 2, 2,
+                         a & 4 ? C_RED : C_ORANGE);
+            }
+            break;
+        case FX_HACK:
+            for (i = 0; i < 10; ++i) {
+                unsigned h = (unsigned)(i * 37 + a / 3 * 61);
+
+                gfx_rect(PANE_X + x - 10 + (int)(h % 21),
+                         PANE_Y + y - 9 + (int)(h / 21 % 19), 2, 1,
+                         i & 1 ? C_WHITE : f->color);
+            }
+            if (a & 4) {
+                hud_box(PANE_X + x - 10, PANE_Y + y - 9, 21, 19, f->color);
+            }
+            break;
+        case FX_FAIL:
+            if (a & 4) {
+                cross(PANE_X + x, PANE_Y + y, f->color);
+                cross(PANE_X + x + 1, PANE_Y + y, f->color);
+                hud_box(PANE_X + x - 9, PANE_Y + y - 8, 19, 17, f->color);
+            }
+            break;
+        case FX_POP:
+            ring(x, y, 2 + a / 2, f->color);
+            break;
+        default:
+            break;
+        }
+    }
+}
+
+/* Quick-hacks on their way: a running line from the door, and how far. */
+static void uploads(const MissionUi *u)
+{
+    int i, x, y, p;
+
+    for (i = 0; i < MIS_UPLOADS; ++i) {
+        const Upload *up = &u->m.up[i];
+        int total, done, len;
+
+        if (!up->action) {
+            continue;
+        }
+        mission_ui_spot(up->target < MIS_FOES
+                            ? (uint8_t)(WHO_FOE + up->target) : WHO_TURRET,
+                        &x, &y);
+        len = x - 3;
+        for (p = (int)(u->sh.clock / 2 % 8); p < len; p += 8) {
+            line(3, 52, x, y, p, p + 2, C_PURPLE);
+        }
+        total = up->time * mission_ui_turn_frames(u);
+        done = (up->time - up->left) * mission_ui_turn_frames(u) + u->frames;
+        hud_bar(PANE_X + x - 9, PANE_Y + y - 12, 19, 3, done, total, C_PURPLE);
+    }
+}
+
+static void target_marks(const MissionUi *u)
+{
+    int x, y, half, i;
+
+    if (u->m.phase != MIS_COMBAT || u->target == MIS_NONE) {
+        return;
+    }
+    mission_ui_spot(u->target < MIS_FOES ? (uint8_t)(WHO_FOE + u->target)
+                                         : WHO_TURRET, &x, &y);
+    half = u->target == MIS_TGT_TURRET || boss(&u->m.foe[u->target]) ? 10 : 6;
+    for (i = 0; i < 4; ++i) {                         /* four corners */
+        int cx = PANE_X + x + (i & 1 ? half : -half);
+        int cy = PANE_Y + y + (i & 2 ? half : -half);
+
+        gfx_rect(i & 1 ? cx - 2 : cx, cy, 3, 1, C_YELLOW);
+        gfx_rect(cx, i & 2 ? cy - 2 : cy, 1, 3, C_YELLOW);
+    }
+}
+
+/* The line between the picture and the commands: what is targeted. */
+static void target_line(const MissionUi *u)
+{
+    const Mission *m = &u->m;
+
+    if (m->phase == MIS_CLEARED) {
+        textf(0, INFO_Y, C_LGREEN, "ROOM CLEAR");
+    } else if (m->phase == MIS_WON) {
+        textf(0, INFO_Y, C_LGREEN, "THE JOB IS DONE");
+    } else if (m->phase == MIS_LOST) {
+        textf(0, INFO_Y, C_LRED, m->aborted ? "THEY'RE PULLING OUT"
+                                            : "THE CREW IS DOWN");
+    } else if (u->target == MIS_TGT_TURRET) {
+        textf(0, INFO_Y, C_ORANGE, ">TURRET HP%u %s", m->turret_hp,
+              m->turret_ours ? "OURS" : m->turret_stun ? "FROZEN" : "");
+    } else if (u->target < MIS_FOES) {
+        const Foe *f = &m->foe[u->target];
+
+        textf(0, INFO_Y, f->is_tech ? C_CYAN : C_LRED, ">%s HP%u AR%u",
+              u->names[u->target], f->hp, f->armor);
+    }
+}
+
+static void commands(MissionUi *u)
+{
+    int rows = u->count < MU_ROWS ? u->count : MU_ROWS;
+    int i;
+
+    if (u->cursor < u->scroll) {
+        u->scroll = u->cursor;
+    }
+    if (u->cursor >= u->scroll + rows) {
+        u->scroll = (uint8_t)(u->cursor - rows + 1);
+    }
+    if (u->scroll + rows > u->count) {
+        u->scroll = (uint8_t)(u->count - rows);
+    }
+    for (i = 0; i < rows; ++i) {
+        int n = u->scroll + i;
+        int color = u->dim[n] ? C_DGREY
+                  : u->cmd[n] == DO_ABORT ? C_LRED : C_WHITE;
+
+        if (n == u->cursor) {
+            gfx_rect(PANE_X, PANE_Y + CMD_Y + i * 8, BJ_PANE_W, 8, C_LBLUE);
+            color = C_BLACK;
+        }
+        text(0, CMD_Y + i * 8, u->label[n], color);
+    }
+}
+
+static void draw_cam(const MissionUi *u, const Campaign *c)
+{
+    const Mission *m = &u->m;
+
+    textf(0, 0, C_WHITE, "R%u/%u %s", m->room + 1u, m->def.room_count,
+          mission_room_name(m));
+    if (m->rule == RULE_TIMED_SWEEP) {
+        textf(21, 0, m->swept ? C_LRED : C_YELLOW,
+              m->swept ? "SWEPT" : "T-%d",
+              MIS_SWEEP_TURNS - m->total_turns);
+    }
+    room(u);
+    units(u, c, 0);
+    uploads(u);
+    effects(u);
+    units(u, c, 1);
+    target_marks(u);
+    if (m->phase == MIS_COMBAT && u->paused && (u->sh.clock / 30 & 1) == 0) {
+        gfx_rect(PANE_X + 40, PANE_Y + ROOM_Y, 48, 8, C_BLACK);
+        text(5, ROOM_Y, "PAUSED", C_YELLOW);
+    }
+    target_line(u);
+}
+
+/* --- the debrief ---------------------------------------------------------- */
+
+/* --- the after-action ledger ---------------------------------------------- */
+
+static void icon(int y, int which, int color)
+{
+    hud_icon(PANE_X, PANE_Y + y, which, 1, color);
+}
+
+static void money(int y, int which, const char *what, uint32_t v, int sign,
+                  int color)
+{
+    icon(y, which, color);
+    textf(2, y, color, "%-16s%c" GLYPH_YEN "%lu", what, sign,
+          (unsigned long)v);
+}
+
+static void ledger_money(const MissionUi *u, const Campaign *c)
+{
+    const Tally *t = &u->tally;
+    uint32_t in = t->pay + t->vault + t->bonus + t->siphon;
+    uint32_t out = t->fixer + t->crew + t->driver + t->expenses + t->medivac;
+    char what[20];
+    int y = 24;
+
+    if (t->pay) {
+        money(y, IC_JOBS, t->hot ? "HOT EXTRACT" : "CONTRACT PAY", t->pay,
+              '+', C_WHITE);
+        y += 8;
+    }
+    if (t->vault) {
+        money(y, IC_VAULT, "FROM THE VAULT", t->vault, '+', C_WHITE);
+        y += 8;
+    }
+    if (t->bonus) {
+        money(y, IC_STAR, "ACT BONUS", t->bonus, '+', C_LGREEN);
+        y += 8;
+    }
+    if (t->siphon) {
+        money(y, IC_BOLT, "PAYDATA SIPHON", t->siphon, '+', C_CYAN);
+        y += 8;
+    }
+    if (t->won || t->hot) {
+        snprintf(what, sizeof what, "FIXER CUT %u%%", t->fixer_pct);
+        money(y, IC_GLASS, what, t->fixer, '-', C_MGREY);
+        snprintf(what, sizeof what, "CREW CUTS %u%%", t->crew_pct);
+        money(y += 8, IC_CREW, what, t->crew, '-', C_MGREY);
+        snprintf(what, sizeof what, "DRIVER %u%%", t->driver_pct);
+        money(y += 8, IC_VAN, what, t->driver, '-', C_MGREY);
+        y += 8;
+    }
+    if (t->expenses) {
+        money(y, IC_VAN, "DRIVER BILL", t->expenses, '-', C_LRED);
+        y += 8;
+    }
+    if (t->downs && t->free_care) {
+        icon(y, IC_KIT, C_LGREEN);
+        textf(2, y, C_LGREEN, "%u DOWN: PATCHED FREE", t->downs);
+        y += 8;
+    } else if (t->downs) {
+        snprintf(what, sizeof what, "MEDIVAC X%u", t->downs);
+        money(y, IC_KIT, what, t->medivac, '-', C_LRED);
+        y += 8;
+    }
+    gfx_rect(PANE_X, PANE_Y + y + 3, BJ_PANE_W, 1, C_DGREY);
+    money(y + 8, IC_CASH, "NET", in >= out ? in - out : out - in,
+          in >= out ? '+' : '-', in >= out ? C_YELLOW : C_LRED);
+    money(y + 16, IC_DISK, "IN THE BANK", c->nuyen, ' ', C_WHITE);
+}
+
+static int gear_icon(uint8_t gear)
+{
+    return PG_GEAR_KIND(gear) == GEAR_WEAPON ? IC_GUN
+         : PG_GEAR_KIND(gear) == GEAR_ARMOR ? IC_ARMOR : IC_DECK;
+}
+
+static int rom_icon(uint8_t rom)
+{
+    return rom <= ROM_SID_GHOST_DUB ? IC_NOTE : IC_CHIP;
+}
+
+static void gear_lines(int y, uint8_t gear)
+{
+    icon(y, gear_icon(gear), C_WHITE);
+    textf(2, y, C_WHITE, "%s", hub_gear_name(gear));
+    textf(2, y + 8, C_MGREY, "TIER %u, %s", PG_GEAR_TIER(gear),
+          cond_name[PG_GEAR_COND(gear) % 3]);
+}
+
+static void ledger_vault(const MissionUi *u)
+{
+    const Tally *t = &u->tally;
+
+    icon(24, IC_VAULT, C_YELLOW);
+    textf(2, 24, C_YELLOW, "THE VAULT RACK");
+    switch (t->cache) {
+    case CACHE_CASH:
+        icon(32, IC_CASH, C_WHITE);
+        textf(2, 32, C_WHITE, "PAYDATA " GLYPH_YEN "%lu",
+              (unsigned long)t->vault);
+        break;
+    case CACHE_MULE:
+        icon(32, IC_VAN, C_WHITE);
+        textf(2, 32, C_WHITE, "NO RAM TO SIPHON IT.");
+        textf(2, 40, C_WHITE, "THE MULE HAULED HALF.");
+        break;
+    case CACHE_GEAR:
+    case CACHE_GEAR_SOLD:
+        gear_lines(32, t->cache_item);
+        if (t->cache == CACHE_GEAR) {
+            textf(2, 48, C_LGREEN, "IN THE STASH");
+        } else {
+            textf(2, 48, C_LRED, "STASH FULL: SOLD");
+        }
+        break;
+    case CACHE_ROM:
+    case CACHE_ROM_SPARE:
+        icon(32, rom_icon(t->cache_item), C_CYAN);
+        textf(2, 32, C_CYAN, "%s", hub_rom_name(t->cache_item));
+        if (t->cache == CACHE_ROM) {
+            textf(2, 40, C_LGREEN, "NOW ON YOUR DECK");
+        } else {
+            textf(2, 40, C_MGREY, "A SPARE: SOLD FOR CASH");
+        }
+        break;
+    default:
+        textf(2, 32, C_MGREY, !t->won ? "LEFT BEHIND."
+              : "NO RAM TO SIPHON IT.");
+        break;
+    }
+}
+
+static void ledger_prize(const MissionUi *u)
+{
+    const Tally *t = &u->tally;
+    int y = 64;
+
+    if (!t->act_done) {
+        return;
+    }
+    icon(y, IC_STAR, C_LGREEN);
+    textf(2, y, C_LGREEN, "ACT %u COMPLETE", t->act_done);
+    y += 8;
+    if (t->prize_rom) {
+        icon(y, rom_icon(t->prize_rom), C_CYAN);
+        textf(2, y, C_CYAN, "%s", hub_rom_name(t->prize_rom));
+        y += 8;
+    }
+    if (t->prize_autorun) {
+        icon(y, IC_CHIP, C_CYAN);
+        textf(2, y, C_CYAN, "AUTORUN.SH V%u.0", t->prize_autorun);
+        y += 8;
+    }
+    if (t->prize_gear) {
+        gear_lines(y, t->prize_gear);
+        y += 16;
+        if (t->prize_sold) {
+            textf(2, y, C_LRED, "STASH FULL: SOLD");
+        }
+    }
+    if (t->prize_care) {
+        icon(y, IC_KIT, C_LGREEN);
+        textf(2, y, C_LGREEN, "FREE TRAUMA CARE");
+    } else if (t->act_done == 3) {
+        textf(2, y, C_LRED, "CAPTIVE FELL: NO CARE");
+    } else if (t->act_done == CAM_ACTS) {
+        textf(2, y, C_YELLOW, "THE STORY IS TOLD.");
+        textf(2, y + 8, C_YELLOW, "CAMPAIGN COMPLETE.");
+    }
+}
+
+static void crew_line(const Tally *t, int y, int which, const char *name,
+                      uint8_t level, int up, int laid)
+{
+    icon(y, which, laid ? C_LRED : up ? C_LGREEN : C_WHITE);
+    textf(2, y, C_WHITE, "%-10s L%u", name, level);
+    if (laid) {
+        textf(16, y, C_LRED, "LAID UP");
+    } else if (t->won) {
+        textf(16, y, C_CYAN, "+%u XP", t->xp);
+    }
+    if (up) {
+        textf(23, y, C_LGREEN, "UP!");
+    }
+}
+
+static void ledger_crew(const MissionUi *u, const Campaign *c)
+{
+    const Tally *t = &u->tally;
+    int i, y = 24;
+
+    crew_line(t, y, IC_RUNNER, c->netrunner.handle, c->netrunner.level,
+              t->levelled & 1, 0);
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        if (t->was[i].level) {
+            y += 8;
+            crew_line(t, y, IC_CREW, t->was[i].name, t->was[i].level,
+                      t->levelled & (2 << i), t->laid & (1 << i));
+        }
+    }
+    crew_line(t, 64, IC_VAN, c->driver.name, c->driver.level, t->driver_up,
+              0);
+    for (i = 0, y = 72; i < DRV_TRAITS; ++i) {
+        uint16_t bit = (uint16_t)(1u << i);
+
+        if (t->driver_new & bit) {
+            textf(0, y, bit & DRV_FLAWS ? C_LRED : C_LGREEN, "%s: %s",
+                  c->driver.name, hub_trait_name(bit));
+            y += 8;
+        }
+    }
+    icon(80, IC_STAR, C_YELLOW);
+    textf(2, 80, C_YELLOW, "STREET CRED %u > %u", t->cred, c->cred);
+    icon(88, IC_BOLT, C_ORANGE);
+    textf(2, 88, C_ORANGE, "TRACE %u%% > %u%%", t->trace, c->trace);
+    if (t->new_act) {
+        icon(96, IC_JOBS, C_LGREEN);
+        textf(2, 96, C_LGREEN, "NEW STORY ON THE BOARD");
+    }
+    if (t->new_district) {
+        /* The corps hold the districts in order. */
+        static const char *const turf[4] = {
+            "KUROGANE", "AETHER", "VANGUARD", "OMNI-BANK"
+        };
+
+        icon(104, IC_STAR, C_LGREEN);
+        textf(2, 104, C_LGREEN, "%s TURF IS OPEN",
+              turf[(t->new_district - 1) & 3]);
+    }
+}
+
+/* One face of up to six, in two columns. */
+static void level_up(int n, const char *name, int kind, int level,
+                     const char *what)
+{
+    int x = (n & 1) * 104, y = 9 + (n / 2) * 34;
+
+    portrait_draw(PANE_X + x, PANE_Y + y, name, kind, 1, C_LGREEN);
+    textf(x / 8 + 5, y + 2, C_WHITE, "%s", name);
+    textf(x / 8 + 5, y + 11, C_LGREEN, "LEVEL %u", level);
+    textf(x / 8 + 5, y + 20, C_MGREY, "%s", what);
+}
+
+static void ledger_levels(const MissionUi *u, const Campaign *c)
+{
+    const Tally *t = &u->tally;
+    int i, n = 0;
+
+    if (t->levelled & 1) {
+        level_up(n++, c->netrunner.handle, FACE_RUNNER, c->netrunner.level,
+                 "RUNNER");
+    }
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        const SquadMember *s = &t->was[i];
+
+        if (s->level && (t->levelled & (2 << i))) {
+            level_up(n++, s->name, FACE_MERC, s->level,
+                     hub_specialty_name(campaign_specialty(s->name)));
+        }
+    }
+    if (t->driver_up) {
+        level_up(n, c->driver.name, FACE_DRIVER, c->driver.level, "DRIVER");
+    }
+}
+
+static void draw_tally(const MissionUi *u, const Campaign *c)
+{
+    static const char *const title[MU_PAGES] = {
+        "THE MONEY", "THE SPOILS", "THE CREW", "LEVEL UP"
+    };
+    static const uint8_t mark[MU_PAGES] = {
+        IC_CASH, IC_VAULT, IC_CREW, IC_STAR
+    };
+    const Tally *t = &u->tally;
+
+    gfx_rect(PANE_X, PANE_Y, BJ_PANE_W, 8, C_BLUE);
+    icon(0, mark[u->page], C_YELLOW);
+    textf(2, 0, C_YELLOW, "%s", title[u->page]);
+    textf(23, 0, C_YELLOW, "%u/%u", u->page + 1, MU_PAGE_COUNT(t));
+    if (u->page == 3) {                  /* the faces take the whole pane */
+        ledger_levels(u, c);
+        return;
+    }
+    textf(0, 8, t->won ? C_LGREEN : C_LRED,
+          t->won ? "JOB DONE" : u->m.aborted ? "YOU PULLED THEM OUT"
+                                             : "THE CREW WENT DOWN");
+    if (u->page == 0) {
+        ledger_money(u, c);
+    } else if (u->page == 1) {
+        ledger_vault(u);
+        ledger_prize(u);
+    } else {
+        ledger_crew(u, c);
+    }
+}
+
+/* --- the other pages ------------------------------------------------------ */
+
+static void portrait(int which, int color)
+{
+    hud_portrait(PANE_X + 2, PANE_Y + 14, which, color);
+}
+
+/* One of ours, in the dossier. */
+static void face(const char *name, int kind, int frame)
+{
+    portrait_draw(PANE_X + 1, PANE_Y + 10, name, kind, 2, frame);
+}
+
+static void draw_dossier(const MissionUi *u, const Campaign *c)
+{
+    int i, y;
+
+    const Mission *m = &u->m;
+    int slot = u->slot;
+
+    textf(0, 0, C_YELLOW, "DOSSIER");
+    textf(9, 0, C_DGREY, "0-5 CREW E:TARGET");
+
+    if (slot == UI_SLOT_DECK) {
+        uint16_t roms = c->deck.roms;
+
+        face(c->netrunner.handle, FACE_RUNNER, C_LBLUE);
+        textf(9, 16, C_WHITE, "%s", c->netrunner.handle);
+        textf(9, 24, C_CYAN, "NETRUNNER L%u", c->netrunner.level);
+        textf(9, 32, C_WHITE, "DECK T%u %s", campaign_deck_tier(c),
+              cond_name[PG_GEAR_COND(c->deck.gear) % 3]);
+        textf(9, 40, C_WHITE, "CPU+%u REF %u", campaign_deck_cpu(c),
+              c->netrunner.ref);
+        textf(0, 80, C_WHITE, "RAM %u/%u MU", m->ram, m->ram_max);
+        textf(0, 88, C_WHITE, "BACKDOOR EDGE +%u", m->scout_bonus);
+        textf(0, 96, C_LGREEN, "QUICK-HACKS LAND %u%%",
+              mission_hack_odds(m, c));
+        textf(0, 104, m->payload ? C_LGREEN : C_DGREY, "PAYLOAD %s",
+              hub_payload_name(m->payload));
+        textf(0, 112, C_CYAN, "LOADED");
+        textf(0, 120, roms & (1u << ROM_IFF_FLIP) ? C_WHITE : C_DGREY,
+              "IFF_FLIP      TURRET");
+        textf(0, 128, roms & (1u << ROM_OPTIC_GLITCH) ? C_WHITE : C_DGREY,
+              "OPTIC_GLITCH  HUMANS");
+        textf(0, 136, roms & (1u << ROM_SERVO_LOCK) ? C_WHITE : C_DGREY,
+              "SERVO_LOCK    MACHINES");
+    } else if (slot == UI_SLOT_DRV) {
+        face(c->driver.name, FACE_DRIVER, C_LBLUE);
+        textf(9, 16, C_WHITE, "%s", c->driver.name);
+        textf(9, 24, C_CYAN, "THE DRIVER");
+        textf(9, 32, C_WHITE, "LEVEL %u/5", c->driver.level);
+        textf(9, 40, C_WHITE, "TAKES %u%%", campaign_driver_cut(c));
+        for (i = 0, y = 80; i < DRV_TRAITS; ++i) {
+            if (c->driver.traits & (1u << i)) {
+                textf(0, y, (1u << i) & DRV_FLAWS ? C_LRED : C_LGREEN, "%s",
+                      hub_trait_name((uint16_t)(1u << i)));
+                y += 8;
+            }
+        }
+    } else if (slot >= 1 && slot <= CAM_SQUAD_MAX) {
+        const SquadMember *s = &c->squad[slot - 1];
+        int max;
+
+        if (!s->level) {
+            portrait(IC_RUNNER, C_DGREY);
+            textf(6, 16, C_DGREY, "OPEN SLOT");
+            return;
+        }
+        max = campaign_max_hp(s->level);
+        face(s->name, FACE_MERC, u->seat_hp[slot - 1] ? C_LBLUE : C_RED);
+        textf(9, 16, C_WHITE, "%s", s->name);
+        textf(9, 24, C_CYAN, "%s", slot <= 2 ? "HOLDS COVER" : "FLANKS");
+        textf(9, 32, C_WHITE, "LEVEL %u/5", s->level);
+        textf(9, 40, C_WHITE, "XP %u", s->xp);
+        textf(9, 48, C_YELLOW, "%s",
+              hub_specialty_name(campaign_specialty(s->name)));
+        textf(0, 80, C_WHITE, "HP %u/%u", u->seat_hp[slot - 1], max);
+        hud_bar(PANE_X + 104, PANE_Y + 81, 100, 6, u->seat_hp[slot - 1], max,
+            hud_health_color(u->seat_hp[slot - 1], max));
+        textf(0, 96, C_CYAN, "WEAPON");
+        textf(8, 96, C_WHITE, "T%u %s", PG_GEAR_TIER(s->weapon),
+              cond_name[PG_GEAR_COND(s->weapon) % 3]);
+        textf(8, 104, C_MGREY, "DMG %u PIERCE %u", campaign_damage(s),
+              campaign_pierce(s));
+        textf(0, 116, C_CYAN, "ARMOR");
+        textf(8, 116, C_WHITE, "T%u %s", PG_GEAR_TIER(s->armor),
+              cond_name[PG_GEAR_COND(s->armor) % 3]);
+        textf(8, 124, C_MGREY, "SOAKS %u", campaign_armor(s));
+        textf(0, 140, C_CYAN, "CUT");
+        textf(8, 140, C_WHITE, "%u%%", campaign_cut_pct(s->level));
+    } else if (u->target < MIS_FOES && m->foe[u->target].max_hp &&
+               m->phase != MIS_SCOUT) {
+        const Foe *f = &m->foe[u->target];
+
+        portrait(boss(f) ? (f->is_tech ? IC_MECH : IC_SKULL)
+                         : (f->is_tech ? IC_BOT : IC_GUARD),
+                 f->is_tech ? C_CYAN : C_LRED);
+        textf(6, 16, C_WHITE, "%s", u->names[u->target]);
+        textf(6, 24, C_CYAN, f->is_tech ? "MACHINE" : "HUMAN");
+        textf(6, 32, C_WHITE, "HP %u/%u", f->hp, f->max_hp);
+        textf(0, 60, C_WHITE, "ARMOR  %u", f->armor);
+        textf(0, 68, C_WHITE, "ATTACK +%u", f->atk);
+        textf(0, 76, C_WHITE, "DAMAGE %u", f->dmg);
+        textf(0, 92, C_YELLOW, "%s", f->frozen ? "FROZEN"
+              : f->blinded ? "BLINDED" : "");
+        textf(0, 104, C_MGREY, f->is_tech ? "SERVO_LOCK STOPS IT"
+                                          : "OPTIC_GLITCH BLINDS THEM");
+    } else if (u->target == MIS_TGT_TURRET && m->turret_max) {
+        portrait(IC_TURRET, C_ORANGE);
+        textf(6, 16, C_WHITE, "CEILING TURRET");
+        textf(6, 24, C_CYAN, "DEFENSE");
+        textf(6, 32, C_WHITE, "HP %u/%u", m->turret_hp, m->turret_max);
+        textf(0, 60, C_MGREY, "IFF_FLIP TURNS IT, THEN IT");
+        textf(0, 68, C_MGREY, "BURNS OUT. SERVO_LOCK");
+        textf(0, 76, C_MGREY, "HOLDS ITS FIRE.");
+    } else {
+        textf(0, 24, C_MGREY, "NOTHING TARGETED.");
+    }
+}
+
+static void draw_map(const MissionUi *u)
+{
+    const Mission *m = &u->m;
+    int i, k;
+
+    textf(0, 0, C_YELLOW, "SITE MAP");
+    for (i = 0; i < m->def.room_count; ++i) {
+        int y = 14 + i * 34;
+        int here = m->phase != MIS_SCOUT && i == m->room;
+        int done = m->phase != MIS_SCOUT &&
+                   (i < m->room || (here && m->phase != MIS_COMBAT &&
+                                    m->phase != MIS_LOST));
+        int known = done || here || ((m->mapped >> i) & 1u);
+        int color = done ? C_LGREEN : here ? C_YELLOW : C_LBLUE;
+        int foes = 0, turret = 0;
+
+        if (m->story) {
+            const StoryRoom *s = &story_map(m->story, m->part)->room[i];
+
+            for (k = 0; k < MIS_FOES && s->foe[k] != MIS_NONE; ++k) {
+                ++foes;
+            }
+            turret = s->turret;
+        } else {
+            foes = m->def.rooms[i].enemy_count;
+            turret = m->def.rooms[i].has_turret;
+        }
+        hud_box(PANE_X + 2, PANE_Y + y, 204, 28, color);
+        if (i) {
+            gfx_rect(PANE_X + 100, PANE_Y + y - 6, 4, 6, C_MGREY);
+        }
+        textf(1, y + 4, color, "%d %s", i + 1,
+              mission_room_name_at(m, (uint8_t)i));
+        if (done) {
+            textf(1, y + 16, C_LGREEN, "CLEARED");
+        } else if (known) {
+            textf(1, y + 16, C_WHITE, "%d DEFENDERS%s", foes,
+                  turret ? " +TURRET" : "");
+        } else {
+            textf(1, y + 16, C_DGREY, "NOT MAPPED");
+        }
+        if (here) {
+            textf(21, y + 4, C_YELLOW, "HERE");
+        } else if (!done && ((m->mapped >> i) & 1u)) {
+            textf(21, y + 4, C_CYAN, "-50%");
+        }
+    }
+}
+
+static void draw_deck(const MissionUi *u, const Campaign *c)
+{
+    textf(0, 0, C_YELLOW, "THE DECK");
+    textf(0, 24, C_WHITE, "THE DASH RUNS HERE: THE");
+    textf(0, 32, C_WHITE, "BACKDOOR, AND THE");
+    textf(0, 40, C_WHITE, "STORY CONSOLES.");
+    textf(0, 56, C_WHITE, "INSIDE, PICK A TARGET ON");
+    textf(0, 64, C_WHITE, "THE CAM AND UPLOAD A HACK.");
+    textf(0, 80, C_LGREEN, "BACKDOOR EDGE  +%u", u->m.scout_bonus);
+    textf(0, 88, C_LGREEN, "HACKS LAND  %u%%", mission_hack_odds(&u->m, c));
+    textf(0, 104, u->m.payload ? C_CYAN : C_DGREY, "PAYLOAD  %s",
+          hub_payload_name(u->m.payload));
+}
+
+/* --- all of it ------------------------------------------------------------ */
+
+void mission_ui_draw(MissionUi *u, const Campaign *c)
+{
+    gfx_noclip();
+    gfx_rect(0, 0, SCREEN_W, SCREEN_H, C_BLACK);
+    mission_ui_commands(u, c);
+    top_bar(u, c);
+    borders(u);
+    rail(u, c);
+    bottom(u, c);
+    if (u->view == MV_HACK) {
+        draw_pane(&u->sh);
+        return;
+    }
+
+    gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);
+    if (u->view == MV_TALLY) {
+        draw_tally(u, c);
+        commands(u);
+    } else if (u->tab == UI_MODE_DOSSIER) {
+        draw_dossier(u, c);
+    } else if (u->tab == UI_MODE_MAP) {
+        draw_map(u);
+    } else if (u->tab == UI_MODE_HACK) {
+        draw_deck(u, c);
+    } else {
+        draw_cam(u, c);
+        commands(u);
+    }
+    gfx_noclip();
+}

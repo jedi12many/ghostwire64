@@ -26,7 +26,12 @@ int main(void)
             hub_recruit(&c, i, &r);
             printf("%s %u\n", r.name, r.level);
         }
-        printf("%u %u\n", hub_driver(&c, 0), hub_driver(&c, 1));
+        for (i = 0; i < HUB_DRIVERS; ++i) {
+            Driver d;
+
+            hub_driver(&c, i, &d);
+            printf("%s %u %u %u\n", d.name, d.level, d.traits, d.hidden);
+        }
         hub_next_day(&c);
     }
     hub_story_offer(&c, &o);

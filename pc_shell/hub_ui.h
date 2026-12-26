@@ -1,6 +1,6 @@
 /*
- * The Dead Drop's screens: menus drawn into the 320x200 VIC-II framebuffer
- * and driven by key presses. No Raylib here, so tests can drive it.
+ * The Dead Drop's screens: menus drawn into the 320x200 VIC-II framebuffer,
+ * in the game's HUD frame, and driven by keys and clicks. No Raylib here, so tests can drive it.
  */
 #ifndef HUB_UI_H
 #define HUB_UI_H
@@ -16,6 +16,16 @@ enum UiScreen {
     SCR_GEAR, SCR_ORDNANCE, SCR_SELL, SCR_GARAGE, SCR_REPAIR, SCR_PATCH,
     SCR_LOADOUT, SCR_RICK, SCR_CREW, SCR_MERC, SCR_PICK, SCR_OPTIONS,
     SCR_MISSION,             /* out on the job: mission_ui.c has it        */
+    SCR_PREP,                /* the job taken: backdoor, kit, roll out     */
+    SCR_INTEL,               /* what the backdoor found                    */
+    SCR_PACK,                /* and what would help against it             */
+    SCR_KIT,                 /* the specialists' gear, at the market       */
+    SCR_DRIVER,              /* who is at the wheel                        */
+    SCR_PHONE,               /* mercs to call back                         */
+    SCR_WHEELS,              /* drivers to call back                       */
+    SCR_PEOPLE,              /* fixers and friends                         */
+    SCR_PAYLOAD,             /* what a full dash installs                  */
+    SCR_RUNNER,              /* the netrunner's own page                   */
     SCR_COUNT
 };
 
@@ -23,18 +33,25 @@ enum { TITLE_PC = 0, TITLE_C64, TITLE_STYLES };
 
 #define UI_LOG_COLS 40
 
+enum Scanlines { SCAN_OFF = 0, SCAN_LIGHT, SCAN_HEAVY, SCAN_COUNT };
+#define WINDOW_MIN  2
+#define WINDOW_MAX  4
+#define WINDOW_DEF  3
+
 typedef struct {
     Campaign c;
     uint8_t screen;
     uint8_t cursor[SCR_COUNT];
     uint8_t scroll;
     uint8_t confirm;         /* row action waiting for a second press       */
+    uint8_t prepping;        /* back from a shop returns to SCR_PREP        */
 
     /* what the current screen is about */
     Offer offer;             /* SCR_BRIEF                                   */
     uint8_t kind;            /* SCR_GEAR and SCR_PICK: GEAR_*               */
     uint8_t cond;            /* SCR_GEAR: condition on sale                 */
     uint8_t seat;            /* SCR_MERC and SCR_PICK                       */
+    uint8_t deck_from;       /* SCR_LOADOUT and a deck pick go back there   */
 
     /* character creation */
     char handle[CAM_NAME_LEN];
@@ -44,7 +61,10 @@ typedef struct {
     /* options, kept beside the save */
     uint8_t title_style;     /* TITLE_*                                     */
     uint8_t title_track;     /* title and hub tune; SFX_ONLY is off         */
-    uint8_t scanlines;
+    uint8_t scanlines;       /* SCAN_*                                      */
+    uint8_t curve;           /* a bowed tube                                */
+    uint8_t border;          /* a Commodore border round the picture        */
+    uint8_t window;          /* pixels to a pixel: WINDOW_MIN..WINDOW_MAX   */
 
     /* what the title screen shows about the saved game */
     uint8_t save_act;        /* 1..5, or 6 when the story is finished       */
@@ -57,7 +77,7 @@ typedef struct {
     uint8_t pad_held;        /* BJ_IN_*, set by the platform every frame,   */
     uint8_t pad_tapped;      /* for the minigame; the tick takes the taps   */
 
-    char log[2][UI_LOG_COLS + 1];
+    char log[3][UI_LOG_COLS + 1];     /* newest last */
     const char *save_path;
     uint16_t new_seed;       /* dice for the next new game                  */
     uint8_t has_save;
@@ -66,6 +86,10 @@ typedef struct {
 } HubApp;
 
 void hub_ui_init(HubApp *app, const char *save_path, uint16_t new_seed);
+/* The next window size, remembered. */
+void hub_ui_next_window(HubApp *app);
+/* The colour of the border round the picture. It flashes with an alarm. */
+uint8_t hub_ui_border(const HubApp *app);
 /* ch matters only for UI_CHAR. */
 void hub_ui_key(HubApp *app, int key, char ch);
 /* A click at framebuffer pixel x, y. */
@@ -75,6 +99,10 @@ void hub_ui_hover(HubApp *app, int x, int y);
 /* Call once per 60 Hz frame. */
 void hub_ui_tick(HubApp *app);
 void hub_ui_draw(HubApp *app);
+/* For tests: whether a row of this screen was cut short, and whether all of
+ * its rows are on show at once. */
+uint8_t hub_ui_clipped(HubApp *app);
+uint8_t hub_ui_all_visible(HubApp *app);
 /* The text of the selected row, for tests. */
 const char *hub_ui_selected(HubApp *app);
 

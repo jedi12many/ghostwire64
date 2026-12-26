@@ -1,0 +1,27 @@
+/*
+ * Faces, for the pages that are about one person: level, traits and gear.
+ * The squad list and the map keep their icons. Each is 32 x 32 in the
+ * machine's sixteen colours, put together from parts picked for the name.
+ * Drawn into the 320x200 framebuffer; no Raylib.
+ */
+#ifndef PORTRAIT_H
+#define PORTRAIT_H
+
+#define PORTRAIT_SIZE 32
+/* The space a portrait takes, frame and all, drawn at a given scale. */
+#define PORTRAIT_BOX(scale) (PORTRAIT_SIZE * (scale) + 2)
+
+enum PortraitKind {
+    FACE_MERC,           /* dressed for the trade that goes with the name */
+    FACE_DRIVER,
+    FACE_RUNNER          /* the netrunner, whose looks follow the handle  */
+};
+
+/* Whether a name has a face picked for it; others get one dealt. */
+int portrait_named(const char *name);
+
+/* x, y is the frame's top left. A frame of C_RED is someone who is down. */
+void portrait_draw(int x, int y, const char *name, int kind, int scale,
+                   int frame);
+
+#endif

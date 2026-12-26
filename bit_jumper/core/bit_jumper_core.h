@@ -183,6 +183,7 @@ typedef struct {
     uint8_t sid_track_id;   /* BJ_SID_*                                     */
     uint16_t contract_pay;  /* a natural 20 siphons a quarter of it         */
     uint16_t prng_seed;     /* track, Sys-Op and dice                       */
+    uint8_t dash;           /* the backdoor: distance decides, no d20       */
 } BitJumperConfig;
 
 typedef struct {
@@ -212,6 +213,7 @@ typedef struct {
     uint16_t bonus_nuyen;      /* natural 20 only                           */
     uint8_t entanglement_used; /* clear has_no_entanglements                */
     uint8_t junk_glitched;     /* JUNK glitch added trace                   */
+    uint8_t reach;             /* a dash: 0..100, how far the data goes     */
 } BitJumperResult;
 
 /* Physics knobs the debug HUD can change mid-run. 8.8 fixed point. */
@@ -310,6 +312,21 @@ void bit_jumper_reset_tuning(void);
 void bit_jumper_default_config(BitJumperConfig *cfg);
 void bit_jumper_init(const BitJumperConfig *cfg);
 void bit_jumper_update(uint8_t input);
+
+/* A dash is marked off in quarters of the bus. */
+#define BJ_MARK_PCT       25
+#define BJ_MARKS          4          /* the last is .BIN itself             */
+#define BJ_HEAD_MAX       25         /* a head start is never more than one */
+
+/* What a dash has earned so far, 0..100: the distance run plus the head
+ * start from the deck and the crew. Only reaching .BIN makes 100. */
+uint8_t bit_jumper_reach(void);
+
+/* The part of that which the deck and the crew gave, in percent. */
+int8_t bit_jumper_head_start(void);
+
+/* What reaching a mark (0..BJ_MARKS) adds to every quick-hack. */
+uint8_t bit_jumper_mark_bonus(uint8_t mark);
 
 /* AUTORUN.SH: resolve without playing. Only before the first tick of a run;
  * returns 1 if it ran. */

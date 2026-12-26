@@ -1,4 +1,4 @@
-# BIT JUMPER. Needs gcc and make (MinGW-w64). "make check6502" also needs cc65.
+# BACKDOOR DASH (bit_jumper). Needs gcc and make (MinGW-w64). "make check6502" also needs cc65.
 #
 #   make            build build/bitjumper.exe
 #   make run        build and play

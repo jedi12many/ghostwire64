@@ -66,7 +66,7 @@ Every procedural or story mission targets one of the **4 Megacorporations**. The
 ### 3.2 Shadow-Market & Garage Contacts
 * **SPARKY (`NPC_SPARKY`) — The Van Mechanic & Rig Welder:** Installs `SIGINT_DISH`, `TRUNK_MAINFRAME`, `FARADAY_HULL`, and `SALVAGE_LOOT_MULE` upgrades, and sells **Weapon Repair Kits (`¥350`)** to restore `JUNK -> WORN -> MINT`.
 * **PATCH (`NPC_PATCH`) — The Cartridge & Software Piracy Dealer:** Sells quick-hack suites (`OPTIC_GLITCH`, `SERVO_LOCK`), counter-daemons, `AUTORUN.SH v2/v3`, and custom **Cyberdeck `.SID` Soundtrack Chips**.
-* **SLICK-RICK (`NPC_RICK`) — Recruitment Bartender:** Rotates the daily hire pool of Mercenaries (`LVL 1–5`) and Wheelmen (`FLAKY ROOKIE`, `CLOSE_SPOT`, `DRIVE_CASUAL`, `NO_ENTANGLEMENTS`).
+* **SLICK-RICK (`NPC_RICK`) — Recruitment Bartender:** Rotates the daily hire pool of Mercenaries (`LVL 1–5`) and three drivers, each showing one perk.
 
 ---
 
@@ -104,7 +104,7 @@ Every procedural or story mission targets one of the **4 Megacorporations**. The
 * **Weapon/Deck Repair Kit (`¥350`):** Upgrades any item one condition step (`JUNK -> WORN` or `WORN -> MINT`).
 
 ### 4.4 Vehicles & Hacking Rigs
-* **Chassis:** `T1 Rust-Bucket Sedan` (`3` Seats, `1` Mod Slot, `¥0` Starter) -> `T2 Reinforced Cargo Van` (`4` Seats, `2` Mod Slots, `¥3,500`) -> `T3 Stealth Command Van` (`4` Seats, `3` Mod Slots, `¥9,000`) -> `T4 Armored APC` (`4` Seats, `4` Mod Slots, `¥18,000`).
+* **Chassis:** `T1 Rust-Bucket Sedan` (`1` Mod Slot, `¥0` Starter) -> `T2 Reinforced Cargo Van` (`2` Mod Slots, `¥3,500`) -> `T3 Stealth Command Van` (`3` Mod Slots, `¥9,000`) -> `T4 Armored APC` (`4` Mod Slots, `¥18,000`).
 * **Mod Slots:** `SIGINT_DISH` (`+2` Scout Signal, `¥1,800`), `TRUNK_MAINFRAME` (`+6 MU` RAM & `-10%` Trace, `¥2,600`), `FARADAY_HULL` (`-25%` Trace & `+1` Scout Signal, `¥2,400`), `SALVAGE_LOOT_MULE` (`50%` physical vault recovery on hack fail, `¥2,200`).
 
 ---

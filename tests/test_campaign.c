@@ -30,8 +30,10 @@ static void test_new_game(void)
           c.netrunner.skill_flags == BJ_SKILL_RIG_JOCKEY, "netrunner");
     CHECK(campaign_deck_tier(&c) == 1 && campaign_roll_mod(c.deck.gear) == -1,
           "starter deck");
-    CHECK(campaign_seats(&c) == 3 && campaign_mod_slots(&c) == 1 &&
-          c.vehicle.wheelman == WHEEL_FLAKY, "sedan");
+    CHECK(campaign_mod_slots(&c) == 1, "sedan");
+    CHECK(!strcmp(c.driver.name, "PIP") && c.driver.level == 1 &&
+          c.driver.traits == DRV_EXTRACT && (c.driver.hidden & DRV_FLAWS),
+          "the rookie at the wheel");
     CHECK(campaign_payroll_pct(&c) == 0, "nobody hired yet");
 
     campaign_new(&c, "", 0, 99, 7);
@@ -45,18 +47,19 @@ static void test_squad(void)
     int i;
 
     campaign_new(&c, "KASUMI", BJ_SKILL_CARRIER_STAB, DIFF_NORMAL, 1);
-    /* The netrunner takes no seat: the sedan holds three mercs. */
+    /* Four mercs, whatever the netrunner drives: they make their own way. */
     CHECK(campaign_hire(&c, "VEX", 3) == 0, "hire");
     CHECK(campaign_hire(&c, "MOTH", 1) == 1, "hire");
     CHECK(campaign_hire(&c, "JUNO", 1) == 2, "hire");
-    CHECK(campaign_hire(&c, "BRAK", 1) == CAM_NO_SEAT, "fourth seat in a sedan");
+    CHECK(campaign_hire(&c, "BRAK", 1) == 3, "fourth, in a sedan");
+    CHECK(campaign_hire(&c, "PIKE", 1) == CAM_NO_SEAT, "fifth");
     CHECK(campaign_hire(&c, "X", 0) == CAM_NO_SEAT, "level 0");
 
     CHECK(c.squad[0].hp == 26 && campaign_attack(3) == 4, "L3 stats");
     CHECK(campaign_damage(&c.squad[0]) == 6 + 1 &&
           campaign_pierce(&c.squad[0]) == 0 &&
           campaign_armor(&c.squad[0]) == 1, "starter kit");
-    CHECK(campaign_payroll_pct(&c) == 14 + 8 + 8, "cut %d",
+    CHECK(campaign_payroll_pct(&c) == 14 + 8 + 8 + 8, "cut %d",
           campaign_payroll_pct(&c));
 
     /* A better rifle: from the stash, and back to it when fired. */
@@ -66,11 +69,11 @@ static void test_squad(void)
     CHECK(campaign_damage(&c.squad[0]) == 10 + 1 &&
           campaign_pierce(&c.squad[0]) == 1 &&
           c.stash[0] == CAM_STARTER_WEAPON, "rifle");
-    CHECK(!campaign_equip(&c, 0, 3), "equipped an empty seat");
     CHECK(campaign_fire(&c, 0), "fire");
     CHECK(c.stash[1] == PG_GEAR(GEAR_WEAPON, 3, 0) && !c.stash[2] &&
           !c.squad[0].level, "kit back");
     CHECK(!campaign_fire(&c, 0), "fired an empty seat");
+    CHECK(!campaign_equip(&c, 0, 0), "equipped an empty slot");
 
     /* A full stash keeps the merc on the books rather than lose kit. */
     CHECK(campaign_equip(&c, 1, 1), "equip");
@@ -81,7 +84,6 @@ static void test_squad(void)
 
     /* Four legends cost 88%, capped at 75. */
     campaign_new(&c, "K", 1, DIFF_NORMAL, 1);
-    c.vehicle.chassis = 2;
     for (i = 0; i < 4; ++i) {
         CHECK(campaign_hire(&c, "ACE", 5) == i, "legend %d", i);
     }
@@ -94,13 +96,13 @@ static void test_rig(void)
     BitJumperConfig cfg;
 
     campaign_new(&c, "K", BJ_SKILL_CARRIER_STAB, DIFF_NORMAL, 1);
-    CHECK(campaign_ram(&c) == 12 && campaign_scout_mod(&c) == -1, "start rig");
-    CHECK(campaign_scale_trace(&c, 25) == 29, "flaky trace");
+    CHECK(campaign_ram(&c) == 12 && campaign_scout_mod(&c) == 0, "start rig");
+    CHECK(campaign_scale_trace(&c, 25) == 25, "no cover, no penalty");
 
     CHECK(campaign_install_mod(&c, VAN_SIGINT_DISH), "mod");
     CHECK(!campaign_install_mod(&c, VAN_FARADAY_HULL), "sedan has one slot");
     c.vehicle.chassis = 3;
-    c.vehicle.wheelman = WHEEL_CLOSE_SPOT;
+    c.driver.traits = DRV_PARKING;
     CHECK(!campaign_install_mod(&c, VAN_SIGINT_DISH), "mod twice");
     CHECK(campaign_install_mod(&c, VAN_TRUNK_MAINFRAME) &&
           campaign_install_mod(&c, VAN_FARADAY_HULL), "mods");
@@ -124,17 +126,204 @@ static void test_rig(void)
           "daemons");
     c.deck.roms |= (1u << ROM_CLOCK_SLIP) | (1u << ROM_PHASE_DASH);
     c.deck.daemon_slots[1] = c.deck.daemon_slots[2] = 1;
-    c.vehicle.mishap = MISHAP_COPS;
     c.difficulty = DIFF_CYBERPSYCHOSIS;
     campaign_hack_config(&c, &cfg, BJ_CTX_LIVE_HACK, 10, 22000);
     CHECK(cfg.daemon_slots[1] && cfg.daemon_slots[2] && cfg.node_dc == 24 &&
-          cfg.van_scout_mod == -2 && cfg.contract_pay == 33000, "live config");
+          cfg.van_scout_mod == 0 && cfg.contract_pay == 33000, "live config");
 
-    c.vehicle.mishap = MISHAP_DEAD_BATTERY;
     c.deck.gear = CAM_STARTER_DECK;
     c.vehicle.mods = 0;
-    c.vehicle.wheelman = WHEEL_FLAKY;
-    CHECK(campaign_ram(&c) == 8, "dead battery");
+    c.driver.traits = DRV_PARKING | DRV_CASUAL | DRV_PLATES;
+    CHECK(campaign_scout_mod(&c) == 4 && campaign_ram(&c) == 12 + 6 &&
+          campaign_scale_trace(&c, 100) == 60, "a full set of perks");
+    /* Flaws take back what the driver added, and never more. */
+    c.driver.traits |= DRV_NODS | DRV_LEADFOOT;
+    CHECK(campaign_scout_mod(&c) == 0 &&
+          campaign_scale_trace(&c, 100) == 100, "flaws");
+    CHECK(campaign_driver_cut(&c) == 4, "L1 cut");
+    c.driver.traits |= DRV_SKIMS;
+    CHECK(campaign_driver_cut(&c) == 4 + DRV_SKIM_PCT, "skimming");
+}
+
+/* A flaw shows at 2 and 4; a perk arrives at 3 and 5. */
+static void test_driver(void)
+{
+    static Campaign c;
+    uint16_t got;
+    int i, perks;
+
+    campaign_new(&c, "K", 1, DIFF_NORMAL, 1);
+    campaign_driver_set(&c.driver, "DEX", 1, DRV_CASUAL,
+                        DRV_SKIMS | DRV_NODS);
+    CHECK(!campaign_driver_has(&c, DRV_SKIMS), "hidden flaws do nothing");
+    CHECK(campaign_driver_gain(&c, 9) == 0 && c.driver.level == 1, "L1");
+    got = campaign_driver_gain(&c, 1);
+    CHECK(c.driver.level == 2 && got == DRV_SKIMS &&
+          c.driver.hidden == DRV_NODS, "first flaw");
+    got = campaign_driver_gain(&c, 15);
+    CHECK(c.driver.level == 3 && got && !(got & ~DRV_PERKS), "second perk");
+    got = campaign_driver_gain(&c, 25);
+    CHECK(c.driver.level == 4 && got == DRV_NODS && !c.driver.hidden,
+          "second flaw");
+    got = campaign_driver_gain(&c, 40);
+    CHECK(c.driver.level == 5 && got && !(got & ~DRV_PERKS), "third perk");
+    for (i = 0, perks = 0; i < 5; ++i) {
+        perks += (c.driver.traits >> i) & 1;
+    }
+    CHECK(perks == 3, "%d perks", perks);
+
+    /* Nothing hidden: levels 2 and 4 bring nothing. */
+    campaign_driver_set(&c.driver, "DEX", 1, DRV_CASUAL, 0);
+    CHECK(campaign_driver_gain(&c, 10) == 0 && c.driver.level == 2, "clean");
+}
+
+/* The backdoor: how far the run gets decides what is learned. */
+static void test_dash(void)
+{
+    static Campaign c, b;
+    static uint8_t buf[CAM_SAVE_MAX];
+    BitJumperConfig cfg;
+    uint16_t len;
+    int v;
+
+    campaign_new(&c, "K", 1, DIFF_NORMAL, 5);
+    CHECK(c.payloads == 1u << PAY_BLACKOUT, "a new deck");
+
+    /* AUTORUN runs to its version's mark, and rolls nothing. */
+    for (v = 1; v <= 3; ++v) {
+        c.deck.autorun_tier = (uint8_t)v;
+        campaign_hack_config(&c, &cfg, BJ_CTX_PRE_SCOUT, 3, 2600);
+        CHECK(cfg.dash, "a dash");
+        bit_jumper_init(&cfg);
+        CHECK(bit_jumper_autorun(), "autorun");
+        CHECK(bj_result.reach == v * BJ_MARK_PCT && !bj_result.raw_d20 &&
+              !bj_result.bonus_nuyen &&
+              bj_result.wave_skill_bonus == bit_jumper_mark_bonus((uint8_t)v) &&
+              !bj_result.ram_discount_pct == (v < 2), "v%d", v);
+    }
+    campaign_hack_config(&c, &cfg, BJ_CTX_LIVE_HACK, 3, 2600);
+    CHECK(!cfg.dash, "a console still rolls");
+
+    /* A head start is what the roll's bonuses were, at most one mark. */
+    c.deck.gear = PG_GEAR(GEAR_DECK, 1, BJ_COND_MINT);
+    campaign_hack_config(&c, &cfg, BJ_CTX_PRE_SCOUT, 3, 2600);
+    bit_jumper_init(&cfg);
+    CHECK(bit_jumper_reach() == 5 * cfg.prog_tier &&
+          bit_jumper_head_start() == 5 * cfg.prog_tier, "a new deck %d",
+          bit_jumper_reach());
+    c.deck.gear = PG_GEAR(GEAR_DECK, 5, BJ_COND_MINT);
+    c.vehicle.mods = VAN_SIGINT_DISH | VAN_FARADAY_HULL;
+    campaign_hack_config(&c, &cfg, BJ_CTX_PRE_SCOUT, 3, 2600);
+    bit_jumper_init(&cfg);
+    CHECK(bit_jumper_reach() == BJ_HEAD_MAX, "capped %d", bit_jumper_reach());
+    c.vehicle.mods = 0;
+    c.deck.gear = PG_GEAR(GEAR_DECK, 1, BJ_COND_JUNK);
+    campaign_hack_config(&c, &cfg, BJ_CTX_PRE_SCOUT, 3, 2600);
+    bit_jumper_init(&cfg);
+    CHECK(bit_jumper_head_start() < 0 && !bit_jumper_reach(), "junk");
+
+    /* What was installed is saved with the job. */
+    c.job.active = 1;
+    c.job.sec = 1;
+    c.job.data = BJ_MARKS;
+    c.job.payload = PAY_BLACKOUT;
+    len = campaign_save(&c, buf, sizeof buf);
+    CHECK(campaign_load(&b, buf, len) == CAM_LOAD_OK &&
+          b.job.payload == PAY_BLACKOUT && b.job.data == BJ_MARKS,
+          "payload saved");
+    c.job.data = BJ_MARKS + 1;
+    len = campaign_save(&c, buf, sizeof buf);
+    CHECK(campaign_load(&b, buf, len) == CAM_LOAD_DAMAGED, "too far");
+}
+
+/* Who you let go, or lose to injury, can be called back. */
+static void test_phone(void)
+{
+    static Campaign c, b;
+    static uint8_t buf[CAM_SAVE_MAX];
+    char name[CAM_NAME_LEN];
+    Driver d;
+    uint8_t rifle = PG_GEAR(GEAR_WEAPON, 3, 0);
+    uint16_t len;
+    int i;
+
+    campaign_new(&c, "K", 1, DIFF_NORMAL, 1);
+    campaign_hire(&c, "VEX", 3);
+    c.squad[0].xp = 30;
+    campaign_stash_add(&c, rifle);
+    campaign_equip(&c, 0, 0);
+
+    /* Let go: level and XP go with them, the rifle stays. */
+    CHECK(campaign_fire(&c, 0), "fire");
+    CHECK(campaign_contacts(&c) == 1 && campaign_knows(&c, "VEX") &&
+          !c.contacts[0].away && c.contacts[0].weapon == CAM_STARTER_WEAPON,
+          "in the phone");
+    CHECK(campaign_call(&c, 1) == CAM_NO_SEAT, "no such number");
+    CHECK(campaign_call(&c, 0) == 0 && !campaign_contacts(&c) &&
+          c.squad[0].level == 3 && c.squad[0].xp == 30 &&
+          c.squad[0].hp == campaign_max_hp(3), "called back");
+
+    /* Laid up: the kit stays behind and they sit out two jobs. */
+    campaign_equip(&c, 1, 0);
+    c.squad[0].weapon = rifle;
+    campaign_lay_up(&c, 0);
+    CHECK(!c.squad[0].level && c.contacts[0].away == CAM_LAID_UP &&
+          c.contacts[0].weapon == CAM_STARTER_WEAPON &&
+          memchr(c.stash, rifle, CAM_STASH_MAX),
+          "laid up");
+    CHECK(campaign_call(&c, 0) == CAM_NO_SEAT, "too soon");
+    campaign_rest(&c);
+    CHECK(campaign_call(&c, 0) == CAM_NO_SEAT, "one job on");
+    campaign_rest(&c);
+    CHECK(campaign_call(&c, 0) == 0 &&
+          c.squad[0].weapon == CAM_STARTER_WEAPON, "back");
+
+    /* With the stash full, it goes with them. */
+    c.squad[0].weapon = rifle;
+    while (campaign_stash_add(&c, rifle)) {
+    }
+    campaign_lay_up(&c, 0);
+    CHECK(c.contacts[0].weapon == rifle, "kit goes along");
+    c.contacts[0].away = 0;
+    CHECK(campaign_call(&c, 0) == 0, "back again");
+    memset(c.stash, 0, sizeof c.stash);
+
+    /* A full crew has no room for them. */
+    campaign_fire(&c, 0);
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        campaign_hire(&c, "A", 1);
+    }
+    CHECK(campaign_call(&c, 0) == CAM_NO_SEAT && campaign_contacts(&c) == 1,
+          "full crew");
+
+    /* A full phone loses the greenest number. */
+    campaign_new(&c, "K", 1, DIFF_NORMAL, 1);
+    for (i = 0; i < CAM_CONTACTS + 1; ++i) {
+        strcpy(name, "M0");
+        name[1] = (char)('A' + i);
+        campaign_hire(&c, name, i == 4 ? 1 : 2);
+        campaign_fire(&c, 0);
+    }
+    CHECK(campaign_contacts(&c) == CAM_CONTACTS && !campaign_knows(&c, "ME") &&
+          campaign_knows(&c, "MA") && campaign_knows(&c, "MM"), "dropped");
+
+    /* Drivers: the old one goes into the phone, and can swap back. */
+    campaign_driver_set(&d, "DEX", 2, DRV_CASUAL, DRV_SKIMS);
+    campaign_new_wheel(&c, &d);
+    CHECK(!strcmp(c.driver.name, "DEX") && campaign_drivers(&c) == 1 &&
+          campaign_knows_driver(&c, "PIP"), "new wheel");
+    CHECK(campaign_call_driver(&c, 0) && !strcmp(c.driver.name, "PIP") &&
+          campaign_knows_driver(&c, "DEX") && c.drivers[0].level == 2 &&
+          c.drivers[0].hidden == DRV_SKIMS, "swap");
+    CHECK(!campaign_call_driver(&c, 1), "no such driver");
+
+    len = campaign_save(&c, buf, sizeof buf);
+    CHECK(campaign_load(&b, buf, len) == CAM_LOAD_OK &&
+          campaign_contacts(&b) == CAM_CONTACTS && campaign_drivers(&b) == 1,
+          "phone saved");
+    c.contacts[0].away = CAM_LAID_UP + 1;
+    len = campaign_save(&c, buf, sizeof buf);
+    CHECK(campaign_load(&b, buf, len) == CAM_LOAD_DAMAGED, "impossible wait");
 }
 
 /* A real hack through the minigame, resolved and applied. */
@@ -149,7 +338,7 @@ static void test_hack_round_trip(void)
         uint32_t nuyen = c.nuyen;
 
         c.trace = 0;
-        campaign_hack_config(&c, &cfg, BJ_CTX_PRE_SCOUT, 3, 2600);
+        campaign_hack_config(&c, &cfg, BJ_CTX_LIVE_HACK, 3, 2600);
         bit_jumper_init(&cfg);
         CHECK(bit_jumper_autorun(), "autorun");
         campaign_apply_hack(&c, &bj_result);
@@ -222,6 +411,126 @@ static void busy_campaign(Campaign *c)
     c->trace = 40;
 }
 
+/* The save's checksum, to make an older save by hand. */
+static uint16_t crc(const uint8_t *p, uint16_t n)
+{
+    uint16_t sum = 0xFFFFu;
+    int bit;
+
+    while (n--) {
+        sum ^= (uint16_t)(*p++ << 8);
+        for (bit = 0; bit < 8; ++bit) {
+            sum = (uint16_t)(sum & 0x8000u ? (sum << 1) ^ 0x1021 : sum << 1);
+        }
+    }
+    return sum;
+}
+
+static void test_old_saves(void)
+{
+    static Campaign a, b;
+    uint8_t buf[CAM_SAVE_MAX];
+    uint16_t len, sum, i;
+
+    busy_campaign(&a);
+    a.perks = PERK_FREE_CARE;
+    a.job.intel = INTEL_DONE | INTEL_MAPPED;
+    a.job.edge = 2;
+    a.items[ITEM_CLOAK] = 1;
+    len = campaign_save(&a, buf, sizeof buf);
+    CHECK(campaign_load(&b, buf, len) == CAM_LOAD_OK &&
+          b.perks == PERK_FREE_CARE, "perks kept");
+    CHECK(b.job.intel == (INTEL_DONE | INTEL_MAPPED) && b.job.edge == 2,
+          "backdoor kept");
+    CHECK(b.items[ITEM_CLOAK] == 1, "kit kept");
+
+    /* Version 6 lacks the dash: what is owned, reached and installed. */
+    len -= 3;
+    buf[4] = 6;
+    buf[5] = (uint8_t)((len - 9) & 0xFF);
+    buf[6] = (uint8_t)((len - 9) >> 8);
+    sum = crc(buf + 9, (uint16_t)(len - 9));
+    buf[7] = (uint8_t)(sum & 0xFF);
+    buf[8] = (uint8_t)(sum >> 8);
+    CHECK(campaign_load(&b, buf, len) == CAM_LOAD_OK &&
+          b.payloads == 1u << PAY_BLACKOUT && b.job.data == 2 &&
+          !b.job.payload, "version 6 loads with a blackout");
+
+    /* Version 5 lacks the phone, at the end: 17 bytes a merc and 18 a
+     * driver. */
+    len -= CAM_CONTACTS * (CAM_NAME_LEN + 6) +
+           CAM_DRIVERS * (CAM_NAME_LEN + 7);
+    buf[4] = 5;
+    buf[5] = (uint8_t)((len - 9) & 0xFF);
+    buf[6] = (uint8_t)((len - 9) >> 8);
+    sum = crc(buf + 9, (uint16_t)(len - 9));
+    buf[7] = (uint8_t)(sum & 0xFF);
+    buf[8] = (uint8_t)(sum >> 8);
+    CHECK(campaign_load(&b, buf, len) == CAM_LOAD_OK &&
+          !campaign_contacts(&b) && !campaign_drivers(&b) &&
+          b.items[ITEM_CLOAK] == 1, "version 5 loads with an empty phone");
+
+    /* Version 4 lacks the last 18 bytes, the driver: there was only a
+     * wheelman byte, after the van's tier and mods. */
+    len -= CAM_NAME_LEN + 7;
+    buf[4] = 4;
+    buf[5] = (uint8_t)((len - 9) & 0xFF);
+    buf[6] = (uint8_t)((len - 9) >> 8);
+    sum = crc(buf + 9, (uint16_t)(len - 9));
+    buf[7] = (uint8_t)(sum & 0xFF);
+    buf[8] = (uint8_t)(sum >> 8);
+    CHECK(campaign_load(&b, buf, len) == CAM_LOAD_OK &&
+          !strcmp(b.driver.name, "PIP") && b.items[ITEM_CLOAK] == 1,
+          "version 4 loads with the rookie");
+    for (i = 9; i + 3 < len; ++i) {
+        if (buf[i] == 4 && buf[i + 1] == VAN_LOOT_MULE && !buf[i + 2] &&
+            !buf[i + 3]) {
+            break;
+        }
+    }
+    CHECK(i + 3 < len, "found the van");
+    buf[i + 2] = 2;                      /* a paid-for DRIVE_CASUAL */
+    sum = crc(buf + 9, (uint16_t)(len - 9));
+    buf[7] = (uint8_t)(sum & 0xFF);
+    buf[8] = (uint8_t)(sum >> 8);
+    CHECK(campaign_load(&b, buf, len) == CAM_LOAD_OK &&
+          b.driver.traits == DRV_CASUAL && !b.driver.hidden,
+          "a paid driver keeps their perk");
+
+    /* Version 3 lacks the last five bytes, the specialists' kit; version 2
+     * also the backdoor; version 1 also the perks. */
+    len -= SPEC_COUNT;
+    buf[4] = 3;
+    buf[5] = (uint8_t)((len - 9) & 0xFF);
+    buf[6] = (uint8_t)((len - 9) >> 8);
+    sum = crc(buf + 9, (uint16_t)(len - 9));
+    buf[7] = (uint8_t)(sum & 0xFF);
+    buf[8] = (uint8_t)(sum >> 8);
+    CHECK(campaign_load(&b, buf, len) == CAM_LOAD_OK &&
+          b.items[ITEM_EMP] == 2 && !b.items[ITEM_CLOAK] &&
+          b.job.edge == 2, "version 3 loads");
+
+    len -= 2;
+    buf[4] = 2;
+    buf[5] = (uint8_t)((len - 9) & 0xFF);
+    buf[6] = (uint8_t)((len - 9) >> 8);
+    sum = crc(buf + 9, (uint16_t)(len - 9));
+    buf[7] = (uint8_t)(sum & 0xFF);
+    buf[8] = (uint8_t)(sum >> 8);
+    CHECK(campaign_load(&b, buf, len) == CAM_LOAD_OK && !b.job.intel &&
+          !b.job.edge && b.perks == PERK_FREE_CARE, "version 2 loads");
+
+    --len;
+    buf[4] = 1;
+    buf[5] = (uint8_t)((len - 9) & 0xFF);
+    buf[6] = (uint8_t)((len - 9) >> 8);
+    sum = crc(buf + 9, (uint16_t)(len - 9));
+    buf[7] = (uint8_t)(sum & 0xFF);
+    buf[8] = (uint8_t)(sum >> 8);
+    CHECK(campaign_load(&b, buf, len) == CAM_LOAD_OK && !b.perks &&
+          b.nuyen == 123456 && b.items[ITEM_EMP] == 2, "version 1 loads");
+}
+
 static void test_saves(void)
 {
     static Campaign a, b, keep;
@@ -280,9 +589,13 @@ int main(void)
     test_new_game();
     test_squad();
     test_rig();
+    test_driver();
+    test_dash();
+    test_phone();
     test_hack_round_trip();
     test_progress();
     test_saves();
+    test_old_saves();
     if (failures) {
         printf("%d checks failed\n", failures);
         return 1;

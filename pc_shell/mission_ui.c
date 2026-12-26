@@ -1,4 +1,5 @@
-/* The job on screen. See mission_ui.h. */
+/* Running the job on screen. See mission_ui.h; the drawing is in
+ * mission_draw.c. */
 #include "mission_ui.h"
 
 #include <stdarg.h>
@@ -6,26 +7,9 @@
 #include <string.h>
 
 #include "gfx.h"
+#include "hud.h"
 #include "sid_audio.h"
 
-#define YEN        GLYPH_YEN
-
-/* Menu rows that are not netrunner actions. */
-enum {
-    GO_SCOUT = DO_COUNT + 1, GO_AUTORUN, GO_BLIND, GO_NEXT, GO_SETTLE,
-    GO_HOME
-};
-
-#define MENU_Y     104       /* pane-local                                 */
-#define FEED_Y      62
-#define FEED_PACE   16       /* frames between lines                       */
-
-static const char *corp_name[CORP_COUNT] = {
-    "KUROGANE", "AETHER-SYNTH", "VANGUARD", "OMNI-BANK"
-};
-static const char *district_name[CORP_COUNT] = {
-    "THE RUST SPRAWL", "NEON BAZAAR", "SILICON FOUNDRY", "THE SPIRE"
-};
 /* Short enough for the cam, in CORP_ENEMY_TABLE order. */
 static const char *foe_name[PG_ARCHETYPES] = {
     "DOCK GUARD", "WELDER-BOT", "ENFORCER", "LOADER-MECH", "HEAVY",
@@ -37,31 +21,54 @@ static const char *foe_name[PG_ARCHETYPES] = {
     "LOBBY GUARD", "TELLER-BOT", "VLT OFFICER", "SEC-WALKER", "VLT SARGE",
     "BIPEDAL", "CAPTAIN"
 };
-static const char *hack_name[DO_COUNT] = {
-    "", "IFF_FLIP.EXE", "OPTIC_GLITCH.SYS", "SERVO_LOCK.BIN", "CONSOLE",
-    "", "", "", ""
-};
+
+/* Frames a turn lasts at each speed, at 60 a second. */
+static const uint16_t turn_frames[MU_SPEEDS] = { 300, 150, 75, 38 };
+static const char *speed_name[MU_SPEEDS] = { "1/2X", "1X", "2X", "4X" };
+
+#define NO_CHOICE  0xFF      /* put the cursor on the top row */
+
+uint16_t mission_ui_turn_frames(const MissionUi *u)
+{
+    return turn_frames[u->speed];
+}
+
+const char *mission_ui_speed_name(const MissionUi *u)
+{
+    return speed_name[u->speed];
+}
+
+const char *mission_ui_hack_name(uint8_t action)
+{
+    return action == DO_IFF ? "IFF_FLIP"
+         : action == DO_OPTIC ? "OPTIC_GLITCH"
+         : action == DO_SERVO ? "SERVO_LOCK" : "CONSOLE";
+}
+
+void mission_ui_spot(uint8_t who, int *x, int *y)
+{
+    /* The crew come in from the left: two in cover, two out on the flanks.
+     * The captive waits behind them; the defenders hold the right. */
+    static const int16_t at[WHO_CONSOLE + 1][2] = {
+        { 44, 34 }, { 44, 68 }, { 80, 24 }, { 80, 82 },
+        { 16, 52 },
+        { 156, 24 }, { 180, 43 }, { 156, 62 }, { 180, 81 },
+        { 192, 16 }, { 100, 46 }
+    };
+
+    *x = at[who][0];
+    *y = at[who][1];
+}
 
 /* --- words ---------------------------------------------------------------- */
 
-static void ui_say(MissionUi *u, const char *fmt, ...)
-{
-    UiState *ui = &u->sh.ui;
-    va_list ap;
-
-    memcpy(ui->log[0], ui->log[1], sizeof ui->log[0]);
-    va_start(ap, fmt);
-    vsnprintf(ui->log[1], sizeof ui->log[1], fmt, ap);
-    va_end(ap);
-}
-
-static void feed(MissionUi *u, const char *fmt, ...)
+static void say(MissionUi *u, const char *fmt, ...)
 {
     va_list ap;
 
-    memmove(u->feed[0], u->feed[1], sizeof u->feed[0] * (MU_FEED_LINES - 1));
+    memmove(u->log[0], u->log[1], sizeof u->log[0] * (MU_LOG - 1));
     va_start(ap, fmt);
-    vsnprintf(u->feed[MU_FEED_LINES - 1], sizeof u->feed[0], fmt, ap);
+    vsnprintf(u->log[MU_LOG - 1], sizeof u->log[0], fmt, ap);
     va_end(ap);
 }
 
@@ -82,245 +89,511 @@ static void remember_names(MissionUi *u)
     }
 }
 
+static const char *foe_called(const MissionUi *u, uint8_t slot)
+{
+    return slot < MIS_FOES ? u->names[slot] : "TURRET";
+}
+
 static const char *seat_name(const Campaign *c, uint8_t seat, char *buf)
 {
     if (seat == MIS_VIP) {
         return "CAPTIVE";
     }
-    snprintf(buf, 7, "%.6s", c->squad[seat].name);
+    snprintf(buf, 9, "%.8s", c->squad[seat].name);
     return buf;
 }
 
+/* --- what the cam has seen ------------------------------------------------ */
+
+static void catch_up(MissionUi *u, const Campaign *c)
+{
+    int i;
+
+    for (i = 0; i < MIS_FOES; ++i) {
+        u->foe_hp[i] = u->m.foe[i].hp;
+    }
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        u->seat_hp[i] = c->squad[i].level ? c->squad[i].hp : 0;
+    }
+    u->turret_hp = u->m.turret_hp;
+    u->vip_hp = u->m.vip_hp;
+}
+
+static void take_off(uint8_t *hp, uint8_t dmg)
+{
+    *hp = *hp > dmg ? (uint8_t)(*hp - dmg) : 0;
+}
+
+static uint8_t *seen_seat(MissionUi *u, uint8_t seat)
+{
+    return seat == MIS_VIP ? &u->vip_hp : &u->seat_hp[seat];
+}
+
+/* --- effects -------------------------------------------------------------- */
+
+static void effect(MissionUi *u, uint8_t kind, uint8_t from, uint8_t to,
+                   int color)
+{
+    static const uint8_t life[] = { 0, 14, 14, 20, 26, 36, 36, 12 };
+    int i, x0, y0, x1, y1, use = 0;
+
+    for (i = 0; i < MU_FX; ++i) {
+        if (!u->fx[i].kind) {
+            use = i;
+            break;
+        }
+        if (u->fx[i].age > u->fx[use].age) {
+            use = i;                      /* or push out the oldest */
+        }
+    }
+    mission_ui_spot(from, &x0, &y0);
+    mission_ui_spot(to, &x1, &y1);
+    if (kind == FX_MISS) {                /* past the ear */
+        x1 += x1 > x0 ? 10 : -10;
+        y1 -= 7;
+    }
+    u->fx[use].kind = kind;
+    u->fx[use].age = 0;
+    u->fx[use].life = life[kind];
+    u->fx[use].color = (uint8_t)color;
+    u->fx[use].x0 = (int16_t)x0;
+    u->fx[use].y0 = (int16_t)y0;
+    u->fx[use].x1 = (int16_t)x1;
+    u->fx[use].y1 = (int16_t)y1;
+}
+
+static uint8_t who_seat(uint8_t seat)
+{
+    return seat == MIS_VIP ? WHO_VIP : (uint8_t)(WHO_SEAT + seat);
+}
+
+static uint8_t who_target(uint8_t target)
+{
+    return target < MIS_FOES ? (uint8_t)(WHO_FOE + target) : WHO_TURRET;
+}
+
+/* One thing that happened: the line, the picture and the noise. */
 static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
 {
-    char who[8];
-    const char *foe;
+    char who[10];
+    uint8_t i;
 
     switch (e->type) {
     case EV_SHOT:
-        feed(u, "%s HITS %s -%u", seat_name(c, e->a, who), u->names[e->b],
-             e->v);
+        say(u, "%s HITS %s -%u", seat_name(c, e->a, who), u->names[e->b],
+            e->v);
+        take_off(&u->foe_hp[e->b], e->v);
+        effect(u, FX_SHOT, who_seat(e->a), who_target(e->b), C_YELLOW);
+        sid_audio_sfx(SID_SFX_SHOT);
         break;
     case EV_MISS:
-        feed(u, "%s MISSES", seat_name(c, e->a, who));
+        say(u, "%s MISSES", seat_name(c, e->a, who));
+        effect(u, FX_MISS, who_seat(e->a), who_target(e->b), C_MGREY);
+        sid_audio_sfx(SID_SFX_SHOT);
         break;
     case EV_JAM:
-        feed(u, "%s: GUN JAMMED", seat_name(c, e->a, who));
+        say(u, "%s: GUN JAMMED", seat_name(c, e->a, who));
         break;
     case EV_EMP:
-        feed(u, "%s: EMP ON %s", seat_name(c, e->a, who), u->names[e->b]);
+        say(u, "%s: EMP ON %s", seat_name(c, e->a, who), u->names[e->b]);
+        take_off(&u->foe_hp[e->b], e->v);
+        effect(u, FX_RING, who_seat(e->a), who_target(e->b), C_LBLUE);
+        sid_audio_sfx(SID_SFX_EXPLODE);
         break;
     case EV_FRAG:
-        feed(u, "%s: FRAG OUT!", seat_name(c, e->a, who));
+        say(u, "%s: FRAG OUT!", seat_name(c, e->a, who));
+        for (i = 0; i < MIS_FOES; ++i) {
+            if (u->foe_hp[i]) {
+                take_off(&u->foe_hp[i], e->v);
+                effect(u, FX_BOOM, who_seat(e->a), who_target(i), C_ORANGE);
+            }
+        }
+        sid_audio_sfx(SID_SFX_EXPLODE);
         break;
     case EV_SHOT_TURRET:
-        feed(u, "%s HITS TURRET -%u", seat_name(c, e->a, who), e->v);
+        say(u, "%s HITS TURRET -%u", seat_name(c, e->a, who), e->v);
+        take_off(&u->turret_hp, e->v);
+        effect(u, FX_SHOT, who_seat(e->a), WHO_TURRET, C_YELLOW);
+        sid_audio_sfx(SID_SFX_SHOT);
         break;
     case EV_FOE_DOWN:
-        feed(u, "%s DOWN", u->names[e->b]);
+        say(u, "%s DOWN", u->names[e->b]);
+        u->foe_hp[e->b] = 0;
+        effect(u, FX_POP, who_target(e->b), who_target(e->b), C_WHITE);
         break;
     case EV_TURRET_DOWN:
-        feed(u, "TURRET DESTROYED");
+        say(u, "TURRET DESTROYED");
+        u->turret_hp = 0;
+        effect(u, FX_BOOM, WHO_TURRET, WHO_TURRET, C_ORANGE);
+        sid_audio_sfx(SID_SFX_EXPLODE);
         break;
     case EV_FOE_HIT:
-        feed(u, "%s HITS %s -%u", u->names[e->a], seat_name(c, e->b, who),
-             e->v);
+        say(u, "%s HITS %s -%u", u->names[e->a], seat_name(c, e->b, who),
+            e->v);
+        take_off(seen_seat(u, e->b), e->v);
+        effect(u, FX_SHOT, who_target(e->a), who_seat(e->b), C_LRED);
+        sid_audio_sfx(SID_SFX_SHOT);
         break;
     case EV_FOE_MISS:
-        feed(u, "%s MISSES", u->names[e->a]);
+        say(u, "%s MISSES", u->names[e->a]);
+        effect(u, FX_MISS, who_target(e->a), who_seat(e->b), C_MGREY);
+        sid_audio_sfx(SID_SFX_SHOT);
         break;
     case EV_TURRET_HIT:
-        feed(u, "TURRET HITS %s -%u", seat_name(c, e->b, who), e->v);
+        say(u, "TURRET HITS %s -%u", seat_name(c, e->b, who), e->v);
+        take_off(seen_seat(u, e->b), e->v);
+        effect(u, FX_SHOT, WHO_TURRET, who_seat(e->b), C_LRED);
+        sid_audio_sfx(SID_SFX_SHOT);
         break;
     case EV_SEAT_DOWN:
-        feed(u, "%s IS DOWN!", seat_name(c, e->b, who));
-        ui_say(u, "%s IS DOWN!", seat_name(c, e->b, who));
+        say(u, "%s IS DOWN!", seat_name(c, e->b, who));
+        *seen_seat(u, e->b) = 0;
+        effect(u, FX_POP, who_seat(e->b), who_seat(e->b), C_LRED);
         flash(u, C_LRED);
         break;
-    case EV_HACK_OK:
-        feed(u, "HACK LANDS: %s", hack_name[e->v]);
-        ui_say(u, "%s LANDED. TRACE %u%%.", hack_name[e->v], c->trace);
+    case EV_PAYLOAD:
+        say(u, "PAYLOAD: %s.PKG!", hub_payload_name(e->a));
+        flash(u, C_CYAN);
+        sid_audio_sfx(SID_SFX_DASH);
+        break;
+    case EV_SEALED:
+        say(u, "%s IS SEALED OUT.", u->names[e->b]);
+        u->foe_hp[e->b] = 0;
+        effect(u, FX_RING, who_target(e->b), who_target(e->b), C_CYAN);
+        break;
+    case EV_REVIVE:
+        say(u, e->a ? "%s IS PATCHED UP." : "MEDIC: %s IS BACK UP!",
+            seat_name(c, e->b, who));
+        *seen_seat(u, e->b) = e->v;
+        effect(u, FX_RING, who_seat(e->b), who_seat(e->b), C_LGREEN);
         flash(u, C_LGREEN);
         break;
+    case EV_HACK_OK:
+        flash(u, C_LGREEN);
+        sid_audio_sfx(SID_SFX_DASH);
+        if (e->v == DO_CONSOLE) {
+            say(u, "CONSOLE BREACHED. TRACE %u%%.", c->trace);
+            effect(u, FX_HACK, WHO_CONSOLE, WHO_CONSOLE, C_LGREEN);
+            break;
+        }
+        say(u, "%s ON %s: %u, IN!", mission_ui_hack_name(e->v),
+            foe_called(u, e->a), e->b);
+        effect(u, FX_HACK, who_target(e->a), who_target(e->a), C_LGREEN);
+        break;
     case EV_HACK_FAIL:
-        feed(u, "DENIED: %s", hack_name[e->v]);
-        ui_say(u, "%s DENIED. TRACE %u%%.", hack_name[e->v], c->trace);
         flash(u, C_LRED);
+        sid_audio_sfx(SID_SFX_GLITCH);
+        if (e->v == DO_CONSOLE) {
+            say(u, "CONSOLE DENIED. TRACE %u%%.", c->trace);
+            effect(u, FX_FAIL, WHO_CONSOLE, WHO_CONSOLE, C_LRED);
+            break;
+        }
+        say(u, "%s ON %s: %u, DENIED", mission_ui_hack_name(e->v),
+            foe_called(u, e->a), e->b);
+        effect(u, FX_FAIL, who_target(e->a), who_target(e->a), C_LRED);
+        break;
+    case EV_HACK_LOST:
+        say(u, "%s IS GONE. RAM RETURNED.", foe_called(u, e->a));
         break;
     case EV_TURNCOAT:
-        foe = e->b < MIS_FOES ? u->names[e->b] : "NOBODY";
-        feed(u, "TURRET TURNS ON %s", foe);
+        say(u, "OUR TURRET HITS %s -%u", u->names[e->b], e->v);
+        take_off(&u->foe_hp[e->b], e->v);
+        effect(u, FX_SHOT, WHO_TURRET, who_target(e->b), C_LGREEN);
+        sid_audio_sfx(SID_SFX_SHOT);
         break;
     case EV_WAVE:
         snprintf(u->names[e->b], sizeof u->names[0], "%s",
                  foe_name[u->m.foe[e->b].archetype]);
-        feed(u, "BACKUP: %s", u->names[e->b]);
+        u->foe_hp[e->b] = u->m.foe[e->b].hp;
+        say(u, "BACKUP: %s", u->names[e->b]);
         break;
     case EV_SWEEP:
-        feed(u, "SWEEPERS! TRACE +%d", MIS_SWEEP_TRACE);
-        ui_say(u, "CORPORATE SWEEPERS ARE ON SITE.");
+        say(u, "CORPORATE SWEEPERS! TRACE +%d", MIS_SWEEP_TRACE);
         flash(u, C_LRED);
         break;
     case EV_UPLINK:
-        feed(u, "UPLOAD COMPLETE");
+        say(u, "UPLOAD COMPLETE");
         flash(u, C_LGREEN);
         break;
     case EV_PHASE_TWO:
-        feed(u, "THE ARCHITECT WAKES");
-        ui_say(u, "BLACK ICE ARCHITECT ON THE LINE: SEC 10.");
+        say(u, "BLACK ICE ARCHITECT ON THE LINE: SEC 10");
         flash(u, C_PURPLE);
         break;
     case EV_ROOM_CLEAR:
-        feed(u, "ROOM CLEAR");
+        say(u, "ROOM CLEAR");
         break;
     case EV_VAULT:
-        feed(u, e->v == 1 ? "VAULT CPU SIPHONED" : "LOOT-MULE HAULS HALF");
+        say(u, e->v == 1 ? "VAULT CPU SIPHONED" : "LOOT-MULE HAULS HALF");
         break;
     case EV_WIPE:
-        feed(u, "THE CREW IS DOWN");
-        ui_say(u, "NO ONE IS ANSWERING.");
+        say(u, "THE CREW IS DOWN. NO ONE ANSWERS.");
         flash(u, C_LRED);
         break;
     case EV_ABORT:
-        feed(u, "PULLING THEM OUT");
+        say(u, "PULLING THEM OUT");
         break;
     default:
         break;
     }
 }
 
-/* --- the rails ------------------------------------------------------------ */
-
-static void rails(MissionUi *u, const Campaign *c)
+static void tell_next(MissionUi *u, const Campaign *c)
 {
-    static const char *wheel[] = { "ROOKIE", "PARKED", "COOL", "ALERT" };
-    UiState *ui = &u->sh.ui;
-    int i;
-
-    ui->level = c->netrunner.level;
-    ui->rep = c->cred > 255 ? 255 : (uint8_t)c->cred;
-    if (c->nuyen < 100000u) {
-        snprintf(u->purse, sizeof u->purse, YEN "%u",
-                 (unsigned)(c->nuyen % 100000u));
-    } else {
-        snprintf(u->purse, sizeof u->purse, YEN "%uK",
-                 (unsigned)(c->nuyen / 1000u % 10000u));
+    tell(u, c, &u->m.event[u->shown++]);
+    if (u->shown >= u->m.events) {
+        catch_up(u, c);
     }
-    u->sh.nuyen_text = u->purse;
-    if (u->m.story) {
-        snprintf(ui->arc, sizeof ui->arc, "ACT:%u", u->m.story % 10u);
-    } else {
-        snprintf(ui->arc, sizeof ui->arc, "SEC%u", u->m.def.sec_level % 100u);
-    }
-    ui->trace_pct = c->trace;
-    ui->mu_used = u->m.ram;
-    ui->mu_max = u->m.ram_max;
-    ui->cool = c->items[ITEM_EMP];
-    ui->cap = c->items[ITEM_RAM_BATTERY];
-    u->sh.cool_label = "EMP";
-    u->sh.cap_label = "BAT";
-    u->sh.result_hint = "UP/FIRE: CONTINUE";
-    u->sh.cfg.deck_tier = campaign_deck_tier(c);
-    u->sh.cfg.deck_cpu = campaign_deck_cpu(c);
-    u->sh.cfg.deck_condition = PG_GEAR_COND(c->deck.gear);
-
-    memset(ui->crew, 0, sizeof ui->crew);
-    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
-        const SquadMember *s = &c->squad[i];
-        UiRunner *r = &ui->crew[i];
-
-        if (!s->level) {
-            snprintf(r->name, sizeof r->name, "--");
-            snprintf(r->intent, sizeof r->intent, "EMPTY");
-            continue;
-        }
-        snprintf(r->name, sizeof r->name, "%.5s", s->name);
-        r->hp = s->hp;
-        r->hp_max = campaign_max_hp(s->level);
-        snprintf(r->intent, sizeof r->intent,
-                 u->m.phase == MIS_SCOUT ? "READY" : i < 2 ? "COVER" : "FLANK");
-    }
-    snprintf(ui->crew[4].name, sizeof ui->crew[4].name, "DRV");
-    snprintf(ui->crew[4].intent, sizeof ui->crew[4].intent, "%s",
-             c->vehicle.mishap == MISHAP_COPS ? "COPS!"
-             : c->vehicle.mishap ? "OOPS" : wheel[c->vehicle.wheelman]);
-    ui->crew[4].hp = ui->crew[4].hp_max = 6;
 }
 
-/* --- the menu ------------------------------------------------------------- */
+static void finish_playback(MissionUi *u, const Campaign *c)
+{
+    while (u->shown < u->m.events) {
+        tell_next(u, c);
+    }
+    catch_up(u, c);
+}
 
-static void item(MissionUi *u, int id, const char *fmt, ...)
+/* --- targets -------------------------------------------------------------- */
+
+static uint8_t standing(const MissionUi *u, uint8_t target)
+{
+    if (target == MIS_TGT_TURRET) {
+        return u->m.turret_hp != 0;
+    }
+    return target < MIS_FOES && u->m.foe[target].hp != 0;
+}
+
+static void keep_target(MissionUi *u)
+{
+    uint8_t i;
+
+    if (standing(u, u->target)) {
+        return;
+    }
+    u->target = MIS_NONE;
+    for (i = 0; i <= MIS_TGT_TURRET; ++i) {
+        if (standing(u, i)) {
+            u->target = i;
+            u->chosen = NO_CHOICE;
+            return;
+        }
+    }
+}
+
+static void aim(MissionUi *u, uint8_t target)
+{
+    if (u->target != target && standing(u, target)) {
+        u->target = target;
+        u->chosen = NO_CHOICE;
+        u->confirm = 0;
+    }
+}
+
+static void cycle_target(MissionUi *u, int step)
+{
+    int i, t = u->target <= MIS_TGT_TURRET ? u->target : 0;
+
+    for (i = 0; i <= MIS_TGT_TURRET; ++i) {
+        t = (t + step + MIS_TGT_TURRET + 1) % (MIS_TGT_TURRET + 1);
+        if (standing(u, (uint8_t)t)) {
+            aim(u, (uint8_t)t);
+            return;
+        }
+    }
+}
+
+/* --- the command list ----------------------------------------------------- */
+
+static void row(MissionUi *u, int cmd, int dim, const char *fmt, ...)
 {
     va_list ap;
 
-    if (u->count >= MU_ITEMS) {
+    if (u->count >= MU_CMDS) {
         return;
     }
-    u->item[u->count] = (uint8_t)id;
+    u->cmd[u->count] = (uint8_t)cmd;
+    u->dim[u->count] = (uint8_t)dim;
     va_start(ap, fmt);
     vsnprintf(u->label[u->count], sizeof u->label[0], fmt, ap);
     va_end(ap);
     ++u->count;
 }
 
-static void build_menu(MissionUi *u, const Campaign *c)
+/* A quick-hack that fits this target, whether or not it can go right now. */
+static int fits(const MissionUi *u, const Campaign *c, uint8_t action)
 {
-    const Mission *m = &u->m;
-    uint8_t a;
+    static const uint8_t rom[] = {
+        0, ROM_IFF_FLIP, ROM_OPTIC_GLITCH, ROM_SERVO_LOCK
+    };
 
+    if (!(c->deck.roms & (1u << rom[action]))) {
+        return 0;
+    }
+    if (u->target == MIS_TGT_TURRET) {
+        return action != DO_OPTIC && !u->m.turret_ours;
+    }
+    if (u->target >= MIS_FOES) {
+        return 0;
+    }
+    return action == (u->m.foe[u->target].is_tech ? DO_SERVO : DO_OPTIC);
+}
+
+static int uploading_to(const MissionUi *u, uint8_t target)
+{
+    int i;
+
+    for (i = 0; i < MIS_UPLOADS; ++i) {
+        if (u->m.up[i].action && u->m.up[i].target == target) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int any_fit(const MissionUi *u, const Campaign *c)
+{
+    return fits(u, c, DO_IFF) || fits(u, c, DO_SERVO) ||
+           fits(u, c, DO_OPTIC);
+}
+
+/* Why there is nothing to upload to this target. */
+static const char *no_hack(const MissionUi *u)
+{
+    if (u->target == MIS_TGT_TURRET) {
+        return u->m.turret_ours ? "THE TURRET IS YOURS" : "NO ROM FOR A TURRET";
+    }
+    return u->m.foe[u->target].is_tech ? "NO SERVO_LOCK ROM"
+                                       : "NO OPTIC_GLITCH ROM";
+}
+
+void mission_ui_commands(MissionUi *u, const Campaign *c)
+{
+    static const uint8_t hacks[] = { DO_IFF, DO_SERVO, DO_OPTIC };
+    const Mission *m = &u->m;
+    const char *queued;
+    int i;
+
+    if (u->view == MV_MENU && m->phase == MIS_COMBAT) {
+        keep_target(u);
+    }
     u->count = 0;
     if (u->view == MV_TALLY) {
-        item(u, GO_HOME, "BACK TO THE DEAD DROP");
-    } else if (m->phase == MIS_SCOUT) {
-        item(u, GO_SCOUT, "JACK IN: SCOUT THE SITE");
-        if (c->deck.autorun_tier) {
-            item(u, GO_AUTORUN, "AUTORUN.SH V%u.0 SCOUT",
-                 c->deck.autorun_tier);
+        static const char *const turn[MU_PAGES - 1] = {
+            "NEXT: THE SPOILS", "NEXT: THE CREW", "NEXT: WHO LEVELLED UP"
+        };
+        int pages = MU_PAGE_COUNT(&u->tally);
+        const char *next = u->page + 1 < pages ? turn[u->page]
+                                               : "BACK TO THE MONEY";
+
+        /* Enter reads the ledger through, then goes home. */
+        if (u->page + 1 < pages) {
+            row(u, CMD_PAGE, 0, "%s", next);
+            row(u, CMD_HOME, 0, "BACK TO THE DEAD DROP");
+        } else {
+            row(u, CMD_HOME, 0, "BACK TO THE DEAD DROP");
+            row(u, CMD_PAGE, 0, "%s", next);
         }
-        item(u, GO_BLIND, "SEND THEM IN BLIND");
-    } else if (m->phase == MIS_CLEARED) {
-        item(u, GO_NEXT, "PUSH ON TO THE NEXT ROOM");
     } else if (m->phase == MIS_WON || m->phase == MIS_LOST) {
-        item(u, GO_SETTLE, "DEBRIEF AND SETTLE UP");
+        row(u, CMD_SETTLE, 0, "DEBRIEF AND SETTLE UP");
     } else {
-        for (a = 0; a < DO_COUNT; ++a) {
-            if (!mission_can(m, c, a)) {
-                continue;
+        if (m->phase == MIS_CLEARED) {
+            row(u, CMD_NEXT, 0, "PUSH ON TO THE NEXT ROOM");
+        } else {
+            if (uploading_to(u, u->target)) {
+                row(u, CMD_NOTE, 1, "UPLOADING...");
+            } else if (u->target != MIS_NONE && !any_fit(u, c)) {
+                row(u, CMD_NOTE, 1, "%s", no_hack(u));
             }
-            switch (a) {
-            case DO_WATCH:
-                item(u, a, m->uploading ? "HOLD THE LINK" : "WATCH THE CAM");
-                break;
-            case DO_IFF:
-            case DO_OPTIC:
-            case DO_SERVO:
-                item(u, a, "%-18s%2u MU", hack_name[a], mission_cost(m, a));
-                break;
-            case DO_CONSOLE:
-                item(u, a, m->rule == RULE_BOSS ? "DUEL THE ARCHITECT"
-                                                : "JACK INTO THE CONSOLE");
-                break;
-            case DO_BATTERY:
-                item(u, a, "RAM BATTERY +10 MU (%u)",
-                     c->items[ITEM_RAM_BATTERY]);
-                break;
-            case DO_JAMMER:
-                item(u, a, "JAMMER BEACON (%u)", c->items[ITEM_JAMMER]);
-                break;
-            case DO_SPIKE:
-                item(u, a, "BREACH-TAP SPIKE (%u)",
-                     c->items[ITEM_BREACH_SPIKE]);
-                break;
-            default:
-                item(u, a, u->confirm ? "PRESS AGAIN TO PULL OUT"
-                                      : "PULL THEM OUT");
-                break;
+            for (i = 0; i < 3; ++i) {
+                uint8_t a = hacks[i];
+
+                if (!fits(u, c, a) || uploading_to(u, u->target)) {
+                    continue;
+                }
+                row(u, a, !mission_can_hack(m, c, a, u->target),
+                    "%-13s%2uMU %uT %2u%%", mission_ui_hack_name(a),
+                    mission_cost(m, a), mission_hack_time(m, a, u->target),
+                    mission_hack_odds(m, c));
+            }
+            if (mission_can(m, c, DO_CONSOLE)) {
+                row(u, DO_CONSOLE, 0, m->rule == RULE_BOSS
+                    ? "DUEL THE ARCHITECT" : "JACK INTO THE CONSOLE");
+            }
+            if (mission_can(m, c, DO_PAYLOAD)) {
+                row(u, DO_PAYLOAD, 0,
+                    "SET OFF %s%s", hub_payload_name(m->payload),
+                    u->order == DO_PAYLOAD ? " *NEXT" : "");
+            }
+            for (i = DO_BATTERY; i <= DO_SPIKE; ++i) {
+                if (!mission_can(m, c, (uint8_t)i)) {
+                    continue;
+                }
+                queued = u->order == i ? " *NEXT" : "";
+                if (i == DO_BATTERY) {
+                    row(u, i, 0, "RAM BATTERY (%u)%s",
+                        c->items[ITEM_RAM_BATTERY], queued);
+                } else if (i == DO_JAMMER) {
+                    row(u, i, 0, "JAMMER BEACON (%u)%s",
+                        c->items[ITEM_JAMMER], queued);
+                } else {
+                    row(u, i, 0, "BREACH SPIKE (%u)%s",
+                        c->items[ITEM_BREACH_SPIKE], queued);
+                }
+            }
+            row(u, CMD_RUN, 0, u->paused ? "RUN THE CLOCK" : "PAUSE");
+            row(u, CMD_SPEED, 0, "SPEED %s", speed_name[u->speed]);
+            /* Loaded, but no use in this room: out of the way. */
+            if (m->payload && !mission_can(m, c, DO_PAYLOAD)) {
+                row(u, DO_PAYLOAD, 1, "%s: NOT HERE",
+                    hub_payload_name(m->payload));
             }
         }
+        row(u, DO_ABORT, 0, u->confirm ? "PRESS AGAIN TO PULL OUT"
+                                       : "PULL THEM OUT");
     }
-    if (u->cursor >= u->count) {
-        u->cursor = (uint8_t)(u->count - 1);
+    /* Keep the cursor on its command; failing that, the first real one. */
+    u->cursor = u->count > 1 && u->cmd[0] == CMD_NOTE;
+    for (i = 0; i < u->count; ++i) {
+        if (u->cmd[i] == u->chosen) {
+            u->cursor = (uint8_t)i;
+        }
     }
+    u->chosen = u->count ? u->cmd[u->cursor] : NO_CHOICE;
+}
+
+static void point_at(MissionUi *u, int index)
+{
+    u->cursor = (uint8_t)index;
+    u->chosen = u->cmd[index];
+    u->confirm = 0;
+}
+
+/* --- the clock ------------------------------------------------------------ */
+
+static void take_turn(MissionUi *u, Campaign *c, uint8_t action,
+                      const BitJumperResult *r)
+{
+    finish_playback(u, c);
+    remember_names(u);
+    mission_turn(&u->m, c, action, r);
+    u->shown = 0;
+    u->wait = 0;
+    u->frames = 0;
+}
+
+/* A new room: everything on show, and time to think. */
+static void open_room(MissionUi *u, const Campaign *c)
+{
+    remember_names(u);
+    catch_up(u, c);
+    memset(u->fx, 0, sizeof u->fx);
+    u->shown = u->m.events;
+    u->frames = 0;
+    u->paused = 1;
+    u->order = DO_WATCH;
+    u->target = MIS_NONE;
+    u->chosen = NO_CHOICE;
+    u->tab = UI_MODE_CAM;
 }
 
 /* --- the deck ------------------------------------------------------------- */
@@ -329,9 +602,11 @@ static void open_deck(MissionUi *u, Campaign *c, uint8_t pending)
 {
     Shell *sh = &u->sh;
 
-    mission_hack_config(&u->m, c, &sh->cfg,
-                        pending == DO_COUNT ? BJ_CTX_PRE_SCOUT
-                                            : BJ_CTX_LIVE_HACK);
+    if (pending == DO_COUNT) {
+        mission_backdoor_config(c, &sh->cfg);
+    } else {
+        mission_hack_config(&u->m, c, &sh->cfg, BJ_CTX_LIVE_HACK);
+    }
     bit_jumper_init(&sh->cfg);
     sh->phase = PHASE_READY;
     sh->phase_ticks = 0;
@@ -339,45 +614,33 @@ static void open_deck(MissionUi *u, Campaign *c, uint8_t pending)
     sh->ui.mode = UI_MODE_HACK;
     u->pending = pending;
     u->view = MV_HACK;
+    u->tab = UI_MODE_HACK;
     u->deaf = 1;
     u->tapped = 0;
-    ui_say(u, "PUSH UP TO JACK IN. ESC BACKS OUT.");
+    u->mark = 0;
+    say(u, "PUSH UP TO JACK IN. ESC BACKS OUT.");
+    if (sh->cfg.dash) {
+        say(u, "ESC JACKS OUT CLEAN. A CRASH IS TRACED.");
+    }
 }
 
-static void start_feed(MissionUi *u)
+static void go_inside(MissionUi *u, Campaign *c)
 {
-    u->view = MV_FEED;
-    u->shown = 0;
-    u->wait = 0;
-    u->cursor = 0;
-    u->sh.ui.mode = UI_MODE_CAM;
-}
-
-static void take_turn(MissionUi *u, Campaign *c, uint8_t action,
-                      const BitJumperResult *r)
-{
-    remember_names(u);
-    mission_turn(&u->m, c, action, r);
-    start_feed(u);
-}
-
-static void go_inside(MissionUi *u, Campaign *c, const BitJumperResult *r)
-{
-    mission_scout(&u->m, c, r);
-    memset(u->feed, 0, sizeof u->feed);
-    feed(u, u->m.mapped ? "SITE MAPPED: HACKS -50%%"
-                        : "NO MAP. FULL PRICE.");
-    if (u->m.rule == RULE_AIRGAP && u->m.mapped) {
-        feed(u, "THE VAULT STAYS DARK");
+    mission_scout(&u->m, c, 0);      /* does nothing with a backdoor in */
+    u->view = MV_MENU;
+    open_room(u, c);
+    if (u->m.mapped) {
+        say(u, "SITE MAPPED: HACKS COST HALF%s",
+            u->m.rule == RULE_AIRGAP ? ", VAULT DARK" : ".");
+    } else {
+        say(u, "NO MAP. HACKS COST FULL.");
     }
     if (u->m.alert) {
-        feed(u, "GUARDS ON HIGH ALERT");
+        say(u, "THE GUARDS ARE ON HIGH ALERT.");
+    } else if (u->m.scout_bonus) {
+        say(u, "BACKDOOR: +%u ON EVERY QUICK-HACK.", u->m.scout_bonus);
     }
-    feed(u, "THEY'RE THROUGH THE DOOR");
-    ui_say(u, "THE CREW FIGHTS. YOU HACK.");
-    u->view = MV_MENU;
-    u->cursor = 0;
-    u->sh.ui.mode = UI_MODE_CAM;
+    say(u, "PICK TARGETS, THEN RUN THE CLOCK.");
 }
 
 /* The result on screen has been read: act on it. */
@@ -387,9 +650,11 @@ static void close_deck(MissionUi *u, Campaign *c)
 
     u->tapped = 0;
     if (u->pending == DO_COUNT) {
-        go_inside(u, c, &r);
+        mission_backdoor(c, &r);
+        u->done = 1;
     } else {
         u->view = MV_MENU;
+        u->tab = UI_MODE_CAM;
         take_turn(u, c, u->pending, &r);
     }
 }
@@ -404,11 +669,18 @@ static void deck_resolved(MissionUi *u)
 
     u->sh.phase = PHASE_RESULT;
     u->sh.phase_ticks = 0;
-    ui_say(u, "D20:%d CPU+%d PRG+%d WAV%+d CND%+d VAN%+d", r->raw_d20,
-           r->cpu_bonus, r->prog_tier, r->wave_skill_bonus,
-           r->condition_roll_mod, r->van_scout_mod);
-    ui_say(u, "%s=%d VS DC%d %s", r->entanglement_used ? "NAT1 BLOCKED. " : "",
-           r->total_roll, r->target_dc, verdict[r->outcome_tier]);
+    if (u->sh.cfg.dash) {
+        say(u, "DATA %u%%: %u OF %u MARKS BANKED.", r->reach,
+            r->reach / BJ_MARK_PCT, BJ_MARKS);
+        say(u, "QUICK-HACKS %+d. TRACE +%u%%.", r->wave_skill_bonus,
+            r->trace_delta);
+        return;
+    }
+    say(u, "D20:%d CPU+%d PRG+%d WAV%+d CND%+d VAN%+d", r->raw_d20,
+        r->cpu_bonus, r->prog_tier, r->wave_skill_bonus,
+        r->condition_roll_mod, r->van_scout_mod);
+    say(u, "%s=%d VS DC%d %s", r->entanglement_used ? "NAT1 BLOCKED. " : "",
+        r->total_roll, r->target_dc, verdict[r->outcome_tier]);
 }
 
 static void autorun(MissionUi *u)
@@ -444,8 +716,8 @@ static void deck_tick(MissionUi *u, Campaign *c)
         if (start) {
             sh->phase = PHASE_RUN;
             sh->phase_ticks = 0;
-            ui_say(u, bj.sys_period ? "JACKED IN. SYS-OP ON THE LINE."
-                                    : "JACKED IN. RIDE THE CARRIER.");
+            say(u, bj.sys_period ? "JACKED IN. SYS-OP ON THE LINE."
+                                 : "JACKED IN. RIDE THE CARRIER.");
         }
         break;
     case PHASE_RUN:
@@ -455,18 +727,26 @@ static void deck_tick(MissionUi *u, Campaign *c)
             sh->shock_ticks = 12;
         }
         if (bj.events & BJ_EV_GLITCH) {
-            ui_say(u, "JUNK GLITCH: DAEMON JAMMED.");
+            say(u, "JUNK GLITCH: DAEMON JAMMED.");
         }
         if (bj.events & BJ_EV_SHIELD) {
-            ui_say(u, "ECC SHIELD BURNED.");
+            say(u, "ECC SHIELD BURNED.");
         }
         if (bj.events & BJ_EV_SYSOP) {
-            ui_say(u, "%s", cast[bj.sys_action]);
+            say(u, "%s", cast[bj.sys_action]);
             sh->strike_ticks = 40;
             flash(u, C_LRED);
         }
         if (bj_result.completed) {
             deck_resolved(u);
+        } else if (sh->cfg.dash) {
+            uint8_t mark = (uint8_t)(bit_jumper_reach() / BJ_MARK_PCT);
+
+            if (mark > u->mark) {
+                u->mark = mark;
+                say(u, "%u%% OF THE DATA IS BANKED.", mark * BJ_MARK_PCT);
+                flash(u, C_LGREEN);
+            }
         }
         break;
     default:
@@ -480,51 +760,110 @@ static void deck_tick(MissionUi *u, Campaign *c)
 
 /* --- acting --------------------------------------------------------------- */
 
+void mission_ui_backdoor(MissionUi *u, Campaign *c, uint8_t quick)
+{
+    memset(u, 0, sizeof *u);
+    u->m.story = c->job.story;
+    u->m.def.sec_level = c->job.sec;
+    u->m.ram = u->m.ram_max = campaign_ram(c);
+    u->speed = 1;
+    u->paused = 1;
+    u->target = MIS_NONE;
+    u->sh.result_hint = "UP/FIRE: CONTINUE";
+    catch_up(u, c);
+    open_deck(u, c, DO_COUNT);
+    if (quick) {
+        autorun(u);
+    }
+}
+
 void mission_ui_begin(MissionUi *u, Campaign *c)
 {
     memset(u, 0, sizeof *u);
     mission_start(&u->m, c);
-    u->sh.ui.mode = UI_MODE_CAM;
-    u->pending = DO_COUNT;
-    ui_say(u, "THE VAN IS PARKED. SCOUT OR GO.");
-    if (c->vehicle.mishap == MISHAP_COPS) {
-        ui_say(u, "COPS AT THE WINDOW! TRACE +15%%.");
-        flash(u, C_LRED);
-    } else if (c->vehicle.mishap == MISHAP_DEAD_BATTERY) {
-        ui_say(u, "AUX BATTERIES ARE FLAT: -4 MU.");
-        flash(u, C_LRED);
+    u->tab = UI_MODE_CAM;
+    u->speed = 1;
+    u->paused = 1;
+    u->target = MIS_NONE;
+    u->sh.result_hint = "UP/FIRE: CONTINUE";
+    catch_up(u, c);
+    go_inside(u, c);                         /* no waiting at the curb */
+}
+
+static void upload(MissionUi *u, Campaign *c, uint8_t action)
+{
+    if (mission_hack(&u->m, c, action, u->target)) {
+        uint8_t turns = mission_hack_time(&u->m, action, u->target);
+
+        say(u, "%s > %s: %u TURN%s", mission_ui_hack_name(action),
+            foe_called(u, u->target), turns, turns > 1 ? "S" : "");
+    } else if (mission_cost(&u->m, action) > u->m.ram) {
+        say(u, "NOT ENOUGH RAM YET. IT TRICKLES BACK.");
+    } else if (u->m.uploading) {
+        say(u, "YOU ARE IN THE CONSOLE. HANDS FULL.");
+    } else {
+        say(u, "THE DECK HAS NO THREAD FREE.");
     }
-    rails(u, c);
+}
+
+static void turn_page(MissionUi *u, int by)
+{
+    int pages = MU_PAGE_COUNT(&u->tally);
+
+    u->page = (uint8_t)((u->page + pages + by) % pages);
+    u->chosen = u->page + 1 < pages ? CMD_PAGE : CMD_HOME;
+    u->scroll = 0;
 }
 
 static void choose(MissionUi *u, Campaign *c)
 {
-    uint8_t id = u->item[u->cursor];
+    uint8_t cmd = u->chosen;
+    int i;
 
-    switch (id) {
-    case GO_SCOUT:
-        open_deck(u, c, DO_COUNT);
+    if (cmd != DO_ABORT) {
+        u->confirm = 0;
+    }
+    switch (cmd) {
+    case CMD_NOTE:
+        say(u, u->m.foe[u->target % MIS_FOES].frozen ||
+               uploading_to(u, u->target)
+                   ? "THAT ONE IS ALREADY BEING SEEN TO."
+                   : "BUY QUICK-HACKS AT PATCH'S STALL.");
         break;
-    case GO_AUTORUN:
-        open_deck(u, c, DO_COUNT);
-        autorun(u);
+    case CMD_RUN:
+        u->paused = !u->paused;
         break;
-    case GO_BLIND:
-        go_inside(u, c, 0);
+    case CMD_SPEED:
+        u->speed = (uint8_t)((u->speed + 1) % MU_SPEEDS);
+        u->frames = 0;
         break;
-    case GO_NEXT:
+    case CMD_NEXT:
+        finish_playback(u, c);
         mission_next_room(&u->m, c);
-        memset(u->feed, 0, sizeof u->feed);
-        feed(u, "NEXT ROOM");
-        u->cursor = 0;
+        open_room(u, c);
+        say(u, "NEXT ROOM: %s", mission_room_name(&u->m));
         break;
-    case GO_SETTLE:
+    case CMD_SETTLE:
+        finish_playback(u, c);
         mission_settle(&u->m, c, &u->tally);
+        for (i = 0; i < CAM_SQUAD_MAX; ++i) {      /* everyone is patched up */
+            u->seat_hp[i] = c->squad[i].level ? c->squad[i].hp : 0;
+        }
         u->view = MV_TALLY;
-        u->cursor = 0;
-        ui_say(u, u->tally.won ? "CONTRACT CLOSED." : "CONTRACT LOST.");
+        u->page = 0;
+        u->tab = UI_MODE_CAM;
+        say(u, u->tally.won ? "CONTRACT CLOSED." : "CONTRACT LOST.");
+        for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+            if (u->tally.laid & (1 << i)) {
+                say(u, "%s IS LAID UP: %u JOBS.", u->tally.was[i].name,
+                    CAM_LAID_UP);
+            }
+        }
         break;
-    case GO_HOME:
+    case CMD_PAGE:
+        turn_page(u, 1);
+        break;
+    case CMD_HOME:
         u->done = 1;
         break;
     case DO_ABORT:
@@ -533,123 +872,312 @@ static void choose(MissionUi *u, Campaign *c)
         } else {
             u->confirm = 0;
             take_turn(u, c, DO_ABORT, 0);
+            finish_playback(u, c);
         }
         break;
-    default:
-        if (mission_is_hack(id)) {
-            open_deck(u, c, id);
-        } else {
-            take_turn(u, c, id, 0);
+    case DO_IFF:
+    case DO_OPTIC:
+    case DO_SERVO:
+        upload(u, c, cmd);
+        break;
+    case DO_CONSOLE:
+        finish_playback(u, c);
+        open_deck(u, c, cmd);
+        break;
+    default:                        /* a payload or gadget, next turn */
+        if (cmd == DO_PAYLOAD && !mission_can(&u->m, c, cmd)) {
+            say(u, "NOTHING HERE FOR IT TO HIT.");
+            break;
+        }
+        u->order = u->order == cmd ? DO_WATCH : cmd;
+        if (u->order) {
+            say(u, "READY FOR THE NEXT TURN.");
         }
         break;
     }
 }
 
-static void finish_feed(MissionUi *u, const Campaign *c)
+static void show_slot(MissionUi *u, int slot)
 {
-    while (u->shown < u->m.events) {
-        tell(u, c, &u->m.event[u->shown++]);
+    u->slot = (uint8_t)slot;
+    u->tab = UI_MODE_DOSSIER;
+}
+
+static void faster(MissionUi *u, int step)
+{
+    int s = u->speed + step;
+
+    if (s >= 0 && s < MU_SPEEDS) {
+        u->speed = (uint8_t)s;
+        u->frames = 0;
     }
-    u->view = MV_MENU;
-    u->cursor = 0;
+}
+
+static int fighting(const MissionUi *u)
+{
+    return u->view == MV_MENU && u->m.phase == MIS_COMBAT;
+}
+
+/* Round the tabs in the order they are drawn. */
+static void step_tab(MissionUi *u, int by)
+{
+    static const uint8_t order[HUD_TABS] = {
+        UI_MODE_DOSSIER, UI_MODE_HACK, UI_MODE_MAP, UI_MODE_CAM
+    };
+    int i = 0;
+
+    while (i < HUD_TABS - 1 && order[i] != u->tab) {
+        ++i;
+    }
+    u->tab = order[(i + HUD_TABS + by) % HUD_TABS];
+}
+
+static void van_key(MissionUi *u, Campaign *c, int key, char ch)
+{
+    mission_ui_commands(u, c);
+    if (key == UI_CHAR) {
+        switch (ch) {
+        case 'w': case 'W': key = UI_UP; break;
+        case 's': case 'S': key = UI_DOWN; break;
+        case 'a': case 'A': key = UI_LEFT; break;
+        case 'd': case 'D': key = UI_RIGHT; break;
+        case ' ': key = UI_OK; break;
+        case 'p': case 'P':
+            if (fighting(u)) {
+                u->paused = !u->paused;
+            }
+            return;
+        case '+': case '=': faster(u, 1); return;
+        case '-': case '_': faster(u, -1); return;
+        default: break;
+        }
+    }
+    if (u->view == MV_TALLY) {
+        if (key == UI_PREV_TAB || key == UI_NEXT_TAB) {
+            turn_page(u, key == UI_PREV_TAB ? -1 : 1);
+        } else if (key == UI_OK) {
+            choose(u, c);
+        } else if ((key == UI_UP || key == UI_DOWN) && u->count > 1) {
+            point_at(u, !u->cursor);
+        } else if (key == UI_LEFT || key == UI_RIGHT) {
+            turn_page(u, key == UI_LEFT ? -1 : 1);
+        }
+        return;
+    }
+    if (key == UI_CHAR) {
+        if (ch == 'c' || ch == 'C') {
+            u->tab = UI_MODE_DOSSIER;
+        } else if (ch == 'h' || ch == 'H') {
+            u->tab = UI_MODE_HACK;
+        } else if (ch == 'm' || ch == 'M') {
+            u->tab = UI_MODE_MAP;
+        } else if (ch == 'v' || ch == 'V') {
+            u->tab = UI_MODE_CAM;
+        } else if (ch == 't' || ch == 'T') {
+            u->tab = (uint8_t)((u->tab + 1) % UI_MODE_COUNT);
+        } else if (ch == 'e' || ch == 'E') {
+            show_slot(u, SLOT_TARGET);
+        } else if (ch >= '0' && ch <= '5') {
+            show_slot(u, ch - '0');
+        }
+        return;
+    }
+    if (key == UI_PREV_TAB || key == UI_NEXT_TAB) {
+        step_tab(u, key == UI_PREV_TAB ? -1 : 1);
+        return;
+    }
+    if (u->tab != UI_MODE_CAM) {           /* a page over the cam */
+        if (key == UI_OK || key == UI_BACK) {
+            u->tab = UI_MODE_CAM;
+        } else if (u->tab == UI_MODE_DOSSIER &&
+                   (key == UI_LEFT || key == UI_RIGHT)) {
+            u->slot = (uint8_t)((u->slot + (key == UI_LEFT ? 6 : 1)) % 7);
+        }
+        return;
+    }
+    switch (key) {
+    case UI_UP:
+        point_at(u, (u->cursor + u->count - 1) % u->count);
+        break;
+    case UI_DOWN:
+        point_at(u, (u->cursor + 1) % u->count);
+        break;
+    case UI_LEFT:
+    case UI_RIGHT:
+        if (fighting(u)) {
+            cycle_target(u, key == UI_LEFT ? -1 : 1);
+        }
+        break;
+    case UI_OK:
+        choose(u, c);
+        break;
+    case UI_BACK:
+        u->confirm = 0;
+        if (fighting(u)) {
+            u->paused = !u->paused;
+        }
+        break;
+    default:
+        break;
+    }
 }
 
 void mission_ui_key(MissionUi *u, Campaign *c, int key, char ch)
 {
-    if (u->view == MV_HACK) {
-        if (key == UI_BACK && u->sh.phase == PHASE_READY) {
-            u->view = MV_MENU;                   /* nothing spent */
-            u->sh.ui.mode = UI_MODE_CAM;
-            ui_say(u, "BACKED OUT.");
-        } else if (key == UI_CHAR && (ch == 'a' || ch == 'A')) {
-            autorun(u);
-        } else if (key == UI_OK && u->sh.phase == PHASE_RESULT &&
-                   (u->sh.phase_ticks > RESTART_DELAY ||
-                    bj_result.used_autorun)) {
-            close_deck(u, c);
+    if (u->view != MV_HACK) {
+        van_key(u, c, key, ch);
+        return;
+    }
+    if (key == UI_BACK && u->sh.phase == PHASE_READY) {
+        u->view = MV_MENU;                   /* nothing spent */
+        u->tab = UI_MODE_CAM;
+        say(u, "BACKED OUT.");
+        u->done = u->pending == DO_COUNT;
+    } else if (key == UI_CHAR && (ch == 'a' || ch == 'A')) {
+        autorun(u);
+    } else if (key == UI_OK && u->sh.phase == PHASE_RESULT &&
+               (u->sh.phase_ticks > RESTART_DELAY || bj_result.used_autorun)) {
+        close_deck(u, c);
+    }
+}
+
+/* The cam: who was clicked on, by their mark or the name under it. */
+static uint8_t clicked_target(const MissionUi *u, int x, int y)
+{
+    uint8_t i, best = MIS_NONE;
+    int bx, by, d, nearest = 10000;
+
+    for (i = 0; i <= MIS_TGT_TURRET; ++i) {
+        if (!standing(u, i)) {
+            continue;
         }
-    } else if (u->view == MV_FEED) {
-        if (key == UI_OK || key == UI_BACK) {
-            finish_feed(u, c);
-        }
-    } else {
-        build_menu(u, c);
-        if (key == UI_UP || (key == UI_CHAR && (ch == 'w' || ch == 'W'))) {
-            u->cursor = (uint8_t)((u->cursor + u->count - 1) % u->count);
-            u->confirm = 0;
-        } else if (key == UI_DOWN ||
-                   (key == UI_CHAR && (ch == 's' || ch == 'S'))) {
-            u->cursor = (uint8_t)((u->cursor + 1) % u->count);
-            u->confirm = 0;
-        } else if (key == UI_OK || (key == UI_CHAR && ch == ' ')) {
-            choose(u, c);
-        } else if (key == UI_BACK) {
-            u->confirm = 0;
+        mission_ui_spot(who_target(i), &bx, &by);
+        if (x >= bx - 24 && x <= bx + 24 && y >= by - 10 && y <= by + 14) {
+            d = (x - bx) * (x - bx) + (y - by - 3) * (y - by - 3);
+            if (d < nearest) {
+                nearest = d;
+                best = i;
+            }
         }
     }
-    rails(u, c);
+    return best;
 }
 
 void mission_ui_click(MissionUi *u, Campaign *c, int x, int y)
 {
-    int row;
+    int i, px = x - PANE_X, py = y - PANE_Y;
 
     if (u->view == MV_HACK) {
         u->tapped |= BJ_IN_FIRE;
         return;
     }
-    if (u->view == MV_FEED) {
-        finish_feed(u, c);
-        rails(u, c);
+    mission_ui_commands(u, c);
+    if (hud_rail_hit(x, y) >= 0) {                     /* the squad */
+        if (u->view != MV_TALLY) {
+            show_slot(u, hud_rail_hit(x, y));
+        }
         return;
     }
-    build_menu(u, c);
-    row = (y - PANE_Y - MENU_Y) / 8 + u->scroll;
-    if (x >= PANE_X && x < PANE_X + BJ_PANE_W && y >= PANE_Y + MENU_Y &&
-        row < u->count) {
-        if (u->cursor != row) {
-            u->confirm = 0;
-            u->cursor = (uint8_t)row;
+    if (hud_tab_hit(x, y) >= 0) {                      /* the views */
+        static const uint8_t tab[HUD_TABS] = {
+            UI_MODE_DOSSIER, UI_MODE_HACK, UI_MODE_MAP, UI_MODE_CAM
+        };
+
+        if (u->view != MV_TALLY) {
+            u->tab = tab[hud_tab_hit(x, y)];
         }
-        choose(u, c);
-        rails(u, c);
+        return;
+    }
+    if (y >= 168 && y < 176) {                         /* the clock */
+        if (fighting(u) && x >= 288) {
+            u->speed = (uint8_t)((u->speed + 1) % MU_SPEEDS);
+            u->frames = 0;
+        } else if (fighting(u) && x >= 224) {
+            u->paused = !u->paused;
+        }
+        return;
+    }
+    if (px < 0 || px >= BJ_PANE_W || py < 0 || py >= BJ_PANE_H) {
+        return;
+    }
+    if (u->view == MV_MENU && u->tab != UI_MODE_CAM) {
+        u->tab = UI_MODE_CAM;
+        return;
+    }
+    if (py >= 112) {                                   /* the commands */
+        i = u->scroll + (py - 112) / 8;
+        if (i < u->count) {
+            if (u->cursor != i) {
+                point_at(u, i);
+            }
+            choose(u, c);
+        }
+    } else if (fighting(u)) {
+        uint8_t t = clicked_target(u, px, py);
+
+        if (t != MIS_NONE) {
+            aim(u, t);
+        }
     }
 }
 
 void mission_ui_frame(MissionUi *u, Campaign *c, uint8_t held,
                       uint8_t tapped)
 {
+    int i;
+
     ++u->sh.clock;
     if (u->sh.ui.alert_ticks) {
         --u->sh.ui.alert_ticks;
     }
-    if (u->view == MV_FEED) {
-        if (u->shown >= u->m.events) {
-            u->view = MV_MENU;
-            u->cursor = 0;
-        } else if (!u->wait) {
-            tell(u, c, &u->m.event[u->shown++]);
-            u->wait = FEED_PACE;
-        } else {
-            --u->wait;
+    for (i = 0; i < MU_FX; ++i) {
+        if (u->fx[i].kind && ++u->fx[i].age >= u->fx[i].life) {
+            u->fx[i].kind = FX_NONE;
         }
-        rails(u, c);
+    }
+
+    if (u->view == MV_HACK) {
+        if (u->deaf) {
+            u->deaf = 0;
+            tapped = 0;
+        }
+        u->held = held;
+        u->tapped |= tapped;
+        u->clock = (uint8_t)(u->clock + 5);      /* five steps in six frames */
+        if (u->clock >= 6) {
+            u->clock = (uint8_t)(u->clock - 6);
+            deck_tick(u, c);
+        }
         return;
     }
-    if (u->view != MV_HACK) {
+
+    /* Time only passes on the cam: the other pages hold it. */
+    if (u->view != MV_MENU || u->tab != UI_MODE_CAM ||
+        (u->paused && u->m.phase == MIS_COMBAT)) {
         return;
     }
-    if (u->deaf) {
-        u->deaf = 0;
-        tapped = 0;
+    if (u->shown < u->m.events) {
+        if (u->wait) {
+            --u->wait;
+        } else {
+            int gap = turn_frames[u->speed] / (u->m.events + 1);
+
+            u->wait = gap < 2 ? 1 : (uint8_t)(gap - 1);
+            tell_next(u, c);
+        }
     }
-    u->held = held;
-    u->tapped |= tapped;
-    u->clock = (uint8_t)(u->clock + 5);          /* five steps in six frames */
-    if (u->clock >= 6) {
-        u->clock = (uint8_t)(u->clock - 6);
-        deck_tick(u, c);
-        rails(u, c);
+    if (u->m.phase != MIS_COMBAT) {
+        return;
+    }
+    if (u->frames < turn_frames[u->speed]) {
+        ++u->frames;
+    }
+    if (u->frames >= turn_frames[u->speed] && u->shown >= u->m.events) {
+        uint8_t order = u->order && mission_can(&u->m, c, u->order)
+                            ? u->order : DO_WATCH;
+
+        u->order = DO_WATCH;
+        take_turn(u, c, order, 0);
     }
 }
 
@@ -660,229 +1188,6 @@ uint8_t mission_ui_hacking(const MissionUi *u)
 
 const char *mission_ui_selected(MissionUi *u, const Campaign *c)
 {
-    build_menu(u, c);
+    mission_ui_commands(u, c);
     return u->label[u->cursor];
-}
-
-/* --- drawing -------------------------------------------------------------- */
-
-static void text(int col, int y, const char *s, int color)
-{
-    gfx_text(PANE_X + col * 8, PANE_Y + y, s, color);
-}
-
-static void textf(int col, int y, int color, const char *fmt, ...)
-{
-    char buf[MU_FEED_COLS + 1];
-    va_list ap;
-
-    va_start(ap, fmt);
-    vsnprintf(buf, sizeof buf, fmt, ap);
-    va_end(ap);
-    text(col, y, buf, color);
-}
-
-static void meter(int y, int hp, int max, int color)
-{
-    gfx_rect(PANE_X + 112, PANE_Y + y + 1, 56, 6, C_DGREY);
-    if (max > 0 && hp > 0) {
-        gfx_rect(PANE_X + 112, PANE_Y + y + 1, 56 * (hp > max ? max : hp) / max,
-                 6, color);
-    }
-}
-
-static void draw_curb(const MissionUi *u, const Campaign *c)
-{
-    static const char *wheel[] = {
-        "FLAKY ROOKIE", "CLOSE_SPOT", "DRIVE_CASUAL", "NO_ENTANGLEMENTS"
-    };
-    static const char *perk[] = {
-        "NO PERKS. MAY BE TROUBLE.", "+2 SCOUT, +4 MU",
-        "+1 SCOUT, -25% TRACE", "BLOCKS ONE NAT 1"
-    };
-    static const char *rule[] = {
-        "", "CLEAR IT IN 12 TURNS", "HOLD THE CONSOLE AT END",
-        "WALK THE CAPTIVE OUT", "THE VAULT IS AIR-GAPPED",
-        "SOMETHING BIG ON THE ROOF"
-    };
-    const Mission *m = &u->m;
-
-    textf(0, 0, C_YELLOW, "AT THE CURB");
-    textf(0, 16, C_CYAN, "%s", district_name[m->def.district_id]);
-    textf(0, 24, C_WHITE, "%s  SEC %u", corp_name[m->def.corp_id],
-          m->def.sec_level);
-    textf(0, 32, C_WHITE, "%u ROOMS", m->def.room_count);
-    if (m->story) {
-        textf(0, 40, C_LGREEN, "PART %u OF %u", m->part + 1u,
-              STORY_ACTS[m->story - 1].parts);
-        textf(0, 48, C_LRED, "%s", rule[m->rule]);
-    }
-    textf(0, 64, C_LBLUE, "DRIVER %s", wheel[c->vehicle.wheelman]);
-    if (c->vehicle.mishap == MISHAP_COPS) {
-        textf(0, 72, C_LRED, "COPS AT THE VAN! TRACE+15");
-    } else if (c->vehicle.mishap == MISHAP_DEAD_BATTERY) {
-        textf(0, 72, C_LRED, "AUX BATTERY FLAT: -4 MU");
-    } else {
-        textf(0, 72, C_MGREY, "%s", perk[c->vehicle.wheelman]);
-    }
-    textf(0, 80, C_WHITE, "REMOTE RAM %u MU", m->ram);
-    textf(0, 88, C_MGREY, "A SCOUT HALVES HACK COSTS");
-}
-
-static void draw_room(const MissionUi *u)
-{
-    const Mission *m = &u->m;
-    int i, y;
-
-    textf(0, 0, C_MGREY, "ROOM %u/%u  TURN %u", m->room + 1u,
-          m->def.room_count, m->turn);
-    if (m->rule == RULE_TIMED_SWEEP) {
-        textf(20, 0, m->swept ? C_LRED : C_YELLOW,
-              m->swept ? "SWEPT" : "T-%d",
-              MIS_SWEEP_TURNS - m->total_turns);
-    }
-    textf(0, 8, C_YELLOW, "%s", mission_room_name(m));
-
-    for (i = 0; i < MIS_FOES; ++i) {
-        const Foe *f = &m->foe[i];
-
-        y = 16 + i * 8;
-        if (!f->max_hp) {
-            continue;
-        }
-        textf(0, y, !f->hp ? C_DGREY : f->is_tech ? C_CYAN : C_WHITE, "%s",
-              u->view == MV_FEED && u->names[i][0] ? u->names[i]
-                                                   : foe_name[f->archetype]);
-        meter(y, f->hp, f->max_hp, C_LRED);
-        if (!f->hp) {
-            textf(22, y, C_DGREY, "DOWN");
-        } else if (f->frozen) {
-            textf(22, y, C_LBLUE, "FRZN");
-        } else if (f->blinded) {
-            textf(22, y, C_YELLOW, "BLND");
-        } else {
-            textf(22, y, C_LGREY, "%u", f->hp);
-        }
-    }
-    if (m->turret_max) {
-        textf(0, 48, m->turret_hp ? C_ORANGE : C_DGREY, "TURRET");
-        meter(48, m->turret_hp, m->turret_max, C_ORANGE);
-        if (m->turret_hp && m->turret_stun) {
-            textf(22, 48, C_LBLUE, "FRZN");
-        } else {
-            textf(22, 48, C_LGREY, "%u", m->turret_hp);
-        }
-    }
-    if (m->vip_max) {
-        textf(0, 56, C_LGREEN, "CAPTIVE");
-        meter(56, m->vip_hp, m->vip_max, C_LGREEN);
-        textf(22, 56, C_LGREY, "%u", m->vip_hp);
-    } else if (m->uploading) {
-        textf(0, 56, C_LGREEN, "UPLOADING... %u", m->uploading);
-    } else if (m->console) {
-        textf(0, 56, C_LGREEN, "CONSOLE IS OPEN");
-    }
-}
-
-static void money(int y, const char *label, uint32_t v, int sign, int color)
-{
-    textf(0, y, color, "%-16s%c" YEN "%lu", label, sign, (unsigned long)v);
-}
-
-static void draw_tally(const MissionUi *u)
-{
-    const Tally *t = &u->tally;
-    uint32_t in = t->pay + t->vault + t->bonus + t->siphon;
-    uint32_t out = t->fixer + t->crew + t->medivac;
-    int y = 16;
-
-    textf(0, 0, t->won ? C_LGREEN : C_LRED,
-          t->won ? "JOB DONE" : u->m.aborted ? "YOU PULLED THEM OUT"
-                                             : "THE CREW WENT DOWN");
-    if (t->won) {
-        money(y, "CONTRACT PAY", t->pay, '+', C_WHITE);
-        money(y += 8, "VAULT", t->vault, '+', C_WHITE);
-        if (t->bonus) {
-            money(y += 8, "ACT BONUS", t->bonus, '+', C_LGREEN);
-        }
-        y += 8;
-    }
-    if (t->siphon) {
-        money(y, "PAYDATA SIPHON", t->siphon, '+', C_CYAN);
-        y += 8;
-    }
-    if (t->won) {
-        money(y, "FIXER CUT", t->fixer, '-', C_MGREY);
-        money(y += 8, "CREW CUTS", t->crew, '-', C_MGREY);
-        y += 8;
-    }
-    if (t->downs) {
-        textf(0, y, C_LRED, "%u DOWN", t->downs);
-        money(y += 8, "MEDIVAC", t->medivac, '-', C_LRED);
-        y += 8;
-    }
-    money(y + 8, "NET", in >= out ? in - out : out - in,
-          in >= out ? '+' : '-', in >= out ? C_YELLOW : C_LRED);
-    if (t->act_done) {
-        textf(0, y + 24, C_LGREEN, "ACT %u COMPLETE", t->act_done);
-    }
-}
-
-void mission_ui_draw(MissionUi *u, const Campaign *c)
-{
-    int i, rows;
-
-    gfx_noclip();
-    gfx_rect(0, 0, SCREEN_W, SCREEN_H, C_BLACK);
-    rails(u, c);
-    draw_rails(&u->sh);
-    if (u->view == MV_HACK) {
-        draw_pane(&u->sh);
-        return;
-    }
-
-    build_menu(u, c);
-    gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);
-    gfx_rect(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H, C_BLACK);
-    if (u->view == MV_TALLY) {
-        draw_tally(u);
-    } else if (u->m.phase == MIS_SCOUT) {
-        draw_curb(u, c);
-    } else {
-        draw_room(u);
-        gfx_rect(PANE_X, PANE_Y + FEED_Y - 1, BJ_PANE_W, 1, C_DGREY);
-        for (i = 0; i < MU_FEED_LINES; ++i) {
-            text(0, FEED_Y + i * 8, u->feed[i],
-                 i == MU_FEED_LINES - 1 ? C_WHITE : C_MGREY);
-        }
-    }
-
-    gfx_rect(PANE_X, PANE_Y + MENU_Y - 1, BJ_PANE_W, 1, C_BLUE);
-    if (u->view == MV_FEED) {
-        text(0, MENU_Y + 16, "...", C_MGREY);
-        text(0, MENU_Y + 32, "ENTER SKIPS", C_DGREY);
-    } else {
-        rows = u->count < MU_MENU_ROWS ? u->count : MU_MENU_ROWS;
-        if (u->cursor < u->scroll) {
-            u->scroll = u->cursor;
-        }
-        if (u->cursor >= u->scroll + rows) {
-            u->scroll = (uint8_t)(u->cursor - rows + 1);
-        }
-        if (u->scroll + rows > u->count) {
-            u->scroll = (uint8_t)(u->count - rows);
-        }
-        for (i = 0; i < rows; ++i) {
-            int n = u->scroll + i;
-
-            if (n == u->cursor) {
-                gfx_rect(PANE_X, PANE_Y + MENU_Y + i * 8, BJ_PANE_W, 8,
-                         C_LBLUE);
-            }
-            text(0, MENU_Y + i * 8, u->label[n],
-                 n == u->cursor ? C_BLACK
-                 : u->item[n] == DO_ABORT ? C_LRED : C_WHITE);
-        }
-    }
-    gfx_noclip();
 }

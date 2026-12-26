@@ -4,9 +4,12 @@
  * floats, heap or platform headers. A shell draws it and plays the hacks.
  *
  * The squad fights on its own: the first two seats hold cover and the other
- * two flank, and they patch themselves up a little between rooms. Each turn the netrunner, out in the van, picks
- * one thing to do; then the mercs act, then the defenders. Dice follow the
- * balance simulator, with the gear and software rules of the design documents.
+ * two flank, and they patch themselves up a little between rooms. The
+ * netrunner, out in the van, picks targets and uploads quick-hacks to them.
+ * An upload holds its RAM, takes a turn or two to arrive and then rolls
+ * 1d20 + deck + what the curbside scout earned. RAM trickles back each turn.
+ * A turn is: uploads land, the netrunner's order, the mercs, a turned turret,
+ * the defenders.
  */
 #ifndef MISSION_H
 #define MISSION_H
@@ -44,16 +47,21 @@ enum MisRule {
 #define MIS_VIP_HP        18
 #define MIS_UPLINK_TURNS  2
 
-/* What the netrunner can do with a turn. */
+#define MIS_UPLOADS     3
+#define MIS_TGT_TURRET  MIS_FOES      /* a target: a foe slot, or this      */
+
+/* What the netrunner can do. The three quick-hacks go to a target through
+ * mission_hack(); the rest are orders that go with a turn. */
 enum MisAction {
     DO_WATCH = 0,
-    DO_IFF,              /* a hack: the turret fires on its owners          */
-    DO_OPTIC,            /* a hack: blinds the humans                       */
-    DO_SERVO,            /* a hack: freezes the machines                    */
-    DO_CONSOLE,          /* a hack: the uplink, or the duel                 */
+    DO_IFF,              /* quick-hack: the turret fires on its owners      */
+    DO_OPTIC,            /* quick-hack: blinds a human                      */
+    DO_SERVO,            /* quick-hack: freezes a machine or the turret     */
+    DO_CONSOLE,          /* played at the deck: the uplink, or the duel     */
     DO_BATTERY,
     DO_JAMMER,
     DO_SPIKE,
+    DO_PAYLOAD,          /* set off what the dash installed             */
     DO_ABORT,            /* pull them out                                   */
     DO_COUNT
 };
@@ -73,8 +81,9 @@ enum MisEventType {
     EV_FOE_MISS,         /* foe a misses seat b                             */
     EV_TURRET_HIT,       /* the turret hits seat b for v                    */
     EV_SEAT_DOWN,        /* seat b                                          */
-    EV_HACK_OK,          /* v = action                                      */
-    EV_HACK_FAIL,        /* v = action                                      */
+    EV_HACK_OK,          /* a = target, b = roll total, v = action          */
+    EV_HACK_FAIL,        /* the same                                        */
+    EV_HACK_LOST,        /* a = a target that went down first, v = action   */
     EV_TURNCOAT,         /* the turret hits foe b for v                     */
     EV_WAVE,             /* reinforcement in slot b                         */
     EV_SWEEP,
@@ -83,7 +92,10 @@ enum MisEventType {
     EV_ROOM_CLEAR,
     EV_VAULT,            /* v = 1 siphoned, 2 carried out by the mule       */
     EV_WIPE,
-    EV_ABORT
+    EV_ABORT,
+    EV_REVIVE,           /* seat b is back up with v HP                   */
+    EV_PAYLOAD,          /* a = which payload                             */
+    EV_SEALED            /* foe b is locked out of the fight              */
 };
 
 typedef struct {
@@ -106,6 +118,15 @@ typedef struct {
     uint8_t spliced;
 } Foe;
 
+/* A quick-hack on its way. */
+typedef struct {
+    uint8_t action;      /* 0 = this slot is free                           */
+    uint8_t target;
+    uint8_t left;        /* turns until it lands                            */
+    uint8_t time;        /* turns it takes                                  */
+    uint8_t cost;        /* MU it is holding                                */
+} Upload;
+
 typedef struct {
     MissionDef def;
     uint8_t phase;       /* enum MisPhase                                   */
@@ -119,6 +140,8 @@ typedef struct {
     uint8_t mapped;      /* bit n: hacks in room n are half price           */
     uint8_t alert;       /* one more defender a room                        */
     uint8_t spoofed;     /* NO_ENTANGLEMENTS has been used                  */
+    uint8_t payload;     /* PAY_* waiting to be set off                     */
+    uint8_t locked;      /* LOCKDOWN: a guard a room stays out              */
     uint8_t ram;
     uint8_t ram_max;
 
@@ -126,6 +149,13 @@ typedef struct {
     uint8_t turret_hp;
     uint8_t turret_max;
     uint8_t turret_stun;
+    uint8_t turret_ours; /* turns it still fires for the crew               */
+    uint8_t turret_dmg;  /* and how hard                                    */
+    Upload up[MIS_UPLOADS];
+    uint8_t scout_bonus; /* earned at the curb, added to every quick-hack   */
+    uint8_t kit;         /* bit n: SPEC_n's gear is in use                  */
+    uint8_t revives;     /* the medic's, left                               */
+    uint8_t frags;       /* in the heavy's pack                             */
     uint8_t vip_hp;
     uint8_t vip_max;     /* 0 = nobody to rescue here                       */
     uint8_t console;     /* this room needs the console                     */
@@ -142,7 +172,7 @@ typedef struct {
 } Mission;
 
 /* Build the job on the books: the site, the wheelman's mood, the crew healed
- * and ready. Changes c->seed, c->trace and c->vehicle.mishap. */
+ * and ready. Changes c->seed and c->trace. */
 void mission_start(Mission *m, Campaign *c);
 
 /* A hack is about to be played or auto-run. context is BJ_CTX_PRE_SCOUT at
@@ -150,37 +180,94 @@ void mission_start(Mission *m, Campaign *c);
 void mission_hack_config(const Mission *m, Campaign *c, BitJumperConfig *cfg,
                          uint8_t context);
 
+/* The backdoor, planted from the Dead Drop once the job is taken: set up the
+ * deck run, then keep what it won in c->job. mission_start() picks it up and
+ * takes the crew straight inside. */
+void mission_backdoor_config(Campaign *c, BitJumperConfig *cfg);
+void mission_backdoor(Campaign *c, const BitJumperResult *r);
+
 /* Leave the curb. r is the scout's result, or 0 to go in blind. */
 void mission_scout(Mission *m, Campaign *c, const BitJumperResult *r);
 
-uint8_t mission_is_hack(uint8_t action);
+uint8_t mission_is_quickhack(uint8_t action);
 uint8_t mission_cost(const Mission *m, uint8_t action);          /* MU      */
+/* Whether the action is open at all; for a quick-hack, on any target. */
 uint8_t mission_can(const Mission *m, const Campaign *c, uint8_t action);
-/* One turn. r is the hack's result for a hack, else 0. */
+uint8_t mission_can_hack(const Mission *m, const Campaign *c, uint8_t action,
+                         uint8_t target);
+/* Start a quick-hack on its way. Returns 1 if it went. */
+uint8_t mission_hack(Mission *m, const Campaign *c, uint8_t action,
+                     uint8_t target);
+uint8_t mission_hack_time(const Mission *m, uint8_t action, uint8_t target);
+uint8_t mission_hack_odds(const Mission *m, const Campaign *c);  /* percent */
+/* One turn. r is the deck's result for DO_CONSOLE, else 0. */
 void mission_turn(Mission *m, Campaign *c, uint8_t action,
                   const BitJumperResult *r);
 void mission_next_room(Mission *m, Campaign *c);
 
 uint8_t mission_crew_standing(const Campaign *c);
+const char *mission_room_name_at(const Mission *m, uint8_t room);
 const char *mission_room_name(const Mission *m);
 
 /* --- settling up --------------------------------------------------------- */
-/* A plain tally until the after-action ledger of milestone 3B. */
+/* What came of the vault. */
+enum Cache {
+    CACHE_NONE = 0,      /* never reached, or the job was lost              */
+    CACHE_CASH,          /* paydata                                         */
+    CACHE_MULE,          /* no RAM to siphon it: the mule brought half      */
+    CACHE_GEAR,          /* cache_item is a gear byte, now in the stash     */
+    CACHE_GEAR_SOLD,     /* the same, but the stash was full                */
+    CACHE_ROM,           /* cache_item is a RomId, now on the deck          */
+    CACHE_ROM_SPARE      /* already on the deck: took the cash instead      */
+};
+
+/* The after-action ledger. */
 typedef struct {
     uint8_t won;
     uint8_t act_done;    /* the act this finished, or 0                     */
     uint8_t downs;
+    uint8_t free_care;   /* nothing to pay the doctor                       */
+    uint8_t fixer_pct;
+    uint8_t crew_pct;
+    uint8_t driver_pct;
+    uint8_t hot;         /* pulled out, and the driver got them paid        */
+    uint8_t driver_up;   /* their new level, or 0                           */
+    uint16_t driver_new; /* DRV_* bits that showed with it                  */
+    uint32_t driver;
+    uint32_t expenses;   /* what the driver billed                          */
+    uint8_t laid;        /* bit n: seat n went down and has gone home       */
+    SquadMember was[CAM_SQUAD_MAX];  /* the crew that did the job           */
     uint32_t pay;
-    uint32_t vault;
+    uint32_t vault;      /* cash from the vault, whatever it held           */
     uint32_t bonus;      /* for finishing an act                            */
     uint32_t fixer;
     uint32_t crew;
     uint32_t medivac;
     uint16_t siphon;
+    uint8_t cache;       /* enum Cache                                      */
+    uint8_t cache_item;
+    /* what came with an act */
+    uint8_t prize_rom;   /* RomId, or 0                                     */
+    uint8_t prize_autorun;       /* AUTORUN.SH version, or 0                */
+    uint8_t prize_gear;          /* gear byte, or 0                         */
+    uint8_t prize_sold;          /* it would not fit, so it was sold        */
+    uint8_t prize_care;          /* free trauma care from now on            */
+    /* progress */
+    uint8_t xp;          /* to the netrunner and everyone on the crew       */
+    uint8_t levelled;    /* bit 0 the netrunner, bit 1 + n seat n           */
+    uint16_t cred;       /* Street Cred before this job                     */
+    uint8_t trace;       /* when the job ended, before the night passed     */
+    uint8_t new_act;     /* an act this opened up, or 0                     */
+    uint8_t new_district;        /* 2..4, or 0                              */
 } Tally;
 
-/* Pay out or pay up, give experience, close the job and end the day. */
+/* Pay out or pay up, hand out the vault and any prizes, give experience,
+ * close the job and end the day. */
 void mission_settle(const Mission *m, Campaign *c, Tally *out);
+/* What comes with finishing an act, apart from the cash. captive_alive
+ * earns Act III's free trauma care. */
+void mission_act_prize(Campaign *c, uint8_t act, uint8_t captive_alive,
+                       Tally *out);
 
 /* --- story sites --------------------------------------------------------- */
 #define STORY_PARTS  12

@@ -190,7 +190,7 @@ static void pc_status(const HubApp *app, int selected, char *a, char *b,
                      roman[app->save_act], money, app->save_crew);
         }
     } else {
-        snprintf(a, cap, "> OPTIONS: SID TRACK, SCANLINES");
+        snprintf(a, cap, "> OPTIONS: SOUND AND SCREEN");
         snprintf(b, cap, "  DIFFICULTY [%s]",
                  difficulty_name[app->difficulty]);
     }

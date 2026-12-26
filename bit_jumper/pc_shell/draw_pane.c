@@ -436,6 +436,24 @@ static void draw_daemons(uint16_t clock)
     }
 }
 
+/* The quarter marks on the bus bar, and what the next one is worth. */
+static void draw_marks(int pct)
+{
+    static const char *next[BJ_MARKS] = {
+        "NEXT 25% WHO TO BRING", "NEXT 50% TWIST, HALF RAM",
+        "NEXT 75% THE VAULT", "NEXT .BIN: A PAYLOAD"
+    };
+    int i;
+
+    for (i = 1; i < BJ_MARKS; ++i) {
+        prect(28 + 62 * i / BJ_MARKS, 140, 1, 9,
+              pct >= i * BJ_MARK_PCT ? C_WHITE : C_MGREY);
+    }
+    if (pct / BJ_MARK_PCT < BJ_MARKS && !bj_result.completed) {
+        centred(120, next[pct / BJ_MARK_PCT], C_CYAN);
+    }
+}
+
 static void draw_status(const Shell *sh)
 {
     char buf[40];
@@ -444,7 +462,7 @@ static void draw_status(const Shell *sh)
     snprintf(buf, sizeof buf, "SEC%d", bj.cfg.sec_level);
     ptext(2, 1, buf, C_MGREY);
     snprintf(buf, sizeof buf, "%s",
-             bj.cfg.context == BJ_CTX_LIVE_HACK ? "LIVE-HACK" : "PRE-SCOUT");
+             bj.cfg.context == BJ_CTX_LIVE_HACK ? "LIVE-HACK" : "BACKDOOR");
     ptext(BJ_PANE_W - 2 - (int)strlen(buf) * 8, 1, buf,
           bj.cfg.context == BJ_CTX_LIVE_HACK ? C_LRED : C_CYAN);
 
@@ -467,14 +485,22 @@ static void draw_status(const Shell *sh)
              (unsigned)bj_result.total_pulses);
     ptext(BJ_PANE_W - 2 - (int)strlen(buf) * 8, 130, buf, C_LGREY);
 
-    pct = bj_result.total_pulses
-              ? bj_result.pulses_crossed * 100 / bj_result.total_pulses : 0;
+    if (bj.cfg.dash) {
+        pct = bit_jumper_reach();
+    } else {
+        pct = bj_result.total_pulses
+                  ? bj_result.pulses_crossed * 100 / bj_result.total_pulses
+                  : 0;
+    }
     if (pct > 100) {
         pct = 100;
     }
     ptext(2, 141, "BIN", C_GREEN);
     prect(28, 142, 62, 5, C_DGREY);
     prect(28, 142, 62 * pct / 100, 5, C_LGREEN);
+    if (bj.cfg.dash) {
+        draw_marks(pct);
+    }
     snprintf(buf, sizeof buf, "%3d%%", pct);
     ptext(93, 141, buf, C_LGREY);
     draw_daemons(sh->clock);
@@ -525,6 +551,48 @@ static void draw_result(const Shell *sh)
              r->entanglement_used ? " BLOCKED" : "", r->total_roll, r->target_dc);
     centred(74, buf, C_WHITE);
     centred(88, verdict[r->outcome_tier], won ? C_LGREEN : C_LRED);
+    snprintf(buf, sizeof buf, "TRACE +%d%%%s", r->trace_delta,
+             r->junk_glitched ? " GLITCH" : "");
+    centred(102, buf, r->trace_delta ? C_LRED : C_MGREY);
+    if (sh->phase_ticks > RESTART_DELAY) {
+        centred(116, sh->result_hint ? sh->result_hint : "UP/FIRE TO RETRY",
+                C_MGREY);
+    }
+}
+
+/* The end of a dash: what was banked. */
+static void draw_banked(const Shell *sh)
+{
+    const BitJumperResult *r = &bj_result;
+    int head = bit_jumper_head_start();
+    int mark = r->reach / BJ_MARK_PCT;
+    int wiped = r->fail_reason != BJ_FAIL_NONE &&
+                r->fail_reason != BJ_FAIL_JACKED_OUT;
+    char buf[40];
+
+    prect(12, 40, 184, 90, wiped ? C_RED : C_GREEN);
+    prect(13, 41, 182, 88, C_BLACK);
+    if (r->used_autorun) {
+        snprintf(buf, sizeof buf, "AUTORUN.SH v%d.0", bj.cfg.autorun_tier);
+        centred(46, buf, C_CYAN);
+    } else {
+        centred(46, fail_text(r->fail_reason),
+                wiped ? C_LRED : C_LGREEN);
+    }
+    if (head && !r->used_autorun && !r->reached_bin) {
+        snprintf(buf, sizeof buf, "DATA %u%%, %+d%% START", r->reach, head);
+    } else {
+        snprintf(buf, sizeof buf, "DATA %u%%", r->reach);
+    }
+    centred(60, buf, C_YELLOW);
+    snprintf(buf, sizeof buf, "%d OF %d MARKS BANKED", mark, BJ_MARKS);
+    centred(74, buf, C_WHITE);
+    if (mark >= BJ_MARKS) {
+        centred(88, "PAYLOAD SLOT OPEN", C_LGREEN);
+    } else {
+        snprintf(buf, sizeof buf, "QUICK-HACKS %+d", r->wave_skill_bonus);
+        centred(88, buf, C_LGREEN);
+    }
     snprintf(buf, sizeof buf, "TRACE +%d%%%s", r->trace_delta,
              r->junk_glitched ? " GLITCH" : "");
     centred(102, buf, r->trace_delta ? C_LRED : C_MGREY);
@@ -604,22 +672,31 @@ static void draw_hack(const Shell *sh)
 
     if (sh->phase == PHASE_READY) {
         centred(11, sid_audio_track_name(sh->cfg.sid_track_id), C_LBLUE);
-        centred(24, "BIT JUMPER", C_YELLOW);
+        centred(24, "BACKDOOR DASH", C_YELLOW);
         if ((sh->clock / 25) & 1) {
             centred(72, "PUSH UP TO JACK IN", C_WHITE);
         }
         centred(86, "UP JUMP/THRUST  F FIRE", C_LGREY);
         centred(99, "DN SLAM LT SLIP RT DASH", C_MGREY);
         if (bj.cfg.autorun_tier) {
-            snprintf(buf, sizeof buf, "A: AUTORUN.SH v%d.0",
-                     bj.cfg.autorun_tier);
+            if (bj.cfg.dash) {
+                snprintf(buf, sizeof buf, "A: AUTORUN.SH TO %d%%",
+                         bj.cfg.autorun_tier * BJ_MARK_PCT);
+            } else {
+                snprintf(buf, sizeof buf, "A: AUTORUN.SH v%d.0",
+                         bj.cfg.autorun_tier);
+            }
             centred(117, buf, C_CYAN);
         }
     } else if (sh->phase == PHASE_RUN && sh->track_ticks) {
         centred(22, sid_audio_track_name(sh->cfg.sid_track_id), C_LBLUE);
     } else if (sh->phase == PHASE_RESULT &&
                (sh->phase_ticks > 20 || bj_result.used_autorun)) {
-        draw_result(sh);
+        if (bj.cfg.dash) {
+            draw_banked(sh);
+        } else {
+            draw_result(sh);
+        }
     }
 }
 
