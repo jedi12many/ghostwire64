@@ -17,61 +17,61 @@ enum {
 const StoryMap STORY_MAPS[STORY_PARTS] = {
     /* I. DEAD MAN'S TAPE */
     { 2, RULE_NONE, {
-        { "CONTAINER YARD", { DOCK, DOCK, __, __ }, 0 },
-        { "CUSTOMS OFFICE", { DOCK, WELDER, __, __ }, 1 },
-        { "", { __, __, __, __ }, 0 } } },
+        { "CONTAINER YARD", { DOCK, DOCK, __, __ }, 0, PLACE_YARD },
+        { "CUSTOMS OFFICE", { DOCK, WELDER, __, __ }, 1, PLACE_OFFICE },
+        { "", { __, __, __, __ }, 0, PLACE_HALL } } },
     { 3, RULE_TIMED_SWEEP, {
-        { "LOADING CRANES", { WELDER, WELDER, __, __ }, 0 },
-        { "CUSTOMS HALL", { DOCK, DOCK, WELDER, __ }, 0 },
-        { "EVIDENCE CAGE", { DOCK, WELDER, __, __ }, 1 } } },
+        { "LOADING CRANES", { WELDER, WELDER, __, __ }, 0, PLACE_YARD },
+        { "CUSTOMS HALL", { DOCK, DOCK, WELDER, __ }, 0, PLACE_LOBBY },
+        { "EVIDENCE CAGE", { DOCK, WELDER, __, __ }, 1, PLACE_VAULT } } },
 
     /* II. GLASS SIGNAL */
     { 3, RULE_NONE, {
-        { "MIDTOWN ARCADE", { MALL, CAMDRONE, MALL, __ }, 0 },
-        { "COURIER HUB", { OPTIC, CAMDRONE, MALL, __ }, 1 },
-        { "CODE ROOM", { OPTIC, PULSEBOT, MALL, __ }, 0 } } },
+        { "MIDTOWN ARCADE", { MALL, CAMDRONE, MALL, __ }, 0, PLACE_ALLEY },
+        { "COURIER HUB", { OPTIC, CAMDRONE, MALL, __ }, 1, PLACE_GARAGE },
+        { "CODE ROOM", { OPTIC, PULSEBOT, MALL, __ }, 0, PLACE_SERVERS } } },
     { 3, RULE_UPLINK, {
-        { "SPIRE LOBBY", { OPTIC, PULSEBOT, CAMDRONE, __ }, 0 },
-        { "SIGNAL DECK", { PULSEBOT, PULSEBOT, OPTIC, __ }, 1 },
-        { "BROADCAST CONSOLE", { SONIC, OPTIC, __, __ }, 0 } } },
+        { "SPIRE LOBBY", { OPTIC, PULSEBOT, CAMDRONE, __ }, 0, PLACE_LOBBY },
+        { "SIGNAL DECK", { PULSEBOT, PULSEBOT, OPTIC, __ }, 1, PLACE_ROOF },
+        { "BROADCAST CONSOLE", { SONIC, OPTIC, __, __ }, 0, PLACE_SERVERS } } },
 
     /* III. VAT-GROWN GHOSTS */
     { 3, RULE_NONE, {
-        { "CLEANROOM A", { LAB, CHEM, BIO, __ }, 0 },
-        { "ARCHIVE", { BIO, HOUND, LAB, __ }, 1 },
-        { "RECORDS VAULT", { TOXIN, BIO, CHEM, __ }, 0 } } },
+        { "CLEANROOM A", { LAB, CHEM, BIO, __ }, 0, PLACE_LAB },
+        { "ARCHIVE", { BIO, HOUND, LAB, __ }, 1, PLACE_SERVERS },
+        { "RECORDS VAULT", { TOXIN, BIO, CHEM, __ }, 0, PLACE_VAULT } } },
     { 3, RULE_NONE, {
-        { "LOADING BAY", { HOUND, HOUND, BIO, __ }, 0 },
-        { "LIFT SHAFT", { TOXIN, CHEM, CHEM, __ }, 1 },
-        { "DISPATCH", { BRUTE, BIO, HOUND, __ }, 0 } } },
+        { "LOADING BAY", { HOUND, HOUND, BIO, __ }, 0, PLACE_GARAGE },
+        { "LIFT SHAFT", { TOXIN, CHEM, CHEM, __ }, 1, PLACE_STAIRS },
+        { "DISPATCH", { BRUTE, BIO, HOUND, __ }, 0, PLACE_GARAGE } } },
     { 3, RULE_VIP, {
-        { "NEURAL LAB", { TOXIN, BIO, HOUND, __ }, 1 },
-        { "HOLDING PENS", { BRUTE, TOXIN, CHEM, __ }, 0 },
-        { "EXTRACTION TUNNEL", { TOXIN, HOUND, BIO, __ }, 1 } } },
+        { "NEURAL LAB", { TOXIN, BIO, HOUND, __ }, 1, PLACE_LAB },
+        { "HOLDING PENS", { BRUTE, TOXIN, CHEM, __ }, 0, PLACE_LAB },
+        { "EXTRACTION TUNNEL", { TOXIN, HOUND, BIO, __ }, 1, PLACE_HALL } } },
 
     /* IV. LEDGER ZERO */
     { 3, RULE_NONE, {
-        { "AUDIT FLOOR", { OFFICER, WALKER, LOBBY, __ }, 0 },
-        { "SERVER STACKS", { SERGEANT, BIPEDAL, TELLER, __ }, 1 },
-        { "PARTNERS SUITE", { SERGEANT, BIPEDAL, OFFICER, __ }, 1 } } },
+        { "AUDIT FLOOR", { OFFICER, WALKER, LOBBY, __ }, 0, PLACE_OFFICE },
+        { "SERVER STACKS", { SERGEANT, BIPEDAL, TELLER, __ }, 1, PLACE_SERVERS },
+        { "PARTNERS SUITE", { SERGEANT, BIPEDAL, OFFICER, __ }, 1, PLACE_SUITE } } },
     { 3, RULE_AIRGAP, {
-        { "SUB-BASEMENT", { OFFICER, WALKER, WALKER, __ }, 0 },
-        { "BLAST DOORS", { SERGEANT, BIPEDAL, OFFICER, __ }, 1 },
-        { "THE COLD VAULT", { ONI, SERGEANT, WALKER, __ }, 1 } } },
+        { "SUB-BASEMENT", { OFFICER, WALKER, WALKER, __ }, 0, PLACE_STAIRS },
+        { "BLAST DOORS", { SERGEANT, BIPEDAL, OFFICER, __ }, 1, PLACE_HALL },
+        { "THE COLD VAULT", { ONI, SERGEANT, WALKER, __ }, 1, PLACE_VAULT } } },
 
     /* V. GHOSTWIRE OVERRIDE */
     { 2, RULE_NONE, {
-        { "TETHER BASE", { SERGEANT, BIPEDAL, BIPEDAL, __ }, 1 },
-        { "FREIGHT PLATFORM", { CAPTAIN, OFFICER, SERGEANT, __ }, 1 },
-        { "", { __, __, __, __ }, 0 } } },
+        { "TETHER BASE", { SERGEANT, BIPEDAL, BIPEDAL, __ }, 1, PLACE_YARD },
+        { "FREIGHT PLATFORM", { CAPTAIN, OFFICER, SERGEANT, __ }, 1, PLACE_YARD },
+        { "", { __, __, __, __ }, 0, PLACE_HALL } } },
     { 2, RULE_NONE, {
-        { "DATA SPINE", { BIPEDAL, BIPEDAL, SERGEANT, __ }, 1 },
-        { "BLACK ICE NURSERY", { CAPTAIN, BIPEDAL, SERGEANT, __ }, 0 },
-        { "", { __, __, __, __ }, 0 } } },
+        { "DATA SPINE", { BIPEDAL, BIPEDAL, SERGEANT, __ }, 1, PLACE_HALL },
+        { "BLACK ICE NURSERY", { CAPTAIN, BIPEDAL, SERGEANT, __ }, 0, PLACE_SERVERS },
+        { "", { __, __, __, __ }, 0, PLACE_HALL } } },
     { 3, RULE_BOSS, {
-        { "ROOF GARDEN", { SERGEANT, SERGEANT, BIPEDAL, __ }, 1 },
-        { "ORBITAL DISH", { CAPTAIN, BIPEDAL, SERGEANT, __ }, 1 },
-        { "APEX PLATFORM", { ONI, BIPEDAL, __, __ }, 1 } } }
+        { "ROOF GARDEN", { SERGEANT, SERGEANT, BIPEDAL, __ }, 1, PLACE_ROOF },
+        { "ORBITAL DISH", { CAPTAIN, BIPEDAL, SERGEANT, __ }, 1, PLACE_ROOF },
+        { "APEX PLATFORM", { ONI, BIPEDAL, __, __ }, 1, PLACE_ROOF } } }
 };
 
 const StoryMap *story_map(uint8_t act, uint8_t part)

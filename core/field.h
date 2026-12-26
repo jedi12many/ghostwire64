@@ -1,0 +1,51 @@
+/*
+ * The ground a fight is on: a small grid for each kind of place, who can see
+ * whom across it, what protects them, and where somebody would choose to
+ * stand. Plain integer C, as the rest of core/.
+ */
+#ifndef FIELD_H
+#define FIELD_H
+
+#include <stdint.h>
+
+#define FIELD_COLS   12          /* the way in is left, the way on right    */
+#define FIELD_ROWS   5
+#define FIELD_CELLS  (FIELD_COLS * FIELD_ROWS)
+#define FIELD_CELL(x, y) ((uint8_t)((y) * FIELD_COLS + (x)))
+#define FIELD_NONE   0xFF
+
+/* What is in a cell. Low cover from CELL_COVER up counts the hits it has
+ * left: it can be shot to pieces, which leaves floor. */
+#define CELL_FLOOR   0
+#define CELL_HIGH    1           /* raised floor: aim down from it          */
+#define CELL_WALL    2           /* tall: stops sight and movement          */
+#define CELL_COVER   3           /* low: protects, can be seen over         */
+#define COVER_HITS   3
+
+/* How far from the nearest enemy somebody likes to be. */
+#define WANT_MELEE   1
+#define WANT_PUSH    3
+#define WANT_LINE    4
+#define WANT_BACK    6
+#define WANT_HIDE    255         /* out of sight if at all possible         */
+
+/* Lay out a kind of place (enum MisPlace); flip turns it upside down. */
+void field_load(uint8_t *ground, uint8_t place, uint8_t flip);
+
+uint8_t field_dist(uint8_t a, uint8_t b);          /* diagonals count one   */
+uint8_t field_sees(const uint8_t *ground, uint8_t from, uint8_t to);
+/* The cell that protects target from that shooter, or FIELD_NONE. */
+uint8_t field_cover(const uint8_t *ground, uint8_t target, uint8_t from);
+
+/* The first step of the way from one cell towards another, going up to steps
+ * cells and ending within stop_at of it. Returns where that gets to. */
+uint8_t field_toward(const uint8_t *ground, const uint8_t *taken,
+                     uint8_t from, uint8_t to, uint8_t steps, uint8_t stop_at);
+
+/* The best cell within steps of from, against these enemies. taken marks the
+ * cells with somebody or something in them; salt breaks ties. */
+uint8_t field_choose(const uint8_t *ground, const uint8_t *taken,
+                     uint8_t from, uint8_t steps, const uint8_t *enemy,
+                     uint8_t enemies, uint8_t want, uint8_t salt);
+
+#endif

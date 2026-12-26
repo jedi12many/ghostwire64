@@ -1162,6 +1162,109 @@ static void print_balance(void)
     }
 }
 
+/* Every place has ground both sides can stand on and reach each other over. */
+static void test_ground(void)
+{
+    static const uint8_t crew[4] = {
+        FIELD_CELL(1, 1), FIELD_CELL(1, 3), FIELD_CELL(0, 0),
+        FIELD_CELL(0, 4)
+    };
+    static const uint8_t foe[4] = {
+        FIELD_CELL(9, 1), FIELD_CELL(10, 2), FIELD_CELL(9, 3),
+        FIELD_CELL(11, 4)
+    };
+    static const uint8_t spare[4] = {
+        FIELD_CELL(0, 2), MIS_TURRET_CELL, MIS_CONSOLE_CELL, MIS_VAULT_CELL
+    };
+    uint8_t ground[FIELD_CELLS], taken[FIELD_CELLS];
+    uint8_t place, flip, i, at, step;
+
+    for (place = 0; place < PLACE_COUNT; ++place) {
+        for (flip = 0; flip < 2; ++flip) {
+            field_load(ground, place, flip);
+            for (i = 0; i < 4; ++i) {
+                CHECK(ground[crew[i]] < CELL_WALL);
+                CHECK(ground[foe[i]] < CELL_WALL);
+                CHECK(ground[spare[i]] < CELL_WALL);
+            }
+            /* a walk from each of the crew to each of the defenders */
+            memset(taken, 0, sizeof taken);
+            for (i = 0; i < 16; ++i) {
+                at = crew[i / 4];
+                for (step = 0; step < FIELD_CELLS; ++step) {
+                    at = field_toward(ground, taken, at, foe[i % 4], 1, 1);
+                }
+                CHECK(field_dist(at, foe[i % 4]) < 2);
+            }
+        }
+    }
+
+    /* A tall thing blocks sight; a low one only protects. */
+    field_load(ground, PLACE_ALLEY, 0);
+    memset(ground, CELL_FLOOR, sizeof ground);
+    ground[FIELD_CELL(5, 2)] = CELL_WALL;
+    CHECK(!field_sees(ground, FIELD_CELL(1, 2), FIELD_CELL(9, 2)));
+    CHECK(field_sees(ground, FIELD_CELL(1, 1), FIELD_CELL(9, 1)));
+    ground[FIELD_CELL(5, 2)] = CELL_COVER;
+    CHECK(field_sees(ground, FIELD_CELL(1, 2), FIELD_CELL(9, 2)));
+    ground[FIELD_CELL(8, 2)] = CELL_COVER;
+    CHECK(field_cover(ground, FIELD_CELL(9, 2), FIELD_CELL(1, 2)) ==
+          FIELD_CELL(8, 2));
+    /* from the other side it is no use, nor up close */
+    CHECK(field_cover(ground, FIELD_CELL(9, 2), FIELD_CELL(11, 2)) ==
+          FIELD_NONE);
+    CHECK(field_cover(ground, FIELD_CELL(9, 2), FIELD_CELL(9, 3)) ==
+          FIELD_NONE);
+}
+
+/* A fight moves people about and wears the cover down. */
+static void test_moving(void)
+{
+    static Campaign c;
+    static Mission m;
+    uint16_t seed;
+    uint8_t i, turn, k;
+    unsigned moves = 0, chips = 0;
+
+    for (seed = 1; seed < 40; ++seed) {
+        campaign_new(&c, "MOVER", BJ_SKILL_CARRIER_STAB, DIFF_EASY, seed);
+        for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+            c.squad[i].level = 3;
+            snprintf(c.squad[i].name, sizeof c.squad[i].name, "M%u", i);
+        }
+        c.job.active = 1;
+        c.job.corp = (uint8_t)(seed % CORP_COUNT);
+        c.job.sec = 4;
+        c.job.seed = seed;
+        mission_start(&m, &c);
+        mission_scout(&m, &c, 0);
+        for (turn = 0; turn < 20 && m.phase == MIS_COMBAT; ++turn) {
+            mission_turn(&m, &c, DO_WATCH, 0);
+            for (k = 0; k < m.events; ++k) {
+                moves += m.event[k].type == EV_MOVE;
+                chips += m.event[k].type == EV_COVER;
+            }
+            /* nobody inside a wall or on top of somebody else */
+            for (i = 0; i < MIS_FOES; ++i) {
+                uint8_t j, at = m.at[MIS_BODY_FOE + i];
+
+                if (!m.foe[i].hp) {
+                    continue;
+                }
+                CHECK(at < FIELD_CELLS && m.ground[at] < CELL_WALL);
+                for (j = 0; j < CAM_SQUAD_MAX; ++j) {
+                    CHECK(!c.squad[j].hp || m.at[j] != at);
+                }
+                for (j = 0; j < i; ++j) {
+                    CHECK(!m.foe[j].hp || m.at[MIS_BODY_FOE + j] != at);
+                }
+            }
+        }
+    }
+    CHECK(moves > 200);
+    CHECK(chips > 10);
+}
+
 int main(int argc, char **argv)
 {
     static Campaign c;
@@ -1179,6 +1282,8 @@ int main(int argc, char **argv)
     test_settle();
     test_vault();
     test_progression();
+    test_ground();
+    test_moving();
 
     /* Every kind of job runs to an end. */
     for (i = 0; i < 4000; ++i) {

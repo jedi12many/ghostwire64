@@ -8,7 +8,7 @@ hack the building while your hired squad fights through it.
 | Folder | Contents |
 | :--- | :--- |
 | `bit_jumper/` | The hacking minigame, playable (Phase 1). See its README. |
-| `core/` | `procgen` (contracts), `campaign` (crew, rig, van, saves), `hub` (board, shops, hiring), `story`, `mission` (the job itself) and `story_maps`. Portable C99. |
+| `core/` | `procgen` (contracts), `campaign` (crew, rig, van, saves), `hub` (board, shops, hiring), `story`, `mission` (the job itself), `field` (the ground it is fought on) and `story_maps`. Portable C99. |
 | `pc_shell/` | The HUD frame and icons (`hud`), the Dead Drop screens, the mission screen and the save file. |
 | `c64_shell/` | The same game on a Commodore 64: screens, input, disk and cartridge, built with cc65 around `core/`. |
 | `tests/`, `tools/` | Tests and a sample-contract printer. |
@@ -102,9 +102,9 @@ row of the Dead Drop.
 2. **Read the intel, then kit up.** The report shows what the dash got you, who
    to bring and, further in, what to pack. Hire, equip and shop from Mission
    Prep, then pick **Roll out**.
- The crew fights on its own, one turn at a time: the first
-   two seats hold cover, the other two flank. Each room opens paused. Pick a
-   target and upload a quick-hack to it, then run the clock.
+ The crew fights on its own, one turn at a time, moving from
+   cover to cover. Each room opens paused. Pick a target and upload a
+   quick-hack to it, then run the clock.
 4. **Debrief.** The after-action ledger: the money, the spoils and the crew.
 
 Every merc has a trade, which goes with the name; the bar never offers two of
@@ -116,8 +116,27 @@ has the trade, and is gone after the job.
 | Breacher | +3 damage to turrets, +1 armor pierce | `AP ROUNDS`: +3 more of each |
 | Techie | +3 damage to machines | `SHOCK ROUNDS`: their hits drop a machine for a turn, bosses excepted |
 | Heavy | A hit on a guard spills 3 onto a second | `FRAG PACK`: two frags of their own |
-| Medic | Gets one downed merc back up, at half | `TRAUMA KIT`: a second time |
+| Medic | Runs to one downed merc and gets them back up, at half | `TRAUMA KIT`: a second time |
 | Face | Halves damage to a story captive; +20% pay on VIP extractions | `ARMOR CLOAK`: 3 armor for the captive |
+
+### The fight
+
+Every room is a kind of place with its own ground: alley, garage, dock, lobby,
+hallway, stairs, office, lab, hotel suite, server room, roof or vault. Each turn
+everybody who can moves first, up to two cells, then shoots.
+
+- **Tall things** (pillars, containers, racks) block sight. You cannot shoot
+  what you cannot see.
+- **Low things** (crates, cars, desks) protect whoever is behind them from that
+  side. They crack as they soak up shots, and in the end they are gone. A frag
+  chews up everything near the defenders.
+- **Caught in the open**, a target is easier to hit. So is anyone below you on
+  stairs or a platform.
+- **Rushers** (hounds, brutes, ghost-blades, the juggernaut) move further, only
+  fight hand to hand, and hit harder when they get there. Bosses are slow.
+- **Your crew** pick their own spots. Breachers and heavies push up, the medic
+  and the face hang back, and after the first exchange they all press forward.
+  A captive keeps out of sight.
 
 ### Backdoor Dash
 
@@ -224,9 +243,10 @@ and the clock waits while you do.
 crew member still standing needs no medic. The clock also holds while another
 page is up.
 
-On the cam, everyone is a dot with a name. Only turrets, bosses, the console and
-the vault get icons, and only gunfire, blasts and hacks move. The top-down
-positions are for show: the rules have no distances.
+On the cam, everyone is a dot with a name, and you watch them cross the room:
+in through the door, up to cover, and out the far side when it is clear. Only
+turrets, bosses, the console and the vault get icons. Damage numbers, splinters,
+casings and scorch marks show where the fight has been.
 
 At the deck, Up jacks in, Esc backs out before you jack in (and jacks out
 after), and A runs `AUTORUN.SH`. The last part of each story act has its own
@@ -306,7 +326,7 @@ The design documents do not cover these, so they are stand-ins:
 | Fourth district | Opens after Act III (the documents only name what Acts I and II open) |
 | Fixer cut on story jobs | The broker's usual cut |
 | Story sites | Room layouts and room names are drafts, in `core/story_maps.c` |
-| Cover and breathers | Cover is +2 to be hit; mercs recover a quarter of their HP between rooms (the simulator has neither) |
+| Ground and breathers | Cover is +4 to hit one of the crew and +1 to hit a defender; in the open is +3 for the crew and +1 for defenders; high ground +2; mercs recover a quarter of their HP between rooms (the simulator has none of this). The maps are in `core/field.c` |
 | Enemy strength | A per-security-level percentage evens out the simulator's swings |
 | Captive (Act III) | One captive with 18 HP, not three, and no merc gives up a seat |
 | Turned turret | Fires on its owners for 3 turns, then burns out |
@@ -320,6 +340,10 @@ Weave's bonus against melee, New Game+ after Act V, and each corporation's
 signature loot. Patch also sells some chips that acts and vaults award.
 
 
+
+**It is behind the Windows version and does not compile at the moment.** What
+it is missing, and the plan for porting, are in
+[c64_port_notes.md](c64_port_notes.md). What follows describes it as it was.
 
 The same `core/` rules with C64 screens in `c64_shell/`. You need
 [cc65](https://cc65.github.io/) and VICE (for `c1541`, and to run it) on your
@@ -366,7 +390,8 @@ the stick.
 How it differs from the PC:
 
 - Screens are character cells: dots, names and short effects on the mission cam,
-  with no faces or dossier.
+  with no faces or dossier. The cam does not show movement or ground, though the rules
+  under it use both.
 - The dash runs at about 45 game ticks a second on a PAL machine (the PC runs
   60), so it plays a little slower.
 - Options are not remembered after you switch off.
@@ -401,7 +426,9 @@ make contracts
 ```
 
 `make check6502` compiles the core for the C64 and checks that a PC run and a
-6502 run give the same results.
+6502 run give the same results. The mission comparison stands in for the deck
+(`tests/trace_deck_stub.c`), because the two no longer fit a 64K machine
+together.
 
 The design lives in the `ghostwire_64_*` documents. The balance simulator
 (`ghostwire_64_milestone_1_simulation_harness.html`) supplies the combat numbers.

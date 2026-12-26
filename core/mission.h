@@ -17,12 +17,23 @@
 #include <stdint.h>
 
 #include "campaign.h"
+#include "field.h"
 #include "hub.h"
 
 #define MIS_FOES    PG_MAX_ENEMIES
 #define MIS_VIP     CAM_SQUAD_MAX     /* the captive's "seat"               */
-#define MIS_EVENTS  48
+#define MIS_EVENTS  64
 #define MIS_NONE    0xFF
+
+/* Everybody with a place on the floor: the crew by seat, then the captive,
+ * then the defenders. */
+#define MIS_BODIES      (CAM_SQUAD_MAX + 1 + MIS_FOES)
+#define MIS_BODY_FOE    (CAM_SQUAD_MAX + 1)
+
+/* What does not move. */
+#define MIS_TURRET_CELL  FIELD_CELL(11, 0)
+#define MIS_CONSOLE_CELL FIELD_CELL(7, 2)
+#define MIS_VAULT_CELL   FIELD_CELL(11, 2)
 
 enum MisPhase {
     MIS_SCOUT = 0,       /* at the curb, not inside yet                     */
@@ -95,7 +106,9 @@ enum MisEventType {
     EV_ABORT,
     EV_REVIVE,           /* seat b is back up with v HP                   */
     EV_PAYLOAD,          /* a = which payload                             */
-    EV_SEALED            /* foe b is locked out of the fight              */
+    EV_SEALED,           /* foe b is locked out of the fight              */
+    EV_MOVE,             /* body a goes to cell v                         */
+    EV_COVER             /* the cover in cell b takes a hit; v are left   */
 };
 
 typedef struct {
@@ -127,6 +140,14 @@ typedef struct {
     uint8_t cost;        /* MU it is holding                                */
 } Upload;
 
+/* The kinds of place a fight happens in. Each has its own ground: see
+ * field.c. */
+enum MisPlace {
+    PLACE_ALLEY, PLACE_GARAGE, PLACE_YARD, PLACE_LOBBY, PLACE_HALL,
+    PLACE_STAIRS, PLACE_OFFICE, PLACE_LAB, PLACE_SUITE, PLACE_SERVERS,
+    PLACE_ROOF, PLACE_VAULT, PLACE_COUNT
+};
+
 typedef struct {
     MissionDef def;
     uint8_t phase;       /* enum MisPhase                                   */
@@ -151,6 +172,8 @@ typedef struct {
     uint8_t turret_stun;
     uint8_t turret_ours; /* turns it still fires for the crew               */
     uint8_t turret_dmg;  /* and how hard                                    */
+    uint8_t at[MIS_BODIES];      /* the cell each is in                     */
+    uint8_t ground[FIELD_CELLS]; /* CELL_*; cover wears away                */
     Upload up[MIS_UPLOADS];
     uint8_t scout_bonus; /* earned at the curb, added to every quick-hack   */
     uint8_t kit;         /* bit n: SPEC_n's gear is in use                  */
@@ -207,6 +230,8 @@ void mission_next_room(Mission *m, Campaign *c);
 
 uint8_t mission_crew_standing(const Campaign *c);
 const char *mission_room_name_at(const Mission *m, uint8_t room);
+/* What kind of place it is, for the cam to draw: enum MisPlace. */
+uint8_t mission_place_at(const Mission *m, uint8_t room);
 const char *mission_room_name(const Mission *m);
 
 /* --- settling up --------------------------------------------------------- */
@@ -277,6 +302,7 @@ typedef struct {
     const char *name;
     uint8_t foe[MIS_FOES];       /* archetypes; MIS_NONE ends the list      */
     uint8_t turret;
+    uint8_t place;               /* enum MisPlace                           */
 } StoryRoom;
 
 typedef struct {

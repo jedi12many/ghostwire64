@@ -4,6 +4,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "gfx.h"
@@ -23,7 +24,7 @@ static const char *foe_name[PG_ARCHETYPES] = {
 };
 
 /* Frames a turn lasts at each speed, at 60 a second. */
-static const uint16_t turn_frames[MU_SPEEDS] = { 300, 150, 75, 38 };
+static const uint16_t turn_frames[MU_SPEEDS] = { 360, 200, 100, 50 };
 static const char *speed_name[MU_SPEEDS] = { "1/2X", "1X", "2X", "4X" };
 
 #define NO_CHOICE  0xFF      /* put the cursor on the top row */
@@ -45,21 +46,57 @@ const char *mission_ui_hack_name(uint8_t action)
          : action == DO_SERVO ? "SERVO_LOCK" : "CONSOLE";
 }
 
-void mission_ui_spot(uint8_t who, int *x, int *y)
+void mission_ui_spot(const MissionUi *u, uint8_t who, int *x, int *y)
 {
-    /* The crew come in from the left: two in cover, two out on the flanks.
-     * The captive waits behind them; the defenders hold the right. */
-    static const int16_t at[WHO_CONSOLE + 1][2] = {
-        { 44, 34 }, { 44, 68 }, { 80, 24 }, { 80, 82 },
-        { 16, 52 },
-        { 156, 24 }, { 180, 43 }, { 156, 62 }, { 180, 81 },
-        { 192, 16 }, { 100, 46 }
-    };
+    uint8_t cell = who == WHO_TURRET ? MIS_TURRET_CELL : MIS_CONSOLE_CELL;
 
-    *x = at[who][0];
-    *y = at[who][1];
+    if (who < MIS_BODIES) {
+        *x = u->x[who];
+        *y = u->y[who];
+        return;
+    }
+    *x = SCENE_CELL_X(cell);
+    *y = SCENE_CELL_Y(cell);
 }
 
+/* Where somebody is walking to: their cell, or once the room is won and seen
+ * to be won, the crew make for the way on. */
+static void goal(const MissionUi *u, uint8_t who, int *x, int *y)
+{
+    if (who <= WHO_VIP && u->shown >= u->m.events &&
+        (u->m.phase == MIS_CLEARED || u->m.phase == MIS_WON)) {
+        *x = who & 1 ? 180 : 192;
+        *y = 30 + who * 12;
+        return;
+    }
+    *x = SCENE_CELL_X(u->at[who]);
+    *y = SCENE_CELL_Y(u->at[who]);
+}
+
+static int16_t nearer(int16_t from, int to, int by)
+{
+    if (from < to) {
+        return (int16_t)(from + by > to ? to : from + by);
+    }
+    return (int16_t)(from - by < to ? to : from - by);
+}
+
+static void walk(MissionUi *u)
+{
+    uint8_t i;
+    int x, y;
+
+    for (i = 0; i < MIS_BODIES; ++i) {
+        int by = u->pace[i] ? u->pace[i] : 2;
+
+        goal(u, i, &x, &y);
+        u->x[i] = nearer(u->x[i], x, by);
+        u->y[i] = nearer(u->y[i], y, by);
+        if (u->reel[i]) {
+            --u->reel[i];
+        }
+    }
+}
 /* --- words ---------------------------------------------------------------- */
 
 static void say(MissionUi *u, const char *fmt, ...)
@@ -117,6 +154,8 @@ static void catch_up(MissionUi *u, const Campaign *c)
     }
     u->turret_hp = u->m.turret_hp;
     u->vip_hp = u->m.vip_hp;
+    memcpy(u->at, u->m.at, sizeof u->at);
+    memcpy(u->ground, u->m.ground, sizeof u->ground);
 }
 
 static void take_off(uint8_t *hp, uint8_t dmg)
@@ -131,11 +170,11 @@ static uint8_t *seen_seat(MissionUi *u, uint8_t seat)
 
 /* --- effects -------------------------------------------------------------- */
 
-static void effect(MissionUi *u, uint8_t kind, uint8_t from, uint8_t to,
-                   int color)
+static Fx *effect_at(MissionUi *u, uint8_t kind, int x0, int y0, int x1,
+                     int y1, int color)
 {
-    static const uint8_t life[] = { 0, 14, 14, 20, 26, 36, 36, 12 };
-    int i, x0, y0, x1, y1, use = 0;
+    static const uint8_t life[] = { 0, 14, 14, 20, 26, 36, 36, 12, 14, 40 };
+    int i, use = 0;
 
     for (i = 0; i < MU_FX; ++i) {
         if (!u->fx[i].kind) {
@@ -146,22 +185,56 @@ static void effect(MissionUi *u, uint8_t kind, uint8_t from, uint8_t to,
             use = i;                      /* or push out the oldest */
         }
     }
-    mission_ui_spot(from, &x0, &y0);
-    mission_ui_spot(to, &x1, &y1);
-    if (kind == FX_MISS) {                /* past the ear */
-        x1 += x1 > x0 ? 10 : -10;
-        y1 -= 7;
-    }
     u->fx[use].kind = kind;
     u->fx[use].age = 0;
     u->fx[use].life = life[kind];
     u->fx[use].color = (uint8_t)color;
+    u->fx[use].value = 0;
     u->fx[use].x0 = (int16_t)x0;
     u->fx[use].y0 = (int16_t)y0;
     u->fx[use].x1 = (int16_t)x1;
     u->fx[use].y1 = (int16_t)y1;
+    return &u->fx[use];
 }
 
+/* Something the fight leaves lying there. */
+static void leaves(MissionUi *u, int x, int y, int kind)
+{
+    scene_hurt(&u->damage, mission_place_at(&u->m, u->m.room), x, y, kind);
+}
+
+static void effect(MissionUi *u, uint8_t kind, uint8_t from, uint8_t to,
+                   int color)
+{
+    int x0, y0, x1, y1;
+
+    mission_ui_spot(u, from, &x0, &y0);
+    mission_ui_spot(u, to, &x1, &y1);
+    if (kind == FX_MISS) {                /* past the ear */
+        x1 += x1 > x0 ? 10 : -10;
+        y1 -= 7;
+        leaves(u, x1, y1, MARK_HOLE);
+    }
+    if (kind == FX_SHOT || kind == FX_MISS) {
+        leaves(u, x0 + (x1 > x0 ? -5 : 5), y0 + 4, MARK_CASING);
+    }
+    if (kind == FX_BOOM) {
+        leaves(u, x1, y1, MARK_SCORCH);
+    }
+    effect_at(u, kind, x0, y0, x1, y1, color);
+}
+
+/* Somebody is hit: they stagger, and the number floats off them. */
+static void hurt(MissionUi *u, uint8_t who, uint8_t dmg)
+{
+    int x, y;
+
+    mission_ui_spot(u, who, &x, &y);
+    if (who < MIS_BODIES) {
+        u->reel[who] = 14;
+    }
+    effect_at(u, FX_HURT, x, y - 8, x, y - 8, C_WHITE)->value = dmg;
+}
 static uint8_t who_seat(uint8_t seat)
 {
     return seat == MIS_VIP ? WHO_VIP : (uint8_t)(WHO_SEAT + seat);
@@ -184,6 +257,7 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
             e->v);
         take_off(&u->foe_hp[e->b], e->v);
         effect(u, FX_SHOT, who_seat(e->a), who_target(e->b), C_YELLOW);
+        hurt(u, who_target(e->b), e->v);
         sid_audio_sfx(SID_SFX_SHOT);
         break;
     case EV_MISS:
@@ -198,6 +272,7 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         say(u, "%s: EMP ON %s", seat_name(c, e->a, who), u->names[e->b]);
         take_off(&u->foe_hp[e->b], e->v);
         effect(u, FX_RING, who_seat(e->a), who_target(e->b), C_LBLUE);
+        hurt(u, who_target(e->b), e->v);
         sid_audio_sfx(SID_SFX_EXPLODE);
         break;
     case EV_FRAG:
@@ -206,6 +281,7 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
             if (u->foe_hp[i]) {
                 take_off(&u->foe_hp[i], e->v);
                 effect(u, FX_BOOM, who_seat(e->a), who_target(i), C_ORANGE);
+                hurt(u, who_target(i), e->v);
             }
         }
         sid_audio_sfx(SID_SFX_EXPLODE);
@@ -214,12 +290,19 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         say(u, "%s HITS TURRET -%u", seat_name(c, e->a, who), e->v);
         take_off(&u->turret_hp, e->v);
         effect(u, FX_SHOT, who_seat(e->a), WHO_TURRET, C_YELLOW);
+        hurt(u, WHO_TURRET, e->v);
         sid_audio_sfx(SID_SFX_SHOT);
         break;
     case EV_FOE_DOWN:
         say(u, "%s DOWN", u->names[e->b]);
         u->foe_hp[e->b] = 0;
         effect(u, FX_POP, who_target(e->b), who_target(e->b), C_WHITE);
+        {
+            int x, y;
+
+            mission_ui_spot(u, who_target(e->b), &x, &y);
+            leaves(u, x, y, u->m.foe[e->b].is_tech ? MARK_OIL : MARK_BLOOD);
+        }
         break;
     case EV_TURRET_DOWN:
         say(u, "TURRET DESTROYED");
@@ -232,6 +315,7 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
             e->v);
         take_off(seen_seat(u, e->b), e->v);
         effect(u, FX_SHOT, who_target(e->a), who_seat(e->b), C_LRED);
+        hurt(u, who_seat(e->b), e->v);
         sid_audio_sfx(SID_SFX_SHOT);
         break;
     case EV_FOE_MISS:
@@ -243,12 +327,19 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         say(u, "TURRET HITS %s -%u", seat_name(c, e->b, who), e->v);
         take_off(seen_seat(u, e->b), e->v);
         effect(u, FX_SHOT, WHO_TURRET, who_seat(e->b), C_LRED);
+        hurt(u, who_seat(e->b), e->v);
         sid_audio_sfx(SID_SFX_SHOT);
         break;
     case EV_SEAT_DOWN:
         say(u, "%s IS DOWN!", seat_name(c, e->b, who));
         *seen_seat(u, e->b) = 0;
         effect(u, FX_POP, who_seat(e->b), who_seat(e->b), C_LRED);
+        {
+            int x, y;
+
+            mission_ui_spot(u, who_seat(e->b), &x, &y);
+            leaves(u, x, y, MARK_BLOOD);
+        }
         flash(u, C_LRED);
         break;
     case EV_PAYLOAD:
@@ -299,14 +390,34 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         say(u, "OUR TURRET HITS %s -%u", u->names[e->b], e->v);
         take_off(&u->foe_hp[e->b], e->v);
         effect(u, FX_SHOT, WHO_TURRET, who_target(e->b), C_LGREEN);
+        hurt(u, who_target(e->b), e->v);
         sid_audio_sfx(SID_SFX_SHOT);
         break;
     case EV_WAVE:
         snprintf(u->names[e->b], sizeof u->names[0], "%s",
                  foe_name[u->m.foe[e->b].archetype]);
         u->foe_hp[e->b] = u->m.foe[e->b].hp;
+        /* in through the far door, and on to where they are needed */
+        u->at[WHO_FOE + e->b] = e->v;
+        u->x[WHO_FOE + e->b] = BJ_PANE_W - 6;
+        u->y[WHO_FOE + e->b] = (int16_t)SCENE_CELL_Y(e->v);
+        u->pace[WHO_FOE + e->b] = 2;
         say(u, "BACKUP: %s", u->names[e->b]);
         break;
+    case EV_MOVE:
+        u->at[e->a] = e->v;
+        break;
+    case EV_COVER: {
+        int x = SCENE_CELL_X(e->b), y = SCENE_CELL_Y(e->b);
+
+        u->ground[e->b] = e->v ? (uint8_t)(CELL_COVER + e->v - 1) : CELL_FLOOR;
+        effect_at(u, FX_CHIP, x, y, x, y, C_ORANGE);
+        if (!e->v) {
+            leaves(u, x, y, MARK_RUBBLE);
+            say(u, "COVER SHOT TO PIECES");
+        }
+        break;
+    }
     case EV_SWEEP:
         say(u, "CORPORATE SWEEPERS! TRACE +%d", MIS_SWEEP_TRACE);
         flash(u, C_LRED);
@@ -584,9 +695,18 @@ static void take_turn(MissionUi *u, Campaign *c, uint8_t action,
 /* A new room: everything on show, and time to think. */
 static void open_room(MissionUi *u, const Campaign *c)
 {
+    uint8_t i;
+
     remember_names(u);
     catch_up(u, c);
     memset(u->fx, 0, sizeof u->fx);
+    memset(&u->damage, 0, sizeof u->damage);
+    for (i = 0; i < MIS_BODIES; ++i) {
+        u->x[i] = (int16_t)(i <= WHO_VIP ? 5 : SCENE_CELL_X(u->at[i]));
+        u->y[i] = (int16_t)(i <= WHO_VIP ? 54 : SCENE_CELL_Y(u->at[i]));
+        u->pace[i] = 1;
+        u->reel[i] = 0;
+    }
     u->shown = u->m.events;
     u->frames = 0;
     u->paused = 1;
@@ -1051,7 +1171,7 @@ static uint8_t clicked_target(const MissionUi *u, int x, int y)
         if (!standing(u, i)) {
             continue;
         }
-        mission_ui_spot(who_target(i), &bx, &by);
+        mission_ui_spot(u, who_target(i), &bx, &by);
         if (x >= bx - 24 && x <= bx + 24 && y >= by - 10 && y <= by + 14) {
             d = (x - bx) * (x - bx) + (y - by - 3) * (y - by - 3);
             if (d < nearest) {
@@ -1136,6 +1256,8 @@ void mission_ui_frame(MissionUi *u, Campaign *c, uint8_t held,
         }
     }
 
+    walk(u);
+
     if (u->view == MV_HACK) {
         if (u->deaf) {
             u->deaf = 0;
@@ -1160,8 +1282,26 @@ void mission_ui_frame(MissionUi *u, Campaign *c, uint8_t held,
         if (u->wait) {
             --u->wait;
         } else {
-            int gap = turn_frames[u->speed] / (u->m.events + 1);
+            const MisEvent *e = &u->m.event[u->shown];
+            int k, moves = 0, gap;
 
+            for (k = 0; k < u->m.events; ++k) {
+                moves += u->m.event[k].type == EV_MOVE;
+            }
+            /* a move counts for three of anything else */
+            gap = turn_frames[u->speed] / (u->m.events + 2 * moves + 1);
+            if (e->type == EV_MOVE) {
+                int x, y, far;
+
+                gap *= 3;
+                mission_ui_spot(u, e->a, &x, &y);
+                far = abs(SCENE_CELL_X(e->v) - x);
+                if (abs(SCENE_CELL_Y(e->v) - y) > far) {
+                    far = abs(SCENE_CELL_Y(e->v) - y);
+                }
+                /* there by the time the next thing happens */
+                u->pace[e->a] = (uint8_t)(far / (gap < 1 ? 1 : gap) + 1);
+            }
             u->wait = gap < 2 ? 1 : (uint8_t)(gap - 1);
             tell_next(u, c);
         }

@@ -56,7 +56,11 @@ static void show(void)
     for (i = 0; i < MIS_FOES; ++i) {
         printf(" %u", m.foe[i].hp);
     }
-    printf(" /%u %u :", m.turret_hp, m.vip_hp);
+    printf(" /%u %u @", m.turret_hp, m.vip_hp);
+    for (i = 0; i < MIS_BODIES; ++i) {
+        printf(" %u", m.at[i]);
+    }
+    printf(" :");
     for (i = 0; i < m.events; ++i) {
         printf(" %u.%u.%u.%u", m.event[i].type, m.event[i].a, m.event[i].b,
                m.event[i].v);

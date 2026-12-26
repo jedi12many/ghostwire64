@@ -20,10 +20,18 @@ static const uint8_t mission_threat[PG_MAX_SEC] =
 static const uint8_t base_cost[DO_COUNT] = { 0, 12, 5, 6, 0, 0, 0, 0, 0 };
 static const uint8_t hack_turns[DO_COUNT] = { 0, 2, 1, 1, 0, 0, 0, 0, 0 };
 
-#define FLANK_BONUS     3      /* the third and fourth mercs               */
-/* Tuning. The simulator has no cover or pause between rooms; with them an
+/* Tuning. The simulator has no ground or pause between rooms; with them an
  * on-level crew keeps winning at the high security levels. */
-#define COVER_BONUS     2      /* the first two mercs hold cover           */
+#define FLANK_BONUS     3      /* the crew, at somebody in the open        */
+#define FOE_FLANK       1      /* and the defenders, at one of the crew    */
+#define COVER_BONUS     4      /* one of the crew behind something         */
+#define FOE_COVER       1      /* a defender behind something              */
+#define HIGH_BONUS      2      /* from a raised floor, down                */
+#define MOVE_CREW       2      /* cells a turn                             */
+#define MOVE_FOE        2
+#define MOVE_BOSS       1
+#define MOVE_RUSH       3      /* the ones who come to you                 */
+#define RUSH_DMG        3      /* and what they do when they arrive        */
 #define DMG_BASE        4      /* plus 1.1 per security level              */
 #define BREATHER        4      /* between rooms: a quarter of max HP back  */
 #define CRIT_BONUS      5
@@ -52,14 +60,40 @@ static const uint8_t hack_turns[DO_COUNT] = { 0, 2, 1, 1, 0, 0, 0, 0, 0 };
 
 /* Archetypes with habits of their own. */
 #define ARCH_SONIC     11
+#define ARCH_GHOST     13      /* these four fight hand to hand            */
+#define ARCH_HOUND     17
+#define ARCH_BRUTE     19
+#define ARCH_JUGGER    20
 #define ARCH_BIO       16      /* vat-grown: heals                         */
 #define ARCH_BIPEDAL   26
 
-static const char *room_names[CORP_COUNT][3] = {
-    { "LOADING DOCK", "MACHINE SHOP", "SERVER SHED" },
-    { "NEON LOBBY", "STUDIO FLOOR", "RELAY ROOM" },
-    { "CLEANROOM", "LAB WING", "BIO STORE" },
-    { "ATRIUM", "TRADING FLOOR", "SERVER STACK" }
+/* Where a contract can take you in each corp's buildings: three ways in,
+ * then four places further back. */
+#define WAYS_IN  3
+#define DEEPER   4
+
+typedef struct {
+    const char *name;
+    uint8_t place;
+} Spot;
+
+static const Spot spots[CORP_COUNT][WAYS_IN + DEEPER] = {
+    { { "LOADING DOCK", PLACE_YARD },    { "MOTOR POOL", PLACE_GARAGE },
+      { "BACK ALLEY", PLACE_ALLEY },     { "SERVICE HALL", PLACE_HALL },
+      { "GANTRY STAIRS", PLACE_STAIRS }, { "FOREMAN OFFICE", PLACE_OFFICE },
+      { "MACHINE SHOP", PLACE_LAB } },
+    { { "NEON ALLEY", PLACE_ALLEY },     { "NEON LOBBY", PLACE_LOBBY },
+      { "VALET GARAGE", PLACE_GARAGE },  { "STUDIO FLOOR", PLACE_OFFICE },
+      { "HOTEL SUITE", PLACE_SUITE },    { "DRESSING HALL", PLACE_HALL },
+      { "RELAY ROOF", PLACE_ROOF } },
+    { { "AMBULANCE BAY", PLACE_GARAGE }, { "RECEPTION", PLACE_LOBBY },
+      { "SERVICE ALLEY", PLACE_ALLEY },  { "CLEANROOM", PLACE_LAB },
+      { "WARD CORRIDOR", PLACE_HALL },   { "FIRE STAIRS", PLACE_STAIRS },
+      { "RECORDS OFFICE", PLACE_OFFICE } },
+    { { "ATRIUM", PLACE_LOBBY },         { "EXEC GARAGE", PLACE_GARAGE },
+      { "SIDE ALLEY", PLACE_ALLEY },     { "TRADING FLOOR", PLACE_OFFICE },
+      { "MARBLE STAIRS", PLACE_STAIRS }, { "PARTNER SUITE", PLACE_SUITE },
+      { "VAULT HALL", PLACE_HALL } }
 };
 
 /* --- dice and events ------------------------------------------------------ */
@@ -179,6 +213,135 @@ static uint8_t seal_out(Mission *m)
     return weakest;
 }
 
+/* --- the ground ----------------------------------------------------------- */
+
+static const uint8_t crew_cell[CAM_SQUAD_MAX] = {
+    FIELD_CELL(1, 1), FIELD_CELL(1, 3), FIELD_CELL(0, 0), FIELD_CELL(0, 4)
+};
+#define VIP_CELL  FIELD_CELL(0, 2)
+static const uint8_t foe_cell[MIS_FOES] = {
+    FIELD_CELL(9, 1), FIELD_CELL(10, 2), FIELD_CELL(9, 3), FIELD_CELL(11, 4)
+};
+
+/* Cells with somebody or something in them. */
+static uint8_t taken[FIELD_CELLS];
+
+/* Fill in taken, leaving out the one about to move. A merc who is down is
+ * stepped over, not walked round. */
+static void crowd(const Mission *m, const Campaign *c, uint8_t mover)
+{
+    uint8_t i;
+
+    memset(taken, 0, sizeof taken);
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        if (c->squad[i].level && c->squad[i].hp) {
+            taken[m->at[i]] = 1;
+        }
+    }
+    if (m->vip_hp) {
+        taken[m->at[MIS_VIP]] = 1;
+    }
+    for (i = 0; i < MIS_FOES; ++i) {
+        if (m->foe[i].hp) {
+            taken[m->at[MIS_BODY_FOE + i]] = 1;
+        }
+    }
+    if (m->turret_max) {
+        taken[MIS_TURRET_CELL] = 1;
+    }
+    if (m->rule == RULE_UPLINK || m->rule == RULE_BOSS) {
+        if (m->room + 1 == m->def.room_count) {
+            taken[MIS_CONSOLE_CELL] = 1;
+        }
+    }
+    if (m->room + 1 == m->def.room_count) {
+        taken[MIS_VAULT_CELL] = 1;
+    }
+    if (mover != MIS_NONE) {
+        taken[m->at[mover]] = 0;
+    }
+}
+
+static void move_to(Mission *m, uint8_t body, uint8_t cell)
+{
+    if (cell != m->at[body]) {
+        m->at[body] = cell;
+        say(m, EV_MOVE, body, 0, cell);
+    }
+}
+
+/* A round or a blast into something low. It only takes so many. */
+static void chip(Mission *m, uint8_t cell)
+{
+    if (m->ground[cell] < CELL_COVER) {
+        return;
+    }
+    if (m->ground[cell] == CELL_COVER) {
+        m->ground[cell] = CELL_FLOOR;
+        say(m, EV_COVER, 0, cell, 0);
+    } else {
+        --m->ground[cell];
+        say(m, EV_COVER, 0, cell, (uint8_t)(m->ground[cell] - CELL_COVER + 1));
+    }
+}
+
+/* A free cell at the far end for somebody arriving in slot i. */
+static uint8_t arrival(const Mission *m, const Campaign *c, uint8_t i)
+{
+    uint8_t x, y, cell;
+
+    crowd(m, c, MIS_NONE);
+    if (!taken[foe_cell[i]] && m->ground[foe_cell[i]] < CELL_WALL) {
+        return foe_cell[i];
+    }
+    for (x = FIELD_COLS - 1; x > 0; --x) {
+        for (y = 0; y < FIELD_ROWS; ++y) {
+            cell = FIELD_CELL(x, y);
+            if (!taken[cell] && m->ground[cell] < CELL_WALL) {
+                return cell;
+            }
+        }
+    }
+    return foe_cell[i];
+}
+
+/* Somebody is back up. If another is standing where they fell, they roll
+ * clear. */
+static void stand_up(Mission *m, const Campaign *c, uint8_t seat)
+{
+    uint8_t i, cell, best, closest = 255, d, shared = 0;
+    uint8_t here = m->at[seat];
+
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        shared |= i != seat && c->squad[i].level && c->squad[i].hp &&
+                  m->at[i] == here;
+    }
+    shared |= m->vip_hp && m->at[MIS_VIP] == here;
+    for (i = 0; i < MIS_FOES; ++i) {
+        shared |= m->foe[i].hp && m->at[MIS_BODY_FOE + i] == here;
+    }
+    if (!shared) {
+        return;
+    }
+    crowd(m, c, seat);
+    best = here;
+    for (cell = 0; cell < FIELD_CELLS; ++cell) {
+        if (cell != here && !taken[cell] && m->ground[cell] < CELL_WALL) {
+            d = field_dist(cell, here);
+            if (d < closest) {
+                closest = d;
+                best = cell;
+            }
+        }
+    }
+    move_to(m, seat, best);
+}
+
+static uint8_t high_over(const Mission *m, uint8_t from, uint8_t to)
+{
+    return m->ground[from] == CELL_HIGH && m->ground[to] != CELL_HIGH;
+}
+
 static void enter_room(Mission *m, const Campaign *c)
 {
     uint8_t i, first = MIS_NONE, turret;
@@ -194,6 +357,17 @@ static void enter_room(Mission *m, const Campaign *c)
     m->boss_phase = 0;
     m->vip_hp = 0;
     m->vip_max = 0;
+
+    /* The same kind of place is not always the same way up. */
+    field_load(m->ground, mission_place_at(m, m->room),
+               (uint8_t)(((c->job.seed >> 3) ^ m->room) & 1u));
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        m->at[i] = crew_cell[i];
+    }
+    m->at[MIS_VIP] = VIP_CELL;
+    for (i = 0; i < MIS_FOES; ++i) {
+        m->at[MIS_BODY_FOE + i] = foe_cell[i];
+    }
 
     if (m->story) {
         const StoryRoom *s = &story_map(m->story, m->part)->room[m->room];
@@ -613,6 +787,7 @@ static void payload_fire(Mission *m, Campaign *c)
             c->squad[i].hp = (uint8_t)(max - c->squad[i].hp > half
                                        ? c->squad[i].hp + half : max);
             say(m, EV_REVIVE, 1, i, c->squad[i].hp);
+            stand_up(m, c, i);
         }
         break;
     case PAY_LOCKDOWN:
@@ -818,11 +993,17 @@ static uint8_t guards_up(const Mission *m)
 
 static void frag_burst(Mission *m, uint8_t seat)
 {
-    uint8_t i;
+    uint8_t i, cell;
 
     say(m, EV_FRAG, seat, 0, FRAG_DMG);
     for (i = 0; i < MIS_FOES; ++i) {
         if (m->foe[i].hp) {
+            /* whatever they were crouched behind */
+            for (cell = 0; cell < FIELD_CELLS; ++cell) {
+                if (field_dist(cell, m->at[MIS_BODY_FOE + i]) < 2) {
+                    chip(m, cell);
+                }
+            }
             m->foe[i].armor = m->foe[i].armor > 2
                 ? (uint8_t)(m->foe[i].armor - 2) : 0;
             hurt_foe(m, i, FRAG_DMG);
@@ -848,13 +1029,90 @@ static uint8_t throw_frag(Mission *m, Campaign *c, uint8_t seat)
     return 1;
 }
 
+/* The first merc lying where they fell, or MIS_NONE. */
+static uint8_t first_down(const Campaign *c)
+{
+    uint8_t i;
+
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        if (c->squad[i].level && !c->squad[i].hp) {
+            return i;
+        }
+    }
+    return MIS_NONE;
+}
+
+/* Where the defenders are, for choosing where to stand. */
+static uint8_t foes_at(const Mission *m, uint8_t *out)
+{
+    uint8_t i, n = 0;
+
+    for (i = 0; i < MIS_FOES; ++i) {
+        if (m->foe[i].hp) {
+            out[n++] = m->at[MIS_BODY_FOE + i];
+        }
+    }
+    if (!n && m->turret_hp && !m->turret_ours) {
+        out[n++] = MIS_TURRET_CELL;
+    }
+    return n;
+}
+
+/* Pushers close in, the medic and the talker hang back, and a medic with a
+ * hypo left goes to whoever is down. */
+static void merc_move(Mission *m, Campaign *c, uint8_t seat)
+{
+    uint8_t enemy[MIS_FOES];
+    uint8_t n = foes_at(m, enemy), spec, want, down, to;
+
+    spec = campaign_specialty(c->squad[seat].name);
+    want = spec == SPEC_BREACHER || spec == SPEC_HEAVY ? WANT_PUSH
+         : spec == SPEC_MEDIC || spec == SPEC_FACE ? WANT_BACK : WANT_LINE;
+    /* Once the first shots are traded, they press. */
+    if (m->turn > 1) {
+        want = (uint8_t)(want - 2);
+    }
+    down = first_down(c);
+    crowd(m, c, seat);
+    if (spec == SPEC_MEDIC && m->revives && down != MIS_NONE) {
+        to = field_toward(m->ground, taken, m->at[seat], m->at[down],
+                          MOVE_CREW + 1, 1);
+    } else {
+        to = field_choose(m->ground, taken, m->at[seat], MOVE_CREW, enemy, n,
+                          want, (uint8_t)(m->total_turns * 3 + seat));
+    }
+    move_to(m, seat, to);
+}
+
+/* Who a merc can see to shoot, somebody in the open first. */
+static uint8_t aim_at(const Mission *m, uint8_t seat)
+{
+    uint8_t i, there, seen = MIS_NONE;
+
+    for (i = 0; i < MIS_FOES; ++i) {
+        there = m->at[MIS_BODY_FOE + i];
+        if (!m->foe[i].hp || !field_sees(m->ground, m->at[seat], there)) {
+            continue;
+        }
+        if (field_cover(m->ground, there, m->at[seat]) == FIELD_NONE) {
+            return i;
+        }
+        if (seen == MIS_NONE) {
+            seen = i;
+        }
+    }
+    return seen;
+}
+
 static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
 {
     const SquadMember *s = &c->squad[seat];
     Foe *f = 0;
     uint8_t target, roll, dmg, armor, pierce, spec, ap, i;
+    uint8_t there, cover = FIELD_NONE;
     int8_t total, dc;
 
+    merc_move(m, c, seat);
     target = first_foe(m);
     if (target == MIS_NONE && (!m->turret_hp || m->turret_ours)) {
         return;
@@ -874,11 +1132,21 @@ static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
         return;
     }
 
+    /* Nothing in sight: they spend the turn getting somewhere better. */
+    target = aim_at(m, seat);
+    if (target == MIS_NONE &&
+        (!m->turret_hp || m->turret_ours ||
+         !field_sees(m->ground, m->at[seat], MIS_TURRET_CELL))) {
+        return;
+    }
+    there = target == MIS_NONE ? MIS_TURRET_CELL
+                               : m->at[MIS_BODY_FOE + target];
+
     roll = d20(m);
     total = (int8_t)(roll + campaign_attack(s->level) +
                      campaign_roll_mod(s->weapon));
-    if (seat >= 2) {
-        total = (int8_t)(total + FLANK_BONUS);
+    if (high_over(m, m->at[seat], there)) {
+        total = (int8_t)(total + HIGH_BONUS);
     }
     /* Aether's strobes spoil aim, except through a Titan-Shell. */
     if (m->turret_hp && !m->turret_ours && m->def.corp_id == CORP_AETHER &&
@@ -894,9 +1162,19 @@ static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
         if (f->frozen) {
             total = (int8_t)(total + 2);
         }
+        cover = field_cover(m->ground, there, m->at[seat]);
+        if (cover == FIELD_NONE) {
+            total = (int8_t)(total + FLANK_BONUS);
+        } else {
+            dc = (int8_t)(dc + FOE_COVER);
+        }
     }
     if (roll == 1 || (roll != 20 && total < dc)) {
         say(m, EV_MISS, seat, target, 0);
+        /* the cover is what saved them */
+        if (cover != FIELD_NONE && total >= dc - FOE_COVER) {
+            chip(m, cover);
+        }
         return;
     }
 
@@ -945,24 +1223,37 @@ static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
     }
 }
 
-/* A random standing merc, or the captive. MIS_NONE if nobody is left. */
-static uint8_t pick_victim(Mission *m, const Campaign *c)
+/* A random standing merc, or the captive, among those within reach: in
+ * sight from a cell, or beside it for hand to hand. A turret sees the whole
+ * room. MIS_NONE if nobody. */
+#define REACH_ALL    0
+#define REACH_SIGHT  1
+#define REACH_HAND   2
+
+static uint8_t within(const Mission *m, uint8_t from, uint8_t who,
+                      uint8_t reach)
+{
+    if (reach == REACH_HAND) {
+        return field_dist(from, m->at[who]) < 2;
+    }
+    return reach == REACH_ALL || field_sees(m->ground, from, m->at[who]);
+}
+
+static uint8_t pick_victim(Mission *m, const Campaign *c, uint8_t from,
+                           uint8_t reach)
 {
     uint8_t pool[CAM_SQUAD_MAX + 1];
     uint8_t i, n = 0;
 
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
-        if (seat_up(c, i)) {
+        if (seat_up(c, i) && within(m, from, i, reach)) {
             pool[n++] = i;
         }
     }
-    if (!n) {
-        return MIS_NONE;
-    }
-    if (m->vip_hp) {
+    if (m->vip_hp && within(m, from, MIS_VIP, reach)) {
         pool[n++] = MIS_VIP;
     }
-    return pool[below(m, n)];
+    return n ? pool[below(m, n)] : MIS_NONE;
 }
 
 /* What a defender must roll to hit this seat. */
@@ -973,9 +1264,6 @@ static int8_t seat_defense(const Campaign *c, uint8_t seat)
     if (seat != MIS_VIP) {
         dc = (int8_t)(10 + c->squad[seat].level +
                       campaign_roll_mod(c->squad[seat].armor));
-    }
-    if (seat < 2) {
-        dc = (int8_t)(dc + COVER_BONUS);
     }
     return c->trace >= HOT_TRACE ? (int8_t)(dc - 2) : dc;
 }
@@ -994,16 +1282,54 @@ static uint8_t shielded(const Mission *m, const Campaign *c, uint8_t seat,
     return dmg;
 }
 
+static uint8_t rusher(uint8_t arch)
+{
+    return arch == ARCH_GHOST || arch == ARCH_HOUND || arch == ARCH_BRUTE ||
+           arch == ARCH_JUGGER;
+}
+
+static void foe_move(Mission *m, Campaign *c, uint8_t i)
+{
+    uint8_t enemy[CAM_SQUAD_MAX + 1];
+    uint8_t s, n = 0, steps = MOVE_FOE, want = WANT_LINE;
+    uint8_t body = (uint8_t)(MIS_BODY_FOE + i);
+
+    for (s = 0; s < CAM_SQUAD_MAX; ++s) {
+        if (seat_up(c, s)) {
+            enemy[n++] = m->at[s];
+        }
+    }
+    if (!n) {
+        return;
+    }
+    if (rusher(m->foe[i].archetype)) {
+        steps = MOVE_RUSH;
+        want = WANT_MELEE;
+    } else if (CORP_ENEMY_TABLE[m->foe[i].archetype].tier == PG_BOSS_TIER) {
+        steps = MOVE_BOSS;
+        want = WANT_PUSH;
+    }
+    crowd(m, c, body);
+    move_to(m, body, field_choose(m->ground, taken, m->at[body], steps, enemy,
+                                  n, want,
+                                  (uint8_t)(m->total_turns * 3 + i + 4)));
+}
+
 static void foe_turn(Mission *m, Campaign *c, uint8_t i)
 {
     Foe *f = &m->foe[i];
-    uint8_t seat, roll, dmg, armor, tier;
-    int8_t total;
+    uint8_t seat, roll, dmg, armor, tier, from, cover, close;
+    int8_t total, dc;
 
     if (!f->hp || f->frozen) {
         return;
     }
-    seat = pick_victim(m, c);
+    if (!f->blinded) {                  /* nobody walks about blind */
+        foe_move(m, c, i);
+    }
+    from = m->at[MIS_BODY_FOE + i];
+    close = rusher(f->archetype);
+    seat = pick_victim(m, c, from, close ? REACH_HAND : REACH_SIGHT);
     if (seat == MIS_NONE) {
         return;
     }
@@ -1015,13 +1341,29 @@ static void foe_turn(Mission *m, Campaign *c, uint8_t i)
     if (f->is_tech && campaign_driver_has(c, DRV_PLATES)) {
         total = (int8_t)(total - 1);
     }
-    if (roll == 1 || (roll != 20 && total < seat_defense(c, seat))) {
+    if (high_over(m, from, m->at[seat])) {
+        total = (int8_t)(total + HIGH_BONUS);
+    }
+    dc = seat_defense(c, seat);
+    cover = field_cover(m->ground, m->at[seat], from);
+    if (cover == FIELD_NONE) {
+        total = (int8_t)(total + FOE_FLANK);
+    } else {
+        dc = (int8_t)(dc + COVER_BONUS);
+    }
+    if (roll == 1 || (roll != 20 && total < dc)) {
         say(m, EV_FOE_MISS, i, seat, 0);
+        if (cover != FIELD_NONE && total >= dc - COVER_BONUS) {
+            chip(m, cover);
+        }
         return;
     }
     armor = seat == MIS_VIP ? 0 : campaign_armor(&c->squad[seat]);
     tier = armor;
     dmg = f->dmg;
+    if (close) {
+        dmg = (uint8_t)(dmg + RUSH_DMG);
+    }
     if (roll == 20) {                         /* Subdermal mesh softens it */
         dmg = (uint8_t)(dmg + (tier == 4 ? 3 : 4));
     }
@@ -1033,13 +1375,13 @@ static void foe_turn(Mission *m, Campaign *c, uint8_t i)
 
 static void turret_turn(Mission *m, Campaign *c)
 {
-    uint8_t seat, armor, dmg;
-    int8_t total;
+    uint8_t seat, armor, dmg, cover;
+    int8_t total, dc;
 
     if (!m->turret_hp || m->turret_stun || m->turret_ours) {
         return;
     }
-    seat = pick_victim(m, c);
+    seat = pick_victim(m, c, MIS_TURRET_CELL, REACH_ALL);
     if (seat == MIS_NONE) {
         return;
     }
@@ -1047,7 +1389,15 @@ static void turret_turn(Mission *m, Campaign *c)
     if (campaign_driver_has(c, DRV_PLATES)) {
         total = (int8_t)(total - 1);
     }
-    if (total < seat_defense(c, seat)) {
+    dc = seat_defense(c, seat);
+    cover = field_cover(m->ground, m->at[seat], MIS_TURRET_CELL);
+    if (cover != FIELD_NONE) {
+        dc = (int8_t)(dc + COVER_BONUS);
+    }
+    if (total < dc) {
+        if (cover != FIELD_NONE && total >= dc - COVER_BONUS) {
+            chip(m, cover);
+        }
         return;
     }
     armor = seat == MIS_VIP ? 0 : campaign_armor(&c->squad[seat]);
@@ -1068,8 +1418,9 @@ static void reinforce(Mission *m, const Campaign *c, uint8_t arch)
 
     for (i = 0; i < MIS_FOES; ++i) {
         if (!m->foe[i].hp) {
+            m->at[MIS_BODY_FOE + i] = arrival(m, c, i);
             place(m, c, i, arch, 0);
-            say(m, EV_WAVE, 0, i, 0);
+            say(m, EV_WAVE, 0, i, m->at[MIS_BODY_FOE + i]);
             return;
         }
     }
@@ -1223,16 +1574,16 @@ static void end_room(Mission *m, const Campaign *c)
     m->phase = MIS_WON;
 }
 
-/* A medic on their feet gets one of the downed back up, at half. */
+/* A medic on their feet, and beside them, gets one of the downed back up,
+ * at half. */
 static void medic_turn(Mission *m, Campaign *c)
 {
-    uint8_t i, medic = 0, down = MIS_NONE;
+    uint8_t i, medic = 0, down = first_down(c);
 
-    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
-        if (seat_up(c, i)) {
-            medic |= campaign_specialty(c->squad[i].name) == SPEC_MEDIC;
-        } else if (c->squad[i].level && down == MIS_NONE) {
-            down = i;
+    for (i = 0; i < CAM_SQUAD_MAX && down != MIS_NONE; ++i) {
+        if (seat_up(c, i) &&
+            campaign_specialty(c->squad[i].name) == SPEC_MEDIC) {
+            medic |= field_dist(m->at[i], m->at[down]) < 2;
         }
     }
     if (!m->revives || !medic || down == MIS_NONE) {
@@ -1241,6 +1592,7 @@ static void medic_turn(Mission *m, Campaign *c)
     --m->revives;
     c->squad[down].hp = (uint8_t)(campaign_max_hp(c->squad[down].level) / 2);
     say(m, EV_REVIVE, 0, down, c->squad[down].hp);
+    stand_up(m, c, down);
 }
 
 void mission_turn(Mission *m, Campaign *c, uint8_t action,
@@ -1271,6 +1623,15 @@ void mission_turn(Mission *m, Campaign *c, uint8_t action,
         if (seat_up(c, i)) {
             merc_turn(m, c, i);
         }
+    }
+    if (m->vip_hp) {
+        uint8_t enemy[MIS_FOES];
+        uint8_t n = foes_at(m, enemy);
+
+        crowd(m, c, MIS_VIP);
+        move_to(m, MIS_VIP,
+                field_choose(m->ground, taken, m->at[MIS_VIP], MOVE_BOSS,
+                             enemy, n, WANT_HIDE, m->total_turns));
     }
     turncoat_turn(m);
     for (i = 0; i < MIS_FOES; ++i) {
@@ -1362,6 +1723,19 @@ void mission_next_room(Mission *m, Campaign *c)
     m->phase = MIS_COMBAT;
 }
 
+/* The spot a contract's room is, short of the last. Picked from the job's
+ * seed, so it rolls no dice of its own. */
+static const Spot *spot_at(const Mission *m, uint8_t room)
+{
+    uint8_t mix = (uint8_t)(m->def.seed ^ (m->def.seed >> 8));
+
+    if (!room) {
+        return &spots[m->def.corp_id][mix % WAYS_IN];
+    }
+    return &spots[m->def.corp_id]
+        [WAYS_IN + (uint8_t)(mix / WAYS_IN + room) % DEEPER];
+}
+
 const char *mission_room_name_at(const Mission *m, uint8_t room)
 {
     if (m->story) {
@@ -1370,7 +1744,19 @@ const char *mission_room_name_at(const Mission *m, uint8_t room)
     if (room + 1 == m->def.room_count) {
         return "VAULT CPU";
     }
-    return room_names[m->def.corp_id][room % 3];
+    return spot_at(m, room)->name;
+}
+
+uint8_t mission_place_at(const Mission *m, uint8_t room)
+{
+    if (m->story) {
+        return story_map(m->story, m->part)->room[room].place;
+    }
+    if (room + 1 == m->def.room_count) {
+        return m->def.objective_type == OBJ_ASSET_HEIST ? PLACE_VAULT
+                                                        : PLACE_SERVERS;
+    }
+    return spot_at(m, room)->place;
 }
 
 const char *mission_room_name(const Mission *m)

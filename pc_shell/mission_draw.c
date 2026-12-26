@@ -1,7 +1,6 @@
 /* Drawing the job: the HUD frame, the cam and the netrunner's other pages.
- * See mission_ui.h. Everyone on the cam is a dot with a name; only the big
- * threats and defences get an icon; nothing moves but fire, blasts and
- * hacks. */
+ * See mission_ui.h. Everyone on the cam is a dot with a name, walking the
+ * ground in scene.c; only the big threats and defences get an icon. */
 #include "mission_ui.h"
 
 #include <stdarg.h>
@@ -14,8 +13,7 @@
 #include "portrait.h"
 
 /* The room on the cam, pane-local. */
-#define ROOM_Y       9
-#define ROOM_H       94
+#define ROOM_Y       SCENE_Y
 #define INFO_Y       104
 #define CMD_Y        112
 
@@ -125,48 +123,69 @@ static void bottom(const MissionUi *u, const Campaign *c)
 
 /* --- the cam -------------------------------------------------------------- */
 
-static void bricks(int x, int y, int w, int h)
+/* Names on the cam in a letter three pixels wide, so that eight people can
+ * walk past each other and still be told apart. */
+static const char *glyph3(char ch)
 {
-    int i, j;
+    static const char *const az[26] = {
+        "010101111101101", "110101110101110", "011100100100011",
+        "110101101101110", "111100110100111", "111100110100100",
+        "011100101101011", "101101111101101", "111010010010111",
+        "001001001101010", "101101110101101", "100100100100111",
+        "101111111101101", "110101101101101", "010101101101010",
+        "110101110100100", "010101101111011", "110101110101101",
+        "011100010001110", "111010010010010", "101101101101111",
+        "101101101101010", "101101111111101", "101101010101101",
+        "101101010010010", "111001010100111"
+    };
+    static const char *const digit[10] = {
+        "111101101101111", "010110010010111", "110001010100111",
+        "110001010001110", "101101111001001", "111100110001110",
+        "011100111101111", "111001010010010", "111101111101111",
+        "111101111001110"
+    };
 
-    gfx_rect(x, y, w, h, C_LBLUE);
-    for (j = 0; j < h; ++j) {
-        for (i = 0; i < w; ++i) {
-            if (j % 4 == 3 || (i + ((j / 4) & 1) * 6) % 12 == 11) {
-                gfx_px(x + i, y + j, C_BLUE);
+    if (ch >= 'A' && ch <= 'Z') {
+        return az[ch - 'A'];
+    }
+    if (ch >= 'a' && ch <= 'z') {
+        return az[ch - 'a'];
+    }
+    if (ch >= '0' && ch <= '9') {
+        return digit[ch - '0'];
+    }
+    return ch == '-' ? "000000111000000"
+         : ch == '.' ? "000000000000010" : "000000000000000";
+}
+
+/* Pane-local, centred on x, kept inside the walls, with a shadow. */
+static void tiny(int x, int y, const char *s, int color)
+{
+    int w = (int)strlen(s) * 4 - 1, left = x - w / 2, pass, i;
+
+    if (left < 2) {
+        left = 2;
+    }
+    if (left + w > BJ_PANE_W - 3) {
+        left = BJ_PANE_W - 3 - w;
+    }
+    for (pass = 1; pass >= 0; --pass) {
+        const char *p = s;
+        int at = left;
+
+        for (; *p; ++p, at += 4) {
+            const char *g = glyph3(*p);
+
+            for (i = 0; i < 15; ++i) {
+                if (g[i] == '1') {
+                    gfx_px(PANE_X + at + i % 3 + pass,
+                           PANE_Y + y + i / 3 + pass,
+                           pass ? C_BLACK : color);
+                }
             }
         }
     }
 }
-
-static void room(const MissionUi *u)
-{
-    int x = PANE_X, y = PANE_Y + ROOM_Y, i, j;
-    int open = u->m.phase == MIS_CLEARED || u->m.phase == MIS_WON;
-
-    for (j = 14; j < ROOM_H - 8; j += 7) {
-        for (i = 6 + j % 11; i < BJ_PANE_W - 6; i += 19) {
-            gfx_px(x + i, y + j, C_DGREY);
-        }
-    }
-    bricks(x, y, BJ_PANE_W, 8);
-    bricks(x, y + ROOM_H - 8, BJ_PANE_W, 8);
-    bricks(x, y + 8, 4, ROOM_H - 16);
-    bricks(x + BJ_PANE_W - 4, y + 8, 4, ROOM_H - 16);
-    /* the way in, and the way on */
-    gfx_rect(x, y + 30, 4, 28, C_BLACK);
-    gfx_rect(x + 1, y + 30, 1, 28, C_YELLOW);
-    gfx_rect(x + BJ_PANE_W - 4, y + 30, 4, 28, open ? C_BLACK : C_MGREY);
-    gfx_rect(x + BJ_PANE_W - 2, y + 30, 1, 28, open ? C_LGREEN : C_DGREY);
-    /* cover */
-    for (i = 0; i < 2; ++i) {
-        int cy = PANE_Y + 26 + i * 34;
-
-        gfx_rect(x + 58, cy, 7, 16, C_MGREY);
-        hud_box(x + 58, cy, 7, 16, C_LGREY);
-    }
-}
-
 /* A dot with cut corners. */
 static void dot(int x, int y, int color)
 {
@@ -197,86 +216,114 @@ static void flames(int x, int y, unsigned clock)
     }
 }
 
-/* A name under its owner, kept inside the walls. */
-static void label(int x, int y, const char *s, int color)
-{
-    int w = (int)strlen(s) * 8, left = x - w / 2;
-
-    if (left < 5) {
-        left = 5;
-    }
-    if (left + w > BJ_PANE_W - 5) {
-        left = BJ_PANE_W - 5 - w;
-    }
-    gfx_text(PANE_X + left, PANE_Y + y, s, color);
-}
-
 static int boss(const Foe *f)
 {
     return CORP_ENEMY_TABLE[f->archetype].tier == PG_BOSS_TIER;
 }
 
-/* Everyone's mark first, then every name, so that names stay readable. */
-static void units(const MissionUi *u, const Campaign *c, int names)
+/* Short enough to walk about with, in CORP_ENEMY_TABLE order. */
+static const char *const tag[PG_ARCHETYPES] = {
+    "GUARD", "WELDER", "ENFRCR", "LOADER", "HEAVY", "DRONE", "ONI",
+    "SENTRY", "CAM", "AGENT", "PULSE", "SONIC", "STROBE", "BLADE",
+    "GUARD", "CHEM", "TROOPR", "HOUND", "TOXIN", "BRUTE", "JUGGER",
+    "GUARD", "TELLER", "OFFICR", "WALKER", "SARGE", "BIPED", "CAPTN"
+};
+
+/* A hit throws them off their feet for a moment. */
+static int stagger(const MissionUi *u, int who)
+{
+    return u->reel[who] ? (u->reel[who] & 2 ? 2 : -1) : 0;
+}
+
+static void corpses(const MissionUi *u, const Campaign *c)
 {
     int i, x, y;
 
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
-        const SquadMember *s = &c->squad[i];
-        char short_name[9];
+        if (c->squad[i].level && !u->seat_hp[i]) {
+            mission_ui_spot(u, (uint8_t)(WHO_SEAT + i), &x, &y);
+            cross(PANE_X + x, PANE_Y + y, C_RED);
+            tiny(x, y + 5, c->squad[i].name, C_DGREY);
+        }
+    }
+    if (u->m.vip_max && !u->vip_hp) {
+        mission_ui_spot(u, WHO_VIP, &x, &y);
+        cross(PANE_X + x, PANE_Y + y, C_RED);
+    }
+    for (i = 0; i < MIS_FOES; ++i) {
+        const Foe *f = &u->m.foe[i];
 
-        if (!s->level) {
+        if (!f->max_hp || u->foe_hp[i]) {
             continue;
         }
-        mission_ui_spot((uint8_t)(WHO_SEAT + i), &x, &y);
-        snprintf(short_name, sizeof short_name, "%.8s", s->name);
+        mission_ui_spot(u, (uint8_t)(WHO_FOE + i), &x, &y);
+        if (f->is_tech) {
+            flames(PANE_X + x, PANE_Y + y, u->sh.clock);
+        } else {
+            cross(PANE_X + x, PANE_Y + y, C_DGREY);
+        }
+    }
+}
+
+/* The fallen, then everyone's mark, then every name, so that names stay
+ * readable. */
+static void units(const MissionUi *u, const Campaign *c, int names)
+{
+    int i, x, y;
+
+    if (!names) {
+        corpses(u, c);
+    }
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        const SquadMember *s = &c->squad[i];
+        char short_name[7];
+
+        if (!s->level || !u->seat_hp[i]) {
+            continue;
+        }
+        mission_ui_spot(u, (uint8_t)(WHO_SEAT + i), &x, &y);
+        snprintf(short_name, sizeof short_name, "%.6s", s->name);
         if (names) {
-            label(x, y + 5, short_name, u->seat_hp[i] ? C_LGREEN : C_DGREY);
-        } else if (u->seat_hp[i]) {
-            dot(PANE_X + x, PANE_Y + y, C_LGREEN);
+            tiny(x, y + 5, short_name, C_LGREEN);
+        } else {
+            x += stagger(u, WHO_SEAT + i);
+            dot(PANE_X + x, PANE_Y + y, u->reel[i] > 10 ? C_WHITE : C_LGREEN);
             hud_bar(PANE_X + x - 6, PANE_Y + y - 6, 13, 2, u->seat_hp[i],
                 campaign_max_hp(s->level),
                 hud_health_color(u->seat_hp[i], campaign_max_hp(s->level)));
-        } else {
-            cross(PANE_X + x, PANE_Y + y, C_RED);
         }
     }
-    if (u->m.vip_max) {
-        mission_ui_spot(WHO_VIP, &x, &y);
+    if (u->m.vip_max && u->vip_hp) {
+        mission_ui_spot(u, WHO_VIP, &x, &y);
         if (names) {
-            label(x, y + 5, "VIP", C_YELLOW);
-        } else if (u->vip_hp) {
+            tiny(x, y + 5, "VIP", C_YELLOW);
+        } else {
+            x += stagger(u, WHO_VIP);
             dot(PANE_X + x, PANE_Y + y, C_YELLOW);
             hud_bar(PANE_X + x - 6, PANE_Y + y - 6, 13, 2, u->vip_hp,
                 u->m.vip_max, C_YELLOW);
-        } else {
-            cross(PANE_X + x, PANE_Y + y, C_RED);
         }
     }
 
     for (i = 0; i < MIS_FOES; ++i) {
         const Foe *f = &u->m.foe[i];
-        int up = u->foe_hp[i] != 0, big, color, half;
+        int big, color, half;
 
-        if (!f->max_hp) {
+        if (!f->max_hp || !u->foe_hp[i]) {
             continue;
         }
-        mission_ui_spot((uint8_t)(WHO_FOE + i), &x, &y);
+        mission_ui_spot(u, (uint8_t)(WHO_FOE + i), &x, &y);
         big = boss(f);
         half = big ? 8 : 3;
-        color = !up ? C_DGREY : f->frozen ? C_LBLUE
-              : f->blinded ? C_YELLOW : f->is_tech ? C_CYAN : C_LRED;
+        color = f->frozen ? C_LBLUE : f->blinded ? C_YELLOW
+              : f->is_tech ? C_CYAN : C_LRED;
         if (names) {
-            label(x, y + half + 2, u->names[i], color);
+            tiny(x, y + half + 2, tag[f->archetype], color);
             continue;
         }
-        if (!up) {
-            if (f->is_tech) {
-                flames(PANE_X + x, PANE_Y + y, u->sh.clock);
-            } else {
-                cross(PANE_X + x, PANE_Y + y, C_DGREY);
-            }
-            continue;
+        x += stagger(u, WHO_FOE + i);
+        if (u->reel[WHO_FOE + i] > 10) {
+            color = C_WHITE;
         }
         if (big) {
             hud_icon(PANE_X + x - 8, PANE_Y + y - 8,
@@ -293,7 +340,7 @@ static void units(const MissionUi *u, const Campaign *c, int names)
     }
 
     if (u->m.turret_max) {
-        mission_ui_spot(WHO_TURRET, &x, &y);
+        mission_ui_spot(u, WHO_TURRET, &x, &y);
         if (!names) {
             if (u->turret_hp) {
                 hud_icon(PANE_X + x - 8, PANE_Y + y - 8, IC_TURRET, 2,
@@ -307,17 +354,18 @@ static void units(const MissionUi *u, const Campaign *c, int names)
         }
     }
     if (u->m.console || u->m.uploading) {
-        mission_ui_spot(WHO_CONSOLE, &x, &y);
+        mission_ui_spot(u, WHO_CONSOLE, &x, &y);
         if (names) {
-            label(x, y + 10, u->m.uploading ? "SENDING" : "CONSOLE",
-                  C_LGREEN);
+            tiny(x, y + 10, u->m.uploading ? "SENDING" : "CONSOLE",
+                 C_LGREEN);
         } else {
             hud_icon(PANE_X + x - 8, PANE_Y + y - 8, IC_CONSOLE, 2, C_LGREEN);
         }
     }
     if (!names && u->m.room + 1 == u->m.def.room_count) {
         /* the vault CPU they came for */
-        hud_icon(PANE_X + 96, PANE_Y + 66, IC_VAULT, 2,
+        hud_icon(PANE_X + SCENE_CELL_X(MIS_VAULT_CELL) - 8,
+             PANE_Y + SCENE_CELL_Y(MIS_VAULT_CELL) - 8, IC_VAULT, 2,
              u->m.phase == MIS_WON && u->m.vault ? C_LGREEN : C_YELLOW);
     }
 }
@@ -385,6 +433,25 @@ static void effects(const MissionUi *u)
             }
             break;
         }
+        case FX_CHIP:                          /* splinters */
+            for (i = 0; i < 9; ++i) {
+                static const int8_t way[9][2] = {
+                    { -2, -2 }, { 0, -3 }, { 2, -2 }, { -3, 0 }, { 3, 0 },
+                    { -2, 1 }, { 2, 1 }, { -1, -2 }, { 1, -1 }
+                };
+
+                gfx_rect(PANE_X + x + way[i][0] * (a + 2) / 2,
+                         PANE_Y + y + way[i][1] * (a + 2) / 2 + a * a / 24,
+                         2, 1, i & 1 ? C_BROWN : f->color);
+            }
+            break;
+        case FX_HURT: {                        /* the number floats off */
+            char n_hurt[6];
+
+            snprintf(n_hurt, sizeof n_hurt, "-%u", f->value);
+            tiny(x + 7, y - a / 3, n_hurt, a < 6 ? C_YELLOW : C_WHITE);
+            break;
+        }
         case FX_RING:
             ring(x, y, 2 + a, f->color);
             ring(x, y, 2 + a / 2, C_WHITE);
@@ -447,7 +514,7 @@ static void uploads(const MissionUi *u)
         if (!up->action) {
             continue;
         }
-        mission_ui_spot(up->target < MIS_FOES
+        mission_ui_spot(u, up->target < MIS_FOES
                             ? (uint8_t)(WHO_FOE + up->target) : WHO_TURRET,
                         &x, &y);
         len = x - 3;
@@ -467,7 +534,7 @@ static void target_marks(const MissionUi *u)
     if (u->m.phase != MIS_COMBAT || u->target == MIS_NONE) {
         return;
     }
-    mission_ui_spot(u->target < MIS_FOES ? (uint8_t)(WHO_FOE + u->target)
+    mission_ui_spot(u, u->target < MIS_FOES ? (uint8_t)(WHO_FOE + u->target)
                                          : WHO_TURRET, &x, &y);
     half = u->target == MIS_TGT_TURRET || boss(&u->m.foe[u->target]) ? 10 : 6;
     for (i = 0; i < 4; ++i) {                         /* four corners */
@@ -540,11 +607,13 @@ static void draw_cam(const MissionUi *u, const Campaign *c)
               m->swept ? "SWEPT" : "T-%d",
               MIS_SWEEP_TURNS - m->total_turns);
     }
-    room(u);
+    scene_back(mission_place_at(m, m->room), u->ground, u->sh.clock,
+               &u->damage, m->phase == MIS_CLEARED || m->phase == MIS_WON);
     units(u, c, 0);
     uploads(u);
-    effects(u);
     units(u, c, 1);
+    effects(u);
+    scene_front(mission_place_at(m, m->room), u->sh.clock);
     target_marks(u);
     if (m->phase == MIS_COMBAT && u->paused && (u->sh.clock / 30 & 1) == 0) {
         gfx_rect(PANE_X + 40, PANE_Y + ROOM_Y, 48, 8, C_BLACK);

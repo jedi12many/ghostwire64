@@ -680,7 +680,7 @@ static void test_the_hud(void)
     key(UI_LEFT);
     CHECK(u->target == first);
     key(UI_RIGHT);
-    mission_ui_spot(first < MIS_FOES ? (uint8_t)(WHO_FOE + first)
+    mission_ui_spot(u, first < MIS_FOES ? (uint8_t)(WHO_FOE + first)
                                      : WHO_TURRET, &x, &y);
     hub_ui_click(&app, PANE_X + x, PANE_Y + y);
     CHECK(u->target == first);

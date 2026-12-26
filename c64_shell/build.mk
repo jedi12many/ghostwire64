@@ -18,12 +18,12 @@ C64_OVL3 = --code-name OVERLAY3 --rodata-name OVERLAY3
 C64_OVL4 = --code-name OVERLAY4 --rodata-name OVERLAY4
 
 C64_HDRS = c64_shell/shell64.h c64_shell/deck.h core/campaign.h core/procgen.h \
-           core/hub.h core/mission.h bit_jumper/core/bit_jumper_core.h \
+           core/hub.h core/mission.h core/field.h bit_jumper/core/bit_jumper_core.h \
            bit_jumper/core/sid_audio.h
 
 C64_OBJS = $(addprefix $(C64)/, main.o globals.o end_screens.o sprites.o irq.o cart.o sid_audio.o \
              procgen.o campaign.o story.o hub_screens.o hub.o job_screens.o \
-             mission.o story_maps.o deck_screens.o bit_jumper_core.o)
+             mission.o field.o story_maps.o deck_screens.o bit_jumper_core.o)
 
 $(C64): | build
 	mkdir $(subst /,\,$(C64))
@@ -55,6 +55,8 @@ $(C64)/hub.o: core/hub.c $(C64_HDRS) | $(C64)
 $(C64)/job_screens.o: c64_shell/job_screens.c $(C64_HDRS) | $(C64)
 	$(CL65) $(SMALL) $(HIGH) $(C64_OVL2) -c -o $@ $<
 $(C64)/mission.o: core/mission.c $(C64_HDRS) | $(C64)
+	$(CL65) $(SMALL) $(HIGH) $(C64_OVL2) -c -o $@ $<
+$(C64)/field.o: core/field.c $(C64_HDRS) | $(C64)
 	$(CL65) $(SMALL) $(HIGH) $(C64_OVL2) -c -o $@ $<
 $(C64)/story_maps.o: core/story_maps.c $(C64_HDRS) | $(C64)
 	$(CL65) $(SMALL) $(HIGH) $(C64_OVL2) -c -o $@ $<

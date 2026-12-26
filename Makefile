@@ -22,12 +22,15 @@ SIM65   = cl65 -t sim6502 -O -Icore -I$(BJ)
 PROCGEN  = core/procgen.c
 CAMPAIGN = core/campaign.c $(BJ)/bit_jumper_core.c
 HUB      = core/hub.c core/story.c
-MISSION  = core/mission.c core/story_maps.c
-SCREENS  = pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
+MISSION  = core/mission.c core/field.c core/story_maps.c
+# The rules as the mission comparison builds them: see trace_deck_stub.c.
+TRACE_MISSION = $(PROCGEN) core/campaign.c $(HUB) $(MISSION) \
+                tests/trace_deck_stub.c tests/trace_mission.c
+SCREENS  = pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c pc_shell/scene.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
            pc_shell/savefile.c $(GFXDIR)/gfx.c $(GFXDIR)/draw_pane.c \
            $(GFXDIR)/draw_ui.c $(BJ)/sid_audio.c $(MISSION)
 SOUND    = $(GFXDIR)/sid_synth.c
-HEADERS  = pc_shell/hud.h pc_shell/portrait.h pc_shell/crt.h core/procgen.h core/campaign.h core/hub.h core/mission.h \
+HEADERS  = pc_shell/hud.h pc_shell/scene.h pc_shell/portrait.h pc_shell/crt.h core/procgen.h core/campaign.h core/hub.h core/mission.h core/field.h \
            $(BJ)/bit_jumper_core.h $(BJ)/ui_state.h $(GFXDIR)/shell.h \
            pc_shell/mission_ui.h pc_shell/ui_keys.h \
            pc_shell/savefile.h pc_shell/hub_ui.h pc_shell/title.h $(GFXDIR)/gfx.h \
@@ -105,10 +108,11 @@ check6502: | build
 	sim65 build/trace_hub.sim65 > build/hub_6502.txt
 	git diff --no-index --ignore-space-at-eol build/hub_pc.txt build/hub_6502.txt
 	$(CC65) -o build/mission.c64.o core/mission.c
+	$(CC65) -o build/field.c64.o core/field.c
 	$(CC65) -o build/story_maps.c64.o core/story_maps.c
-	$(CC) $(CFLAGS) $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/trace_mission.c -o build/trace_mission.exe
+	$(CC) $(CFLAGS) $(TRACE_MISSION) -o build/trace_mission.exe
 	"$(CURDIR)/build/trace_mission.exe" > build/mission_pc.txt
-	$(SIM65) -o build/trace_mission.sim65 $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/trace_mission.c
+	$(SIM65) -Wl -D,__STACKSIZE__=0x200 -o build/trace_mission.sim65 $(TRACE_MISSION)
 	sim65 build/trace_mission.sim65 > build/mission_6502.txt
 	git diff --no-index --ignore-space-at-eol build/mission_pc.txt build/mission_6502.txt
 	@echo PC and 6502 runs match

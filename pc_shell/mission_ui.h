@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 #include "mission.h"
+#include "scene.h"
 #include "shell.h"
 #include "ui_keys.h"
 
@@ -43,22 +44,23 @@ enum MissionCmd {
 #define MU_COLS       26     /* of the middle pane                          */
 #define MU_CMDS       12
 #define MU_ROWS       5      /* commands on screen at once                  */
-#define MU_FX         24
+#define MU_FX         48
 #define MU_SPEEDS     4
 #define MU_PAGES      4      /* of the ledger: money, spoils, crew, levels  */
 /* The last page is only there when somebody went up a level. */
 #define MU_PAGE_COUNT(t) \
     ((t)->levelled || (t)->driver_up ? MU_PAGES : MU_PAGES - 1)
 
-/* Gunfire, blasts and hacks: the only things on the cam that move. */
+/* Gunfire, blasts, hacks, splinters and the damage done. */
 enum FxKind { FX_NONE = 0, FX_SHOT, FX_MISS, FX_RING, FX_BOOM, FX_HACK,
-              FX_FAIL, FX_POP };
+              FX_FAIL, FX_POP, FX_CHIP, FX_HURT };
 
 typedef struct {
     uint8_t kind;        /* enum FxKind                                     */
     uint8_t age;
     uint8_t life;
     uint8_t color;
+    uint8_t value;               /* the damage, for FX_HURT                */
     int16_t x0, y0, x1, y1;      /* pane-local                             */
 } Fx;
 
@@ -103,6 +105,15 @@ typedef struct {
     char log[MU_LOG][UI_COLS + 1];
     Fx fx[MU_FX];
 
+    /* where everyone is on the cam, by WHO_*: the cell they are making for
+     * and how far they have got */
+    uint8_t at[MIS_BODIES];
+    int16_t x[MIS_BODIES], y[MIS_BODIES];
+    uint8_t pace[MIS_BODIES];    /* pixels a frame                          */
+    uint8_t reel[MIS_BODIES];    /* frames left staggering from a hit       */
+    uint8_t ground[FIELD_CELLS]; /* as the cam has seen it                  */
+    SceneDamage damage;
+
     /* Bit Jumper runs at 50 Hz inside a 60 Hz shell */
     uint8_t clock;
     uint8_t held;
@@ -130,8 +141,8 @@ const char *mission_ui_selected(MissionUi *u, const Campaign *c);
 
 /* Between the two halves. */
 void mission_ui_commands(MissionUi *u, const Campaign *c);
-/* Where WHO_* stands on the cam, pane-local. */
-void mission_ui_spot(uint8_t who, int *x, int *y);
+/* Where WHO_* is on the cam just now, pane-local. */
+void mission_ui_spot(const MissionUi *u, uint8_t who, int *x, int *y);
 /* 1 once a turn: the clock shows on the screen. */
 uint16_t mission_ui_turn_frames(const MissionUi *u);
 const char *mission_ui_speed_name(const MissionUi *u);
