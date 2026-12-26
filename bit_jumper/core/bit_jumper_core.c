@@ -296,6 +296,9 @@ void bit_jumper_init(const BitJumperConfig *cfg)
     bj.scroll_spd = (uint16_t)(384u + (uint16_t)bj.cfg.sec_level * 24u -
                                (uint16_t)bj.cfg.deck_cpu * 12u);
     bj.scroll_spd = (uint16_t)(bj.scroll_spd * pace_speed[bj.cfg.pace] / 50u);
+    if (bj.cfg.skill_flags & BJ_SKILL_LATENCY) {
+        bj.scroll_spd = (uint16_t)(bj.scroll_spd * 9u / 10u);
+    }
     if (bj.cfg.context == BJ_CTX_LIVE_HACK) {
         bj.scroll_spd = (uint16_t)(bj.scroll_spd + (bj.cfg.heat_pct >> 1));
     }

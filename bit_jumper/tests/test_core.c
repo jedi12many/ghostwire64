@@ -136,6 +136,13 @@ static void test_scaling(void)
         bit_jumper_init(&c);
         CHECK(!bj.sys_period, "pace %d: no Sys-Op at SEC 2", t);
     }
+
+    /* Latent Latency: 10% off the scroll. */
+    c = base_config();
+    c.sec_level = 3;
+    c.skill_flags = BJ_SKILL_LATENCY;
+    bit_jumper_init(&c);
+    CHECK(bj.scroll_spd == 410, "latency speed: %d", bj.scroll_spd);
 }
 
 static void test_tracks(void)
@@ -1111,12 +1118,14 @@ static int search(int n_inputs, int limit)
     return 0;
 }
 
-/* Weakest and strongest builds, without the shield, on every difficulty. */
+/* Weakest and strongest builds, without the shield, on every difficulty, and
+ * on Easy with Latent Latency too: the slowest a run can be, so the shortest
+ * jumps. */
 static void test_solvable(void)
 {
     BitJumperConfig c;
-    static const char *const pace_name[BJ_PACE_COUNT] = {
-        "normal", "easy", "hard", "max"
+    static const char *const pace_name[BJ_PACE_COUNT + 1] = {
+        "normal", "easy", "hard", "max", "lag"
     };
     int sec, seed, build, pace;
     int unsolved_total = 0;
@@ -1124,7 +1133,7 @@ static void test_solvable(void)
     int found;
 
     printf("solvability and run length (Sys-Op active from sec 3):\n");
-    for (pace = 0; pace < BJ_PACE_COUNT; ++pace)
+    for (pace = 0; pace <= BJ_PACE_COUNT; ++pace)
     for (sec = 1; sec <= 10; ++sec) {
         int shortest = 100000, longest = 0, solved = 0, tried = 0;
 
@@ -1133,6 +1142,10 @@ static void test_solvable(void)
             c = base_config();
             c.sec_level = (uint8_t)sec;
             c.pace = (uint8_t)pace;
+            if (pace == BJ_PACE_COUNT) {
+                c.pace = BJ_PACE_EASY;
+                c.skill_flags = BJ_SKILL_LATENCY;
+            }
             c.prng_seed = (uint16_t)(seed * 977);
             if (build) {
                 c.deck_tier = 5;

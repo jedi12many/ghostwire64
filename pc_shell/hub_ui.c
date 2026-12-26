@@ -346,6 +346,32 @@ static void build_options(HubApp *app, int selected)
     }
 }
 
+/* The netrunner's starting edges, in the order the row steps through. */
+#define EDGE_RUNS "BACKDOOR AND HACK RUNS"
+static const struct {
+    uint8_t flag;
+    const char *name, *where, *perk;
+} edges[] = {
+    { BJ_SKILL_CARRIER_STAB, "CARRIER STABILIZER", EDGE_RUNS,
+      "LONGER PLATFORMS, SO FEWER PITS" },
+    { BJ_SKILL_RIG_JOCKEY, "RIG-JOCKEY", EDGE_RUNS,
+      "+40 THRUST, SO YOU FLY LONGER" },
+    { BJ_SKILL_LATENCY, "LATENT LATENCY", EDGE_RUNS,
+      "RUNS SCROLL 10% SLOWER, SO EASIER" },
+    { BJ_SKILL_BUFFER, "BIG BUFFER", "EVERY MISSION",
+      "+4 RAM, SO MORE QUICK-HACKS" },
+};
+#define EDGE_COUNT ((int)(sizeof edges / sizeof edges[0]))
+
+static int edge_index(uint8_t flag)
+{
+    int i;
+
+    for (i = EDGE_COUNT - 1; i > 0 && edges[i].flag != flag; --i) {
+    }
+    return i;
+}
+
 static void build_create(HubApp *app, int selected)
 {
     menu.title = "WHO ARE YOU?";
@@ -355,14 +381,11 @@ static void build_create(HubApp *app, int selected)
     add(A_HANDLE, 0, C_WHITE, "HANDLE      %s%s", app->handle,
         selected == 3 && strlen(app->handle) < CAM_NAME_LEN - 1 ? "_" : "");
     add(A_SKILL, 0, C_WHITE, "EDGE        < %s >",
-        app->skill == BJ_SKILL_RIG_JOCKEY ? "RIG-JOCKEY"
-                                          : "CARRIER STABILIZER");
+        edges[edge_index(app->skill)].name);
     /* Said here as well as under the menu, so it shows before the row is
      * picked. */
-    TEXT(C_MGREY, "  YOUR PERK ON BACKDOOR AND HACK RUNS:");
-    TEXT(C_YELLOW, app->skill == BJ_SKILL_RIG_JOCKEY
-         ? "  +40 THRUST, SO YOU FLY LONGER"
-         : "  LONGER PLATFORMS, SO FEWER PITS");
+    TEXT(C_MGREY, "  YOUR PERK ON %s:", edges[edge_index(app->skill)].where);
+    TEXT(C_YELLOW, "  %s", edges[edge_index(app->skill)].perk);
     add(A_DIFFICULTY, 0, C_WHITE, "DIFFICULTY  < %s >",
         difficulty_name[app->difficulty]);
     BLANK();
@@ -1908,8 +1931,8 @@ static int adjust(HubApp *app, int act, int step)
         save_options(app);
         return 1;
     case A_SKILL:
-        app->skill = app->skill == BJ_SKILL_RIG_JOCKEY
-            ? BJ_SKILL_CARRIER_STAB : BJ_SKILL_RIG_JOCKEY;
+        app->skill = edges[(edge_index(app->skill) + EDGE_COUNT + step) %
+                           EDGE_COUNT].flag;
         return 1;
     case A_DIFFICULTY:
         app->difficulty = (uint8_t)((app->difficulty + DIFF_COUNT + step) %

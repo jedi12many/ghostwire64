@@ -38,6 +38,7 @@
 #define PERK_ZERO_CACHE   0x08   /* Mr. Zero: 4 more MU on every job        */
 #define PERK_ALL          0x0F
 #define CAM_CACHE_MU      4
+#define CAM_BUFFER_MU    4          /* the Big Buffer edge                  */
 #define CAM_START_NUYEN   1500
 #define CAM_START_REF     3
 #define CAM_NO_SEAT       0xFF
@@ -276,7 +277,7 @@ uint8_t campaign_equip(Campaign *c, uint8_t stash_index, uint8_t seat);
 uint8_t campaign_deck_tier(const Campaign *c);
 uint8_t campaign_deck_cpu(const Campaign *c);
 uint8_t campaign_deck_prog(const Campaign *c);
-uint8_t campaign_ram(const Campaign *c);   /* deck, driver, van             */
+uint8_t campaign_ram(const Campaign *c);   /* deck, driver, van, edge       */
 int8_t campaign_scout_mod(const Campaign *c);
 uint8_t campaign_scale_trace(const Campaign *c, uint8_t amount);
 

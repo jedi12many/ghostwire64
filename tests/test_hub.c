@@ -486,6 +486,14 @@ static void test_screens(void)
     key(UI_DOWN);
     key(UI_RIGHT);
     CHECK(app.skill == BJ_SKILL_RIG_JOCKEY);
+    key(UI_RIGHT);
+    CHECK(app.skill == BJ_SKILL_LATENCY);
+    key(UI_RIGHT);
+    CHECK(app.skill == BJ_SKILL_BUFFER);
+    key(UI_RIGHT);                              /* and round again */
+    CHECK(app.skill == BJ_SKILL_CARRIER_STAB);
+    key(UI_LEFT);
+    CHECK(app.skill == BJ_SKILL_BUFFER);
     key(UI_DOWN);
     key(UI_RIGHT);
     CHECK(app.difficulty == DIFF_HARD);

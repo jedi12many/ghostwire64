@@ -83,6 +83,8 @@ Missing from `c64_shell/`:
 - The job flow: take the job, plant the backdoor, read the intel, kit up, roll
   out.
 - Backdoor Dash and its payloads.
+- Two netrunner edges, Latent Latency and Big Buffer, on the creation screen.
+  The rules are in the shared cores.
 - The recruited driver and the phone contacts.
 - The menus as they are now: Job, Shop, Crew and Phone tabs, and jobs offered by
   fixers over the phone in place of a contract board.

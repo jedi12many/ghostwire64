@@ -123,8 +123,9 @@ void campaign_new(Campaign *c, const char *handle, uint8_t skill_flag,
     copy_name(c->netrunner.handle, handle, "ZERO");
     c->netrunner.level = 1;
     c->netrunner.ref = CAM_START_REF;
-    c->netrunner.skill_flags = skill_flag == BJ_SKILL_RIG_JOCKEY
-        ? BJ_SKILL_RIG_JOCKEY : BJ_SKILL_CARRIER_STAB;
+    c->netrunner.skill_flags =
+        skill_flag == BJ_SKILL_RIG_JOCKEY || skill_flag == BJ_SKILL_LATENCY ||
+        skill_flag == BJ_SKILL_BUFFER ? skill_flag : BJ_SKILL_CARRIER_STAB;
 
     c->deck.gear = CAM_STARTER_DECK;
     c->deck.roms = (uint16_t)((1u << ROM_IFF_FLIP) | (1u << ROM_GROUND_SLAM));
@@ -583,6 +584,9 @@ uint8_t campaign_ram(const Campaign *c)
     }
     if (c->perks & PERK_ZERO_CACHE) {
         ram = (uint8_t)(ram + CAM_CACHE_MU);
+    }
+    if (c->netrunner.skill_flags & BJ_SKILL_BUFFER) {
+        ram = (uint8_t)(ram + CAM_BUFFER_MU);
     }
     return ram < 8 ? 8 : ram;
 }

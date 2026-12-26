@@ -120,6 +120,8 @@
 #define BJ_COND_JUNK      2
 #define BJ_SKILL_CARRIER_STAB  0x01
 #define BJ_SKILL_RIG_JOCKEY    0x02  /* +40 thrust fuel                     */
+#define BJ_SKILL_LATENCY       0x04  /* the run scrolls 10% slower          */
+#define BJ_SKILL_BUFFER        0x08  /* the campaign's: more RAM on a job   */
 
 /* Gear condition never lowers hardware stats. It costs on the d20 check, and
  * JUNK can glitch: a daemon jams, or resolving leaves extra trace. */

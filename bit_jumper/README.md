@@ -146,6 +146,7 @@ while (!bj_result.completed) {
 ## Choices made where the spec was silent or disagreed
 
 - Jet thrust replaces the air hop. Arena Rig-Jockey now gives +40 fuel.
+- A third edge, Latent Latency, scrolls every run 10% slower.
 - The top of the pane is a ceiling.
 - Under a plateau there is nowhere to go: reaching its face more than 4 px
   below the line counts as dropping to 0V.

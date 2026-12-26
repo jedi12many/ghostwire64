@@ -40,7 +40,7 @@ int main(void)
         cfg.daemon_slots[2] = 1;
         cfg.sid_track_id = (uint8_t)(run % BJ_SID_COUNT);
         cfg.runner_ref = (uint8_t)(run % 6 + 1);
-        cfg.skill_flags = (uint8_t)(run % 4);
+        cfg.skill_flags = (uint8_t)(run % 8);
         cfg.heat_pct = (uint8_t)(run * 11);
         cfg.attack_program = (uint8_t)(run % 3);
         cfg.pace = (uint8_t)(run % BJ_PACE_COUNT);

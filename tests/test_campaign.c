@@ -39,6 +39,13 @@ static void test_new_game(void)
     campaign_new(&c, "", 0, 99, 7);
     CHECK(!strcmp(c.netrunner.handle, "ZERO") && c.difficulty == DIFF_NORMAL &&
           c.netrunner.skill_flags == BJ_SKILL_CARRIER_STAB, "defaults");
+    CHECK(campaign_ram(&c) == 12, "no buffer");
+    campaign_new(&c, "K", BJ_SKILL_LATENCY, DIFF_NORMAL, 7);
+    CHECK(c.netrunner.skill_flags == BJ_SKILL_LATENCY &&
+          campaign_ram(&c) == 12, "latency");
+    campaign_new(&c, "K", BJ_SKILL_BUFFER, DIFF_NORMAL, 7);
+    CHECK(c.netrunner.skill_flags == BJ_SKILL_BUFFER &&
+          campaign_ram(&c) == 12 + CAM_BUFFER_MU, "big buffer");
 }
 
 static void test_squad(void)

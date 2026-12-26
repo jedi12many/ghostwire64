@@ -211,6 +211,16 @@ during a mission:
 | Hard | 10% faster | 16% shorter |
 | Cyberpsychosis | 20% faster | 30% shorter |
 
+You pick one edge with the netrunner, for the whole game. Three help on those
+runs and one on the job itself:
+
+| Edge | Perk |
+| :--- | :--- |
+| Carrier Stabilizer | Longer platforms, so fewer pits |
+| Rig-Jockey | +40 thrust |
+| Latent Latency | The run scrolls 10% slower |
+| Big Buffer | +4 MU of RAM on every mission |
+
 ### Payloads
 
 A full dash installs one, from those the deck owns. Set it off on any turn: no
