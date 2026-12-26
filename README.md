@@ -212,7 +212,7 @@ during a mission:
 | Cyberpsychosis | 20% faster | 30% shorter |
 
 You pick one edge with the netrunner, for the whole game. Three help on those
-runs and one on the job itself:
+runs and one on the job itself. Your own page (0) shows which you have:
 
 | Edge | Perk |
 | :--- | :--- |

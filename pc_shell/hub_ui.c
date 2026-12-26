@@ -351,15 +351,16 @@ static void build_options(HubApp *app, int selected)
 static const struct {
     uint8_t flag;
     const char *name, *where, *perk;
+    const char *brief;          /* on the netrunner's own page */
 } edges[] = {
     { BJ_SKILL_CARRIER_STAB, "CARRIER STABILIZER", EDGE_RUNS,
-      "LONGER PLATFORMS, SO FEWER PITS" },
+      "LONGER PLATFORMS, SO FEWER PITS", "LONGER PLATFORMS ON RUNS" },
     { BJ_SKILL_RIG_JOCKEY, "RIG-JOCKEY", EDGE_RUNS,
-      "+40 THRUST, SO YOU FLY LONGER" },
+      "+40 THRUST, SO YOU FLY LONGER", "+40 THRUST ON RUNS" },
     { BJ_SKILL_LATENCY, "LATENT LATENCY", EDGE_RUNS,
-      "RUNS SCROLL 10% SLOWER, SO EASIER" },
+      "RUNS SCROLL 10% SLOWER, SO EASIER", "RUNS SCROLL 10% SLOWER" },
     { BJ_SKILL_BUFFER, "BIG BUFFER", "EVERY MISSION",
-      "+4 RAM, SO MORE QUICK-HACKS" },
+      "+4 RAM, SO MORE QUICK-HACKS", "+4 RAM ON EVERY MISSION" },
 };
 #define EDGE_COUNT ((int)(sizeof edges / sizeof edges[0]))
 
@@ -1483,6 +1484,11 @@ static void build_runner(HubApp *app)
     while (menu.n < FACE_ROWS) {
         BLANK();
     }
+    /* Under the face, where a row is the pane's full width. */
+    p = edge_index(c->netrunner.skill_flags);
+    TEXT(C_YELLOW, "EDGE: %s", edges[p].name);
+    TEXT(C_WHITE, "%s", edges[p].brief);
+    BLANK();
     add(A_GO, SCR_LOADOUT, C_WHITE, "DECK LOADOUT");
     add(A_DECK, 0, C_WHITE, "SWAP THE DECK");
     BACK();
