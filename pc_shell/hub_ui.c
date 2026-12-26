@@ -357,6 +357,12 @@ static void build_create(HubApp *app, int selected)
     add(A_SKILL, 0, C_WHITE, "EDGE        < %s >",
         app->skill == BJ_SKILL_RIG_JOCKEY ? "RIG-JOCKEY"
                                           : "CARRIER STABILIZER");
+    /* Said here as well as under the menu, so it shows before the row is
+     * picked. */
+    TEXT(C_MGREY, "  YOUR PERK ON BACKDOOR AND HACK RUNS:");
+    TEXT(C_YELLOW, app->skill == BJ_SKILL_RIG_JOCKEY
+         ? "  +40 THRUST, SO YOU FLY LONGER"
+         : "  LONGER PLATFORMS, SO FEWER PITS");
     add(A_DIFFICULTY, 0, C_WHITE, "DIFFICULTY  < %s >",
         difficulty_name[app->difficulty]);
     BLANK();
@@ -367,10 +373,8 @@ static void build_create(HubApp *app, int selected)
     if (menu.row[selected].act == A_HANDLE) {
         info(C_WHITE, "TYPE A HANDLE, OR LEFT/RIGHT TO PICK.");
     } else if (menu.row[selected].act == A_SKILL) {
-        info(C_WHITE, app->skill == BJ_SKILL_RIG_JOCKEY
-             ? "ARENA RIG-JOCKEY: +40 THRUST FUEL"
-             : "CARRIER STABILIZER: WIDER PLATEAUS");
-        info(C_MGREY, "LEFT / RIGHT TO CHANGE");
+        info(C_WHITE, "LEFT / RIGHT TO CHANGE");
+        info(C_MGREY, "IT STAYS WITH YOU ALL GAME.");
     } else if (menu.row[selected].act == A_DIFFICULTY) {
         info(C_WHITE, "PAY, ENEMIES AND HACK DIFFICULTY");
         info(C_MGREY, "LEFT / RIGHT TO CHANGE");
