@@ -40,14 +40,15 @@ enum {
     A_TITLE_TRACK, A_SCANLINES, A_CURVE, A_BORDER, A_WINDOW, A_STYLE,
     A_HANDLE, A_SKILL, A_DIFFICULTY, A_START,
     A_SLEEP, A_TITLE,
-    A_OFFER,                 /* arg: board slot, HUB_OFFERS = story         */
+    A_FIXER,                 /* arg: FIXER_*                                */
+    A_OFFER,                 /* arg: offer slot, HUB_OFFERS = story         */
     A_ACCEPT, A_DROP, A_ROLL, A_PLANT, A_PLANT_AUTO,
     A_CATEGORY,              /* arg: GEAR_*                                 */
     A_CONDITION, A_BUY_GEAR, /* arg: tier                                   */
     A_BUY_ITEM, A_SELL,
     A_MOD, A_CHASSIS, A_REPAIR,          /* arg: where << 4 | index         */
     A_SOFTWARE, A_DAEMON, A_TRACK, A_PROGRAM,
-    A_RECRUIT, A_DRIVER, A_CALL, A_CALL_DRIVER, A_PERSON, A_INSTALL,
+    A_RECRUIT, A_DRIVER, A_CALL, A_CALL_DRIVER, A_INSTALL,
     A_MERC, A_DECK, A_DISMISS, A_SWAP,   /* arg: GEAR_*                     */
     A_TRAIT,                 /* arg: driver trait, picked to read about it  */
     A_EQUIP                  /* arg: stash slot                             */
@@ -77,12 +78,14 @@ static const char *cond_name[3] = { "MINT", "WORN", "JUNK" };
 static const char *corp_name[CORP_COUNT] = {
     "KUROGANE", "AETHER-SYNTH", "VANGUARD", "OMNI-BANK"
 };
-/* For the board's columns. */
+/* For a fixer's columns. */
 static const char *short_corp[CORP_COUNT] = {
     "KUROGANE", "AETHER", "VANGUARD", "OMNIBANK"
 };
-static const char *broker_name[CAM_FIXERS] = {
-    "VEX", "ZERA", "ZERO", "STORY"
+static const char *fixer_what[HUB_FIXERS] = {
+    "STREET BROKER. BOOTH BY THE DOOR.",
+    "SHADOW-DOC. CHEAPER MEDIVAC.",
+    "ONLY EVER A TERMINAL."
 };
 static const char *district_name[CORP_COUNT] = {
     "THE RUST SPRAWL", "NEON BAZAAR", "SILICON FOUNDRY", "THE SPIRE"
@@ -263,8 +266,8 @@ static uint8_t gear_at(const Campaign *c, uint8_t arg)
     }
 }
 
-/* The offer behind a board row. */
-static int board_offer(const Campaign *c, int slot, Offer *o)
+/* The offer behind a row. */
+static int row_offer(const Campaign *c, int slot, Offer *o)
 {
     if (slot == HUB_OFFERS) {
         return hub_story_offer(c, o);
@@ -292,7 +295,7 @@ static void money_info(const Campaign *c, const Offer *o)
 
     info(C_YELLOW, "PAY " YEN "%lu  KEEP " YEN "%lu", (unsigned long)pay,
          (unsigned long)(keep > bill ? keep - bill : 0));
-    info(C_MGREY, "FIXER %u%% CREW %u%% WHEEL %u%%", fixer, crew, driver);
+    info(C_MGREY, "FIXER %u%% CREW %u%% DRV %u%%", fixer, crew, driver);
 }
 
 /* --- the screens ---------------------------------------------------------- */
@@ -373,65 +376,82 @@ static void build_create(HubApp *app, int selected)
     }
 }
 
-static void build_hub(HubApp *app)
+/* How many jobs this fixer has for you today, and whether the story is one. */
+static int fixer_jobs(const Campaign *c, int fixer, int *story)
 {
-    const Campaign *c = &app->c;
-    static Offer story;
+    static Offer o;
+    int i, n = 0;
 
-    menu.title = "THE DEAD DROP";
-    TEXT(C_CYAN, "%s  L%u  REF %u", c->netrunner.handle, c->netrunner.level,
-         c->netrunner.ref);
-    if (c->job.active) {
-        add(A_GO, SCR_PREP, C_LGREEN, "PREP: %s SEC %u",
-            corp_name[c->job.corp], c->job.sec);
-    } else {
-        TEXT(C_MGREY, "NO JOB. SEE THE BOARD.");
+    *story = hub_story_offer(c, &o) && o.fixer == fixer;
+    for (i = 0; i < HUB_PER_FIXER; ++i) {
+        n += hub_offer(c, (uint8_t)(fixer * HUB_PER_FIXER + i), &o);
     }
-    add(A_GO, SCR_BOARD, C_WHITE, "CONTRACT BOARD%s",
-        hub_story_offer(c, &story) && c->job.story == 0 ? "  *STORY" : "");
-    add(A_GO, SCR_MARKET, C_WHITE, "SHADOW-MARKET");
-    add(A_GO, SCR_GARAGE, C_WHITE, "SPARKY'S GARAGE");
-    add(A_GO, SCR_PATCH, C_WHITE, "PATCH'S STALL");
-    add(A_GO, SCR_RICK, C_WHITE, "SLICK-RICK'S BAR");
-    add(A_GO, SCR_PHONE, C_WHITE, "YOUR PHONE");
-    add(A_SLEEP, 0, C_WHITE, "WAIT A DAY");
-    add(A_TITLE, 0, C_LBLUE, "SAVE AND QUIT");
+    return n + *story;
 }
 
-static void build_board(HubApp *app, int selected)
+/* The netrunner's phone: where work comes from, and where a day ends. */
+static void build_phone(HubApp *app, int selected)
+{
+    const Campaign *c = &app->c;
+    int f, n, story;
+
+    menu.title = "YOUR PHONE";
+    for (f = 0; f < HUB_FIXERS; ++f) {
+        n = fixer_jobs(c, f, &story);
+        if (n) {                         /* the rest are not dealing yet */
+            add(A_FIXER, f, story ? C_YELLOW : C_WHITE, "%-9s %d JOB%s%s",
+                hub_fixer_name((uint8_t)f), n, n == 1 ? "" : "S",
+                story ? " *STORY" : "");
+        }
+    }
+    add(A_GO, SCR_CALLS, C_WHITE, "MERCS YOU KNOW %u", campaign_contacts(c));
+    add(A_GO, SCR_WHEELS, C_WHITE, "DRIVERS YOU KNOW %u", campaign_drivers(c));
+    add(A_SLEEP, 0, C_WHITE, "WAIT A DAY");
+    add(A_TITLE, 0, C_LBLUE, "SAVE AND QUIT");
+
+    if (menu.row[selected].act == A_FIXER) {
+        f = menu.row[selected].arg;
+        info(C_WHITE, "%s", fixer_what[f]);
+    }
+    if (c->job.active) {
+        info(C_LGREEN, "JOB ON THE BOOKS: [J]");
+    } else if (c->story_done >= CAM_ACTS) {
+        info(C_LGREEN, "THE PROTOCOL IS BROKEN. YOU WON.");
+    } else if (!c->story_active && !campaign_story_unlocked(c)) {
+        info(C_MGREY, "ACT %u OPENS AT CRED %u", c->story_done + 1,
+             STORY_ACTS[c->story_done].cred);
+    }
+}
+
+static void build_fixer(HubApp *app, int selected)
 {
     const Campaign *c = &app->c;
     static MissionDef m;
     Offer o;
     int i;
 
-    menu.title = "CONTRACT BOARD";
-    if (hub_story_offer(c, &o)) {
+    menu.title = hub_fixer_name(app->fixer);
+    TEXT(C_MGREY, "TAKES %u%% OF THE PAY.", hub_fixer_cut(app->fixer));
+    BLANK();
+    if (hub_story_offer(c, &o) && o.fixer == app->fixer) {
         add(A_OFFER, HUB_OFFERS, C_YELLOW, "ACT %u %s", o.story,
             STORY_ACTS[o.story - 1].title);
-    } else if (c->story_done >= CAM_ACTS) {
-        TEXT(C_LGREEN, "THE PROTOCOL IS BROKEN. YOU WON.");
-    } else {
-        TEXT(C_MGREY, "* ACT %u OPENS AT CRED %u", c->story_done + 1,
-             STORY_ACTS[c->story_done].cred);
+        BLANK();
     }
-    BLANK();
-    TEXT(C_LBLUE, "  WHO  SC TARGET      PAY");
-    for (i = 0; i < HUB_OFFERS; ++i) {
-        if (!hub_offer(c, (uint8_t)i, &o)) {
-            TEXT(C_MGREY, "  %-4s NOT DEALING YET",
-                 broker_name[i == 2 ? FIXER_ZERA : FIXER_ZERO]);
-            continue;
+    TEXT(C_LBLUE, "  SEC TARGET      PAY");
+    for (i = 0; i < HUB_PER_FIXER; ++i) {
+        int slot = app->fixer * HUB_PER_FIXER + i;
+
+        if (hub_offer(c, (uint8_t)slot, &o)) {
+            add(A_OFFER, slot, same_job(c, &o) ? C_LGREEN : C_WHITE,
+                "%3u %-8s %8u", o.sec, short_corp[o.corp], hub_pay(c, o.sec));
         }
-        add(A_OFFER, i, same_job(c, &o) ? C_LGREEN : C_WHITE,
-            "%-4s %2u %-8s %6u", broker_name[o.fixer], o.sec,
-            short_corp[o.corp], hub_pay(c, o.sec));
     }
     BLANK();
     BACK();
 
     if (menu.row[selected].act == A_OFFER &&
-        board_offer(c, menu.row[selected].arg, &o)) {
+        row_offer(c, menu.row[selected].arg, &o)) {
         if (o.story) {
             info(C_YELLOW, "STORY CONTRACT, SEC %u, %s", o.sec,
                  corp_name[o.corp]);
@@ -522,7 +542,14 @@ static void build_prep(HubApp *app)
     const Campaign *c = &app->c;
     uint8_t done = (c->job.intel & INTEL_DONE) != 0;
 
-    menu.title = "MISSION PREP";
+    menu.title = c->job.active ? "MISSION PREP" : "NO JOB";
+    if (!c->job.active) {
+        TEXT(C_MGREY, "NOTHING ON THE BOOKS.");
+        TEXT(C_MGREY, "RING A FIXER: [P] PHONE.");
+        BLANK();
+        BACK();
+        return;
+    }
     TEXT(C_WHITE, "%s  SEC %u", corp_name[c->job.corp], c->job.sec);
     if (c->job.story) {
         TEXT(C_YELLOW, "%s", STORY_ACTS[c->job.story - 1].title);
@@ -545,25 +572,19 @@ static void build_prep(HubApp *app)
         }
     }
     add(A_GO, SCR_INTEL, C_WHITE, "INTEL REPORT");
-    add(A_GO, SCR_CREW, C_WHITE, "CREW AND GEAR  %d/%d", crew_count(c),
-        CAM_SQUAD_MAX);
-    add(A_GO, SCR_PHONE, C_WHITE, "CALL SOMEONE");
-    add(A_GO, SCR_RICK, C_WHITE, "HIRE CREW OR DRIVER");
-    add(A_GO, SCR_MARKET, C_WHITE, "BUY GEAR");
-    add(A_GO, SCR_PATCH, C_WHITE, "BUY QUICK-HACKS");
     if (!done) {
         TEXT(C_MGREY, "NO ROLL OUT WITHOUT IT.");
     } else if (crew_count(c)) {
         add(A_ROLL, 0, C_LGREEN, "ROLL OUT");
     } else {
-        TEXT(C_LRED, "NO CREW. CALL OR HIRE.");
+        TEXT(C_LRED, "NO CREW. SEE [C] CREW.");
     }
     add(A_DROP, 0, C_LRED, app->confirm == A_DROP ? "PRESS AGAIN TO DROP IT"
                                                   : "DROP THIS JOB");
     BACK();
     if (done) {
-        info(C_MGREY, "CHECK THE INTEL, KIT UP,");
-        info(C_MGREY, "THEN ROLL OUT.");
+        info(C_MGREY, "CHECK THE INTEL, KIT UP AT");
+        info(C_MGREY, "[M] AND [C], THEN ROLL OUT.");
     } else {
         info(C_MGREY, "PLANT THE BACKDOOR FIRST:");
         info(C_MGREY, "FURTHER MEANS MORE INTEL.");
@@ -876,6 +897,22 @@ static void build_pack(HubApp *app)
     BACK();
     info(C_MGREY, "QUICK-HACKS: PATCH'S STALL");
     info(C_MGREY, "THE REST: SHADOW-MARKET");
+}
+
+static void build_shops(HubApp *app, int selected)
+{
+    (void)app;
+    menu.title = "THE SHOPS";
+    add(A_GO, SCR_MARKET, C_WHITE, "SHADOW-MARKET");
+    add(A_GO, SCR_GARAGE, C_WHITE, "SPARKY'S GARAGE");
+    add(A_GO, SCR_PATCH, C_WHITE, "PATCH'S STALL");
+    BACK();
+    switch (menu.row[selected].act == A_GO ? menu.row[selected].arg : 0) {
+    case SCR_MARKET: info(C_WHITE, "GUNS, ARMOR, DECKS AND KIT."); break;
+    case SCR_GARAGE: info(C_WHITE, "VANS, VAN MODS AND REPAIRS."); break;
+    case SCR_PATCH:  info(C_WHITE, "QUICK-HACKS AND PIRATE CHIPS."); break;
+    default:         break;
+    }
 }
 
 static void build_market(void)
@@ -1222,12 +1259,12 @@ static void driver_info(const Driver *d)
     info(C_MGREY, "TAKES %u%% OF THE PAY.", campaign_driver_rate(d));
 }
 
-static void build_phone(HubApp *app, int selected)
+static void build_calls(HubApp *app, int selected)
 {
     const Campaign *c = &app->c;
     int i, n = campaign_contacts(c);
 
-    menu.title = "YOUR PHONE";
+    menu.title = "MERCS YOU KNOW";
     if (!n) {
         TEXT(C_MGREY, "NO MERCS YET. ANYONE YOU LET GO,");
         TEXT(C_MGREY, "OR WHO GOES DOWN, IS IN HERE.");
@@ -1245,9 +1282,6 @@ static void build_phone(HubApp *app, int selected)
         }
     }
     BLANK();
-    add(A_GO, SCR_WHEELS, C_WHITE, "DRIVERS YOU KNOW  %u",
-        campaign_drivers(c));
-    add(A_GO, SCR_PEOPLE, C_WHITE, "FIXERS AND FRIENDS");
     BACK();
     if (menu.row[selected].act == A_CALL) {
         const Contact *k = &c->contacts[menu.row[selected].arg];
@@ -1284,58 +1318,6 @@ static void build_wheels(HubApp *app, int selected)
     BACK();
     if (menu.row[selected].act == A_CALL_DRIVER) {
         driver_info(&c->drivers[menu.row[selected].arg]);
-    }
-}
-
-/* Fixers and friends: who they are, and the way to their door. */
-enum { PERSON_VEX, PERSON_ZERA, PERSON_ZERO, PERSON_RICK, PERSON_PATCH,
-       PERSON_SPARKY, PERSONS };
-
-static const uint8_t person_screen[PERSONS] = {
-    SCR_BOARD, SCR_BOARD, SCR_BOARD, SCR_RICK, SCR_PATCH, SCR_GARAGE
-};
-
-static void build_people(HubApp *app, int selected)
-{
-    static const char *const name[PERSONS] = {
-        "VEX", "MAMA ZERA", "MR. ZERO", "SLICK-RICK", "PATCH", "SPARKY"
-    };
-    static const char *const what[PERSONS] = {
-        "STREET BROKER. BOOTH BY THE DOOR.",
-        "SHADOW-DOC. CHEAPER MEDIVAC.",
-        "ONLY EVER A TERMINAL.",
-        "KNOWS WHO IS LOOKING FOR WORK.",
-        "QUICK-HACKS AND PIRATE CHIPS.",
-        "VAN MODS AND REPAIR KITS."
-    };
-    static Offer o;
-    int i;
-
-    menu.title = "FIXERS AND FRIENDS";
-    TEXT(C_LBLUE, "FIXERS");
-    add(A_PERSON, PERSON_VEX, C_WHITE, "%s", name[PERSON_VEX]);
-    /* The others are not contacts until they are dealing. */
-    if (hub_offer(&app->c, 2, &o)) {
-        add(A_PERSON, PERSON_ZERA, C_WHITE, "%s", name[PERSON_ZERA]);
-    }
-    if (hub_offer(&app->c, 3, &o)) {
-        add(A_PERSON, PERSON_ZERO, C_WHITE, "%s", name[PERSON_ZERO]);
-    }
-    BLANK();
-    TEXT(C_LBLUE, "THE DEAD DROP");
-    for (i = PERSON_RICK; i < PERSONS; ++i) {
-        add(A_PERSON, i, C_WHITE, "%s", name[i]);
-    }
-    BLANK();
-    BACK();
-    if (menu.row[selected].act == A_PERSON) {
-        i = menu.row[selected].arg;
-        info(C_WHITE, "%s", what[i]);
-        if (i <= PERSON_ZERO) {
-            info(C_MGREY, "TAKES %u%% OF THE PAY.",
-                 hub_fixer_cut((uint8_t)(i == PERSON_VEX ? FIXER_VEX
-                     : i == PERSON_ZERA ? FIXER_ZERA : FIXER_ZERO)));
-        }
     }
 }
 
@@ -1481,7 +1463,7 @@ static void build_crew(HubApp *app, int selected)
         hub_gear_name(c->deck.gear), cond_name[PG_GEAR_COND(c->deck.gear)]);
     add(A_GO, SCR_DRIVER, C_WHITE, "DRIVER %s L%u", c->driver.name,
         c->driver.level);
-    add(A_GO, SCR_PHONE, C_WHITE, "YOUR PHONE");
+    add(A_GO, SCR_RICK, C_WHITE, "SLICK-RICK'S: HIRE");
     BLANK();
     BACK();
     if (menu.row[selected].act == A_MERC) {
@@ -1560,17 +1542,17 @@ static void build(HubApp *app)
         case SCR_TITLE:    build_title(); break;
         case SCR_OPTIONS:  build_options(app, sel); break;
         case SCR_CREATE:   build_create(app, sel); break;
-        case SCR_HUB:      build_hub(app); break;
-        case SCR_BOARD:    build_board(app, sel); break;
+        case SCR_PHONE:    build_phone(app, sel); break;
+        case SCR_FIXER:    build_fixer(app, sel); break;
+        case SCR_SHOPS:    build_shops(app, sel); break;
         case SCR_BRIEF:    build_brief(app); break;
         case SCR_PREP:     build_prep(app); break;
         case SCR_INTEL:    build_intel(app); break;
         case SCR_PACK:     build_pack(app); break;
         case SCR_KIT:      build_kit(app, sel); break;
         case SCR_DRIVER:   build_driver(app, sel); break;
-        case SCR_PHONE:    build_phone(app, sel); break;
+        case SCR_CALLS:    build_calls(app, sel); break;
         case SCR_WHEELS:   build_wheels(app, sel); break;
-        case SCR_PEOPLE:   build_people(app, sel); break;
         case SCR_PAYLOAD:  build_payload(app, sel); break;
         case SCR_MARKET:   build_market(); break;
         case SCR_GEAR:     build_gear(app, sel); break;
@@ -1703,12 +1685,12 @@ static void answer(HubApp *app, uint8_t result, const char *done)
     }
 }
 
-/* Prep lasts until the player wanders off home or to the board. */
+/* Prep lasts until the player wanders off to their phone. */
 static void note_prep(HubApp *app, int screen)
 {
     if (screen == SCR_PREP) {
         app->prepping = 1;
-    } else if (screen == SCR_HUB || screen == SCR_BOARD ||
+    } else if (screen == SCR_PHONE || screen == SCR_FIXER ||
                screen == SCR_TITLE) {
         app->prepping = 0;
     }
@@ -1739,14 +1721,23 @@ static void back_to(HubApp *app, int screen)
 static void back(HubApp *app)
 {
     static const uint8_t parent[SCR_COUNT] = {
-        SCR_TITLE, SCR_TITLE, SCR_HUB, SCR_HUB, SCR_BOARD, SCR_HUB,
-        SCR_MARKET, SCR_MARKET, SCR_MARKET, SCR_HUB, SCR_GARAGE, SCR_HUB,
-        SCR_PATCH, SCR_HUB, SCR_HUB, SCR_CREW, SCR_MERC, SCR_TITLE,
-        SCR_MISSION, SCR_HUB, SCR_PREP, SCR_INTEL, SCR_MARKET, SCR_CREW,
-        SCR_HUB, SCR_PHONE, SCR_PHONE, SCR_PREP, SCR_CREW
+        [SCR_CREATE] = SCR_TITLE,     [SCR_OPTIONS] = SCR_TITLE,
+        [SCR_FIXER] = SCR_PHONE,      [SCR_BRIEF] = SCR_FIXER,
+        [SCR_SHOPS] = SCR_PHONE,      [SCR_MARKET] = SCR_SHOPS,
+        [SCR_GARAGE] = SCR_SHOPS,     [SCR_PATCH] = SCR_SHOPS,
+        [SCR_GEAR] = SCR_MARKET,      [SCR_ORDNANCE] = SCR_MARKET,
+        [SCR_SELL] = SCR_MARKET,      [SCR_KIT] = SCR_MARKET,
+        [SCR_REPAIR] = SCR_GARAGE,    [SCR_LOADOUT] = SCR_PATCH,
+        [SCR_RICK] = SCR_CREW,        [SCR_CREW] = SCR_PHONE,
+        [SCR_MERC] = SCR_CREW,        [SCR_PICK] = SCR_MERC,
+        [SCR_DRIVER] = SCR_CREW,      [SCR_RUNNER] = SCR_CREW,
+        [SCR_PREP] = SCR_PHONE,       [SCR_INTEL] = SCR_PREP,
+        [SCR_PACK] = SCR_INTEL,       [SCR_PAYLOAD] = SCR_PREP,
+        [SCR_CALLS] = SCR_PHONE,      [SCR_WHEELS] = SCR_PHONE,
+        [SCR_MISSION] = SCR_MISSION
     };
 
-    if (app->screen == SCR_HUB || app->screen == SCR_TITLE) {
+    if (app->screen == SCR_PHONE || app->screen == SCR_TITLE) {
         return;              /* leaving is a deliberate row */
     }
     if ((app->screen == SCR_PICK && app->kind == GEAR_DECK) ||
@@ -1754,10 +1745,8 @@ static void back(HubApp *app)
         back_to(app, app->deck_from);
         return;
     }
-    if (app->prepping && (app->screen == SCR_CREW || app->screen == SCR_RICK ||
-                          app->screen == SCR_MARKET ||
-                          app->screen == SCR_PATCH ||
-                          app->screen == SCR_PHONE)) {
+    if (app->prepping && (app->screen == SCR_CREW ||
+                          app->screen == SCR_SHOPS)) {
         back_to(app, SCR_PREP);
         return;
     }
@@ -1769,9 +1758,9 @@ static void start_game(HubApp *app)
     campaign_new(&app->c, app->handle, app->skill, app->difficulty,
                  app->new_seed);
     memset(app->cursor, 0, sizeof app->cursor);
-    go(app, SCR_HUB);
+    go(app, SCR_PHONE);
     say(app, "WELCOME TO THE DEAD DROP, %s.", app->c.netrunner.handle);
-    say(app, "HIRE A CREW. THEN TAKE A JOB.");
+    say(app, "[C] HIRE A CREW. THEN RING A FIXER.");
     save(app);
 }
 
@@ -1785,7 +1774,7 @@ static void load_game(HubApp *app)
         return;
     }
     memset(app->cursor, 0, sizeof app->cursor);
-    go(app, SCR_HUB);
+    go(app, SCR_PHONE);
     say(app, "WELCOME BACK, %s.", app->c.netrunner.handle);
 }
 
@@ -1899,8 +1888,12 @@ static void activate(HubApp *app, const Row *r)
         save(app);
         go(app, SCR_TITLE);
         break;
+    case A_FIXER:
+        app->fixer = r->arg;
+        go(app, SCR_FIXER);
+        break;
     case A_OFFER:
-        if (board_offer(c, r->arg, &app->offer)) {
+        if (row_offer(c, r->arg, &app->offer)) {
             go(app, SCR_BRIEF);
             app->cursor[SCR_BRIEF] = 255;         /* settle on an action */
             build(app);
@@ -1926,7 +1919,7 @@ static void activate(HubApp *app, const Row *r)
             say(app, "JOB DROPPED.");
             save(app);
             if (app->screen == SCR_PREP) {
-                go(app, SCR_HUB);
+                go(app, SCR_PHONE);
             }
         }
         break;
@@ -1997,9 +1990,6 @@ static void activate(HubApp *app, const Row *r)
     case A_CALL_DRIVER:
         answer(app, hub_call_driver(c, r->arg), "THEY'RE WARMING UP THE VAN.");
         break;
-    case A_PERSON:
-        go(app, person_screen[r->arg]);
-        break;
     case A_INSTALL:
         if (hub_install(c, r->arg) == HUB_OK) {
             say(app, "%s INSTALLED.", hub_payload_name(r->arg));
@@ -2062,31 +2052,31 @@ static void open_slot(HubApp *app, int slot)
         app->seat = (uint8_t)(slot - 1);
         go(app, SCR_MERC);
     } else if (anyone_free(&app->c)) {
-        go(app, SCR_PHONE);              /* someone who would come */
+        go(app, SCR_CALLS);              /* someone who would come */
     } else {
         go(app, SCR_RICK);               /* someone to meet */
     }
 }
 
 static const uint8_t tab_screen[HUD_TABS] = {
-    SCR_BOARD, SCR_MARKET, SCR_CREW, SCR_HUB
+    SCR_PREP, SCR_SHOPS, SCR_CREW, SCR_PHONE
 };
 
 /* The tab this screen sits under, or -1. */
 static int tab_of(int screen)
 {
     switch (screen) {
-    case SCR_BOARD: case SCR_BRIEF: case SCR_PREP: case SCR_INTEL:
-    case SCR_PACK: case SCR_PAYLOAD:
+    case SCR_PREP: case SCR_INTEL: case SCR_PACK: case SCR_PAYLOAD:
         return 0;
-    case SCR_MARKET: case SCR_GEAR: case SCR_ORDNANCE: case SCR_SELL:
-    case SCR_KIT:
+    case SCR_SHOPS: case SCR_MARKET: case SCR_GEAR: case SCR_ORDNANCE:
+    case SCR_SELL: case SCR_KIT: case SCR_GARAGE: case SCR_REPAIR:
+    case SCR_PATCH:
         return 1;
     case SCR_CREW: case SCR_MERC: case SCR_PICK: case SCR_DRIVER:
-    case SCR_RUNNER:
-    case SCR_PHONE: case SCR_WHEELS: case SCR_PEOPLE:
+    case SCR_RUNNER: case SCR_RICK: case SCR_LOADOUT:
         return 2;
-    case SCR_HUB:
+    case SCR_PHONE: case SCR_FIXER: case SCR_BRIEF: case SCR_CALLS:
+    case SCR_WHEELS:
         return 3;
     default:
         return -1;
@@ -2095,8 +2085,8 @@ static int tab_of(int screen)
 
 static void open_tab(HubApp *app, int tab)
 {
-    if (tab_screen[tab] == SCR_HUB) {
-        back_to(app, SCR_HUB);           /* where you left it */
+    if (tab_screen[tab] == SCR_PHONE) {
+        back_to(app, SCR_PHONE);         /* where you left it */
     } else {
         go(app, tab_screen[tab]);
     }
@@ -2105,7 +2095,7 @@ static void open_tab(HubApp *app, int tab)
 /* Letters on the framed screens. */
 static void hotkey(HubApp *app, char ch)
 {
-    static const char tabs[HUD_TABS + 1] = "jmch";
+    static const char tabs[HUD_TABS + 1] = "jmcp";
     int i;
 
     if (ch >= 'A' && ch <= 'Z') {
@@ -2191,8 +2181,8 @@ static void after_mission(HubApp *app, uint8_t view_before)
         }
     } else if (app->mission.done) {
         app->mission.done = 0;
-        app->screen = SCR_HUB;
-        app->cursor[SCR_HUB] = 0;
+        app->screen = SCR_PHONE;
+        app->cursor[SCR_PHONE] = 0;
         app->scroll = 0;
     }
 }
@@ -2290,7 +2280,7 @@ void hub_ui_key(HubApp *app, int key, char ch)
     case UI_PREV_TAB:
     case UI_NEXT_TAB:
         if (framed(app->screen)) {
-            /* Off every tab, the shoulders start from Home. */
+            /* Off every tab, the shoulders start from the phone. */
             int tab = tab_of(app->screen);
 
             tab = tab < 0 ? HUD_TABS - 1 : tab;
@@ -2353,7 +2343,7 @@ void hub_ui_key(HubApp *app, int key, char ch)
         }
         if (key == UI_DEBUG_WIN) {
             debug_win(app);
-            back_to(app, SCR_HUB);
+            back_to(app, SCR_PHONE);
         } else if (key == UI_DEBUG_CASH) {
             app->c.nuyen += 5000;
             say(app, "[DEBUG] +" YEN "5000.");
@@ -2396,10 +2386,11 @@ void hub_ui_tick(HubApp *app)
     app->pad_tapped = 0;
 }
 
-/* How tall a row is in the frame. The hub's places have big icons. */
+/* How tall a row is in the frame. The two menus of places have big icons. */
 static int row_height(const HubApp *app, int i)
 {
-    return app->screen == SCR_HUB && menu.row[i].act != A_TEXT ? 16 : 8;
+    return (app->screen == SCR_PHONE || app->screen == SCR_SHOPS) &&
+           menu.row[i].act != A_TEXT ? 16 : 8;
 }
 
 /* Pane-local y under the list: the details sit below it. */
@@ -2551,7 +2542,7 @@ static int gear_icon(int kind)
 static int place_icon(int screen)
 {
     switch (screen) {
-    case SCR_BOARD:
+    case SCR_FIXER:
     case SCR_BRIEF:
     case SCR_PREP:     return IC_JOBS;
     case SCR_INTEL:    return IC_DISH;
@@ -2560,7 +2551,8 @@ static int place_icon(int screen)
     case SCR_DRIVER:
     case SCR_WHEELS:   return IC_VAN;
     case SCR_PHONE:    return IC_DISH;
-    case SCR_PEOPLE:   return IC_GLASS;
+    case SCR_CALLS:    return IC_CREW;
+    case SCR_SHOPS:    return IC_SHOP;
     case SCR_PAYLOAD:  return IC_CHIP;
     case SCR_MARKET:
     case SCR_GEAR:     return IC_SHOP;
@@ -2593,6 +2585,7 @@ static int row_icon(const HubApp *app, const Row *r)
     case A_BACK:      return IC_BACK;
     case A_SLEEP:     return IC_CLOCK;
     case A_TITLE:     return IC_DISK;
+    case A_FIXER:     return r->color == C_YELLOW ? IC_STAR : IC_JOBS;
     case A_OFFER:     return r->arg == HUB_OFFERS ? IC_STAR : IC_JOBS;
     case A_ACCEPT:    return IC_CHECK;
     case A_PLANT:
@@ -2606,7 +2599,6 @@ static int row_icon(const HubApp *app, const Row *r)
     case A_TRAIT:
         return (1u << r->arg) & DRV_FLAWS ? IC_CROSS : IC_STAR;
     case A_CALL:      return IC_CREW;
-    case A_PERSON:    return place_icon(person_screen[r->arg]);
     case A_INSTALL:   return IC_CHIP;
     case A_CATEGORY:
     case A_SWAP:      return gear_icon(r->arg);
@@ -2678,9 +2670,9 @@ static void draw_plain(HubApp *app, int sel)
 /* Everything around the pane. */
 static void draw_frame(const HubApp *app)
 {
-    static const char *const key[HUD_TABS] = { "[J]", "[M]", "[C]", "[H]" };
+    static const char *const key[HUD_TABS] = { "[J]", "[M]", "[C]", "[P]" };
     static const char *const label[HUD_TABS] = {
-        "JOBS", "SHOP", "CREW", "HOME"
+        "JOB", "SHOP", "CREW", "PHONE"
     };
     const Campaign *c = &app->c;
     int screen = app->screen;
@@ -2753,7 +2745,7 @@ static void draw_face(const HubApp *app, const Row *r)
         scale = 2;
         break;
     case SCR_RICK:
-    case SCR_PHONE:
+    case SCR_CALLS:
     case SCR_WHEELS:
     case SCR_CREW:
         if (r->act == A_RECRUIT) {

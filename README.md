@@ -8,14 +8,15 @@ hack the building while your hired squad fights through it.
 | Folder | Contents |
 | :--- | :--- |
 | `bit_jumper/` | The hacking minigame, playable (Phase 1). See its README. |
-| `core/` | `procgen` (contracts), `campaign` (crew, rig, van, saves), `hub` (board, shops, hiring), `story`, `mission` (the job itself), `field` (the ground it is fought on) and `story_maps`. Portable C99. |
+| `core/` | `procgen` (contracts), `campaign` (crew, rig, van, saves), `hub` (contracts, shops, hiring), `story`, `mission` (the job itself), `field` (the ground it is fought on) and `story_maps`. Portable C99. |
 | `pc_shell/` | The HUD frame and icons (`hud`), the Dead Drop screens, the mission screen and the save file. |
 | `c64_shell/` | The same game on a Commodore 64: screens, input, disk and cartridge, built with cc65 around `core/`. |
 | `tests/`, `tools/` | Tests and a sample-contract printer. |
 
 ## The Dead Drop
 
-The hub: take a contract, shop, fit out the van, patch the deck and hire a crew.
+The hub: ring a fixer for a job, shop, fit out the van, patch the deck and hire a
+crew.
 It uses the Raylib copy in `bit_jumper/third_party/` (see that README).
 
 ```powershell
@@ -30,8 +31,24 @@ each row, your deck, crew and driver down the right, the log underneath.
 | Move and pick | Arrows (or W, A, S, D), Enter | Click a row |
 | Change a setting on a row | Left, Right | |
 | Back | Esc | Click **< BACK** |
-| Jobs, Shop, Crew, Home | J, M, C, H | Click the tabs |
+| Job, Shop, Crew, Phone | J, M, C, P | Click the tabs |
 | You, a merc, the driver | 0 to 5 | Click the squad list |
+
+Each tab has its own things, and no page repeats another's:
+
+| Tab | What is on it |
+| :--- | :--- |
+| **[J] Job** | The job you hold: the backdoor, the intel, roll out, drop it |
+| **[M] Shop** | Shadow-Market, Sparky's Garage, Patch's Stall |
+| **[C] Crew** | You, the crew, the deck, the driver, and Slick-Rick's to hire |
+| **[P] Phone** | The fixers, the mercs and drivers you know, wait a day, quit |
+
+The phone is where the game starts you and brings you back after a job.
+
+**Fixers** offer work when you ring them, up to three jobs each a day. Vex has
+the easy ones, Mama Zera the middle and Mr. Zero the hardest; which are on offer
+depends on the districts you have opened, and Mr. Zero is not on the phone until
+the second. A story job is starred, on the fixer who brokers it.
 
 An open slot in the squad list takes you to Slick-Rick's. You can run four mercs
 from the start: they make their own way to the job, and the van is only yours
@@ -94,14 +111,14 @@ make debug
 
 ## A job
 
-Taking a contract opens **Mission Prep**. While you hold one, it is also the top
-row of the Dead Drop.
+Taking a contract opens **Mission Prep**. While you hold one, [J] takes you back
+to it.
 
 1. **Plant the backdoor.** A run of Backdoor Dash, or `AUTORUN.SH` does it for
    you. You get one go, and there is no rolling out without it.
 2. **Read the intel, then kit up.** The report shows what the dash got you, who
-   to bring and, further in, what to pack. Hire, equip and shop from Mission
-   Prep, then pick **Roll out**.
+   to bring and, further in, what to pack. Hire and equip under [C] and shop
+   under [M], then come back with [J] and pick **Roll out**.
  The crew fights on its own, one turn at a time, moving from
    cover to cover. Each room opens paused. Pick a target and upload a
    quick-hack to it, then run the clock.
@@ -198,8 +215,8 @@ phone.
 
 ### Your phone
 
-Anyone who has worked for you stays in it, with their level and XP. Open it from
-the Dead Drop, mission prep, the crew screen or an open squad slot.
+Anyone who has worked for you stays in it, with their level and XP. Press P, or
+an open squad slot when somebody would come.
 
 * **Mercs.** Let someone go and you can call them back whenever there is a slot.
   Their gear goes to your stash when they leave.
@@ -208,8 +225,8 @@ the Dead Drop, mission prep, the crew screen or an open squad slot.
   goes with them. Hiring costs nothing up front and the bar restocks daily, so a
   wiped crew can always be replaced.
 * **Drivers.** The ones you have dropped keep the perks and flaws you saw.
-* **Fixers and friends.** A short list with the way to each. None of them calls
-  you yet.
+* **Fixers.** At the top, with how much work each has. None of them calls you
+  yet.
 
 The phone holds 12 mercs and 6 drivers; past that, the greenest number is lost.
 When the intel wants a trade you have a number for, it says **CALL**.
@@ -381,7 +398,7 @@ game plays and tells you the save failed.
 | Move and pick | Stick, fire | Cursor keys, RETURN |
 | Change a setting | Left, right | Cursor left, right |
 | Back out, pause the job | | Left arrow or RUN/STOP |
-| Jobs, Shop, Crew, Home | | J, M, C, H |
+| Job, Shop, Crew, Phone | | J, M, C, P |
 | Game speed on a job | | + and - |
 | Jump and thrust, slam, slip, dash | Up, down, left, right | W, S, A, D |
 | Fire the blaster | Fire | SPACE |

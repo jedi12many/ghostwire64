@@ -12,18 +12,21 @@
 #include "ui_keys.h"
 
 enum UiScreen {
-    SCR_TITLE, SCR_CREATE, SCR_HUB, SCR_BOARD, SCR_BRIEF, SCR_MARKET,
-    SCR_GEAR, SCR_ORDNANCE, SCR_SELL, SCR_GARAGE, SCR_REPAIR, SCR_PATCH,
+    SCR_TITLE, SCR_CREATE,
+    SCR_PHONE,               /* home: fixers, people, wait and quit        */
+    SCR_FIXER,               /* what one fixer has                         */
+    SCR_BRIEF,
+    SCR_SHOPS,               /* which door to go through                   */
+    SCR_MARKET, SCR_GEAR, SCR_ORDNANCE, SCR_SELL, SCR_GARAGE, SCR_REPAIR, SCR_PATCH,
     SCR_LOADOUT, SCR_RICK, SCR_CREW, SCR_MERC, SCR_PICK, SCR_OPTIONS,
     SCR_MISSION,             /* out on the job: mission_ui.c has it        */
-    SCR_PREP,                /* the job taken: backdoor, kit, roll out     */
+    SCR_PREP,                /* the job: backdoor, intel, roll out         */
     SCR_INTEL,               /* what the backdoor found                    */
     SCR_PACK,                /* and what would help against it             */
     SCR_KIT,                 /* the specialists' gear, at the market       */
     SCR_DRIVER,              /* who is at the wheel                        */
-    SCR_PHONE,               /* mercs to call back                         */
+    SCR_CALLS,               /* mercs to call back                         */
     SCR_WHEELS,              /* drivers to call back                       */
-    SCR_PEOPLE,              /* fixers and friends                         */
     SCR_PAYLOAD,             /* what a full dash installs                  */
     SCR_RUNNER,              /* the netrunner's own page                   */
     SCR_COUNT
@@ -51,6 +54,7 @@ typedef struct {
     uint8_t kind;            /* SCR_GEAR and SCR_PICK: GEAR_*               */
     uint8_t cond;            /* SCR_GEAR: condition on sale                 */
     uint8_t seat;            /* SCR_MERC and SCR_PICK                       */
+    uint8_t fixer;           /* SCR_FIXER and SCR_BRIEF                     */
     uint8_t deck_from;       /* SCR_LOADOUT and a deck pick go back there   */
 
     /* character creation */

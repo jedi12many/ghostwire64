@@ -1,5 +1,5 @@
 /*
- * "The Dead Drop" (Phase 2, milestone 2C): the contract board, the shops and
+ * "The Dead Drop" (Phase 2, milestone 2C): the fixers' contracts, the shops and
  * the hiring bar. Rules only; a shell draws them. Portable C99: no floats,
  * heap or platform headers.
  */
@@ -21,10 +21,12 @@ enum HubResult {
     HUB_LAID_UP       /* not picking up yet                                 */
 };
 
-/* --- contract board ------------------------------------------------------ */
+/* --- contracts ----------------------------------------------------------- */
 enum Fixer { FIXER_VEX = 0, FIXER_ZERA, FIXER_ZERO, FIXER_STORY };
 
-#define HUB_OFFERS 4         /* procedural contracts on the board a day     */
+#define HUB_FIXERS    3      /* the ones with work: Vex, Zera and Zero      */
+#define HUB_PER_FIXER 3      /* the most one of them has in a day           */
+#define HUB_OFFERS    (HUB_FIXERS * HUB_PER_FIXER)
 
 typedef struct {
     uint8_t fixer;
@@ -38,8 +40,9 @@ const char *hub_fixer_name(uint8_t fixer);
 uint8_t hub_fixer_cut(uint8_t fixer);           /* percent                  */
 /* Districts open (1..4): one to start, one more for each of Acts I-III. */
 uint8_t hub_districts(const Campaign *c);
-/* Contract i (0..HUB_OFFERS-1) of the day. 0 if that broker has nothing in
- * the open districts, and then *out is left alone. */
+/* Contract i (0..HUB_OFFERS-1) of the day; fixer f has the HUB_PER_FIXER from
+ * f * HUB_PER_FIXER. 0 if nothing that hard is in the open districts yet, and
+ * then *out is left alone. */
 uint8_t hub_offer(const Campaign *c, uint8_t i, Offer *out);
 /* Contract pay before the fixer and the squad take theirs. */
 uint16_t hub_pay(const Campaign *c, uint8_t sec);

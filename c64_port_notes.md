@@ -84,6 +84,8 @@ Missing from `c64_shell/`:
   out.
 - Backdoor Dash and its payloads.
 - The recruited driver and the phone contacts.
+- The menus as they are now: Job, Shop, Crew and Phone tabs, and jobs offered by
+  fixers over the phone in place of a contract board.
 - The HUD as the Windows version has it, and portraits.
 - Movement, terrain and the twelve places. The rules in `core/` already use
   them; the C64 cam does not draw them.

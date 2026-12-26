@@ -42,17 +42,21 @@ static void test_board(void)
     fresh(&c);
     CHECK(hub_districts(&c) == 1);
     for (day = 0; day < 200; ++day) {          /* only the Rust Sprawl */
-        for (i = 0; i < 3; ++i) {
+        for (i = 0; i < 4; ++i) {              /* Vex's three, Zera's first */
             CHECK(hub_offer(&c, (uint8_t)i, &a));
             CHECK(a.corp == CORP_KUROGANE && a.sec >= 1 && a.sec <= 3);
         }
-        CHECK(!hub_offer(&c, 3, &a));          /* Mr. Zero is not interested */
+        for (i = 4; i < HUB_OFFERS; ++i) {     /* Mr. Zero is not interested */
+            CHECK(!hub_offer(&c, (uint8_t)i, &a));
+        }
         hub_next_day(&c);
     }
     c.story_done = 1;
     for (day = 0; day < 200; ++day) {
         for (i = 0; i < HUB_OFFERS; ++i) {
-            CHECK(hub_offer(&c, (uint8_t)i, &a));
+            /* whatever starts above SEC 6 is not there yet */
+            CHECK(hub_offer(&c, (uint8_t)i, &a) ==
+                  (i != 5 && i != 7 && i != 8));
             CHECK(a.corp <= CORP_AETHER && a.sec <= 6);
         }
         hub_next_day(&c);
@@ -69,13 +73,12 @@ static void test_board(void)
             CHECK(a.corp < CORP_COUNT);
             CHECK(a.sec >= lo[a.corp] && a.sec <= hi[a.corp]);
             CHECK(a.story == 0);
-            CHECK(i > 1 || a.fixer == FIXER_VEX);
-            CHECK(i != 0 || a.sec <= 3);
-            CHECK(i != 1 || (a.sec >= 4 && a.sec <= 6));
-            CHECK(i != 2 || (a.fixer == FIXER_ZERA && a.sec >= 3 &&
-                             a.sec <= 8));
-            CHECK(i != 2 || a.sec < 5 || a.corp == CORP_VANGUARD);
-            CHECK(i != 3 || (a.fixer == FIXER_ZERO && a.sec >= 5));
+            CHECK(a.fixer == i / HUB_PER_FIXER);
+            CHECK(a.fixer != FIXER_VEX || a.sec <= 6);
+            CHECK(a.fixer != FIXER_ZERA || (a.sec >= 3 && a.sec <= 8));
+            CHECK(a.fixer != FIXER_ZERA || a.sec < 5 ||
+                  a.corp == CORP_VANGUARD);
+            CHECK(a.fixer != FIXER_ZERO || a.sec >= 5);
         }
         hub_offer(&c, 0, &a);
         if (day == 0) {
@@ -345,6 +348,11 @@ static int choose(const char *text)
     return 0;
 }
 
+static void press(char ch)
+{
+    hub_ui_key(&app, UI_CHAR, ch);
+}
+
 static int saved_matches(void)
 {
     static Campaign disk;
@@ -449,30 +457,49 @@ static void test_screens(void)
     key(UI_RIGHT);
     CHECK(app.difficulty == DIFF_HARD);
     CHECK(choose("JACK IN"));
-    CHECK(app.screen == SCR_HUB && app.has_save);
+    CHECK(app.screen == SCR_PHONE && app.has_save);
     CHECK(!strcmp(app.c.netrunner.handle, "NEX"));
     CHECK(app.c.difficulty == DIFF_HARD);
     CHECK(saved_matches());
 
+    /* Home is the phone. On day one Mr. Zero is not on it. */
+    CHECK(choose_quietly("VEX") && choose_quietly("MAMA ZERA"));
+    CHECK(!choose_quietly("MR. ZERO"));
+    press('j');                                  /* no job to show yet */
+    CHECK(app.screen == SCR_PREP && !choose_quietly("PLANT"));
+    CHECK(strstr(hub_ui_selected(&app), "BACK"));
+    key(UI_OK);
+    CHECK(app.screen == SCR_PHONE);
+
+    press('c');
     CHECK(choose("SLICK-RICK"));
     CHECK(app.screen == SCR_RICK);
     key(UI_OK);
     CHECK(app.c.squad[0].level);
     CHECK(saved_matches());
     key(UI_BACK);
-    CHECK(app.screen == SCR_HUB);
+    CHECK(app.screen == SCR_CREW);
+    key(UI_BACK);
+    CHECK(app.screen == SCR_PHONE);
 
-    CHECK(choose("CONTRACT BOARD"));
     CHECK(choose("VEX"));
+    CHECK(app.screen == SCR_FIXER);
+    CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+    CHECK(choose("KUROGANE"));
     CHECK(app.screen == SCR_BRIEF);
     CHECK(strstr(hub_ui_selected(&app), "TAKE THE JOB"));
     key(UI_OK);
     CHECK(app.c.job.active);
     CHECK(app.screen == SCR_PREP);              /* straight on to the hack */
     CHECK(strstr(hub_ui_selected(&app), "PLANT THE BACKDOOR"));
+    /* The tabs go to the shops and the crew; the job page does not. */
+    CHECK(!choose_quietly("BUY GEAR") && !choose_quietly("CREW AND GEAR"));
+    press('m');
+    CHECK(app.screen == SCR_SHOPS);
     key(UI_BACK);
+    CHECK(app.screen == SCR_PREP);              /* still kitting up */
     key(UI_BACK);
-    CHECK(app.screen == SCR_HUB);
+    CHECK(app.screen == SCR_PHONE);
 
     /* Debug keys do nothing unless the shell asks for them. */
     key(UI_DEBUG_CASH);
@@ -486,7 +513,8 @@ static void test_screens(void)
     CHECK(app.c.cred >= 10);
 
     /* Story: the act shows up, is taken and advances. */
-    CHECK(choose("CONTRACT BOARD"));
+    CHECK(choose("*STORY"));
+    CHECK(app.screen == SCR_FIXER);
     CHECK(choose("ACT 1"));
     CHECK(app.screen == SCR_BRIEF);
     key(UI_OK);
@@ -495,13 +523,15 @@ static void test_screens(void)
     CHECK(app.c.story_part == 1 && app.c.story_done == 0);
 
     /* Market: buy, hand it to the first merc, sell the old one. */
+    press('m');
+    CHECK(app.screen == SCR_SHOPS);
     CHECK(choose("SHADOW-MARKET"));
     CHECK(choose("WEAPONS"));
     CHECK(choose("VIPER"));
     CHECK(app.c.stash[0] == PG_GEAR(GEAR_WEAPON, 2, BJ_COND_MINT));
     key(UI_BACK);
     key(UI_BACK);
-    CHECK(app.screen == SCR_HUB);
+    CHECK(app.screen == SCR_SHOPS);
     hub_ui_key(&app, UI_CHAR, 'c');
     CHECK(choose("1 "));
     CHECK(app.screen == SCR_MERC);
@@ -524,7 +554,7 @@ static void test_screens(void)
     CHECK(app.screen == SCR_TITLE);
     CHECK(app.has_save && app.save_act == 1);
     CHECK(choose("LOAD GAME"));
-    CHECK(app.screen == SCR_HUB && app.c.story_part == 1);
+    CHECK(app.screen == SCR_PHONE && app.c.story_part == 1);
 
     /* A new game over a save asks twice. */
     hub_ui_init(&app, SAVE, 7);
@@ -533,7 +563,7 @@ static void test_screens(void)
     CHECK(choose("JACK IN"));
     CHECK(app.screen == SCR_CREATE);
     key(UI_OK);
-    CHECK(app.screen == SCR_HUB && !strcmp(app.c.netrunner.handle, "ZERO"));
+    CHECK(app.screen == SCR_PHONE && !strcmp(app.c.netrunner.handle, "ZERO"));
 }
 
 static void frames(int n)
@@ -559,14 +589,15 @@ static void roll_out(uint16_t seed)
     hub_ui_init(&app, SAVE, seed);
     CHECK(choose("NEW GAME"));
     CHECK(choose("JACK IN"));
+    press('c');
     CHECK(choose("SLICK-RICK"));
     for (i = 0; i < 4; ++i) {            /* as many as the van takes */
         key(UI_OK);
         key(UI_DOWN);
     }
-    key(UI_BACK);
-    CHECK(choose("CONTRACT BOARD"));
+    press('p');
     CHECK(choose("VEX"));
+    CHECK(choose("KUROGANE"));
     CHECK(choose("TAKE THE JOB"));
     CHECK(app.screen == SCR_PREP && !app.c.job.intel);
     CHECK(saved_matches());
@@ -649,12 +680,7 @@ static void sit_it_out(void)
     key(UI_LEFT);
     CHECK(app.mission.page == 3 && app.screen == SCR_MISSION);
     CHECK(choose("BACK TO THE DEAD DROP"));
-    CHECK(app.screen == SCR_HUB);
-}
-
-static void press(char ch)
-{
-    hub_ui_key(&app, UI_CHAR, ch);
+    CHECK(app.screen == SCR_PHONE);
 }
 
 /* The clock, the targets, the pages and an upload. */
@@ -784,20 +810,24 @@ static void test_mission_screens(void)
     tap(BJ_IN_FIRE);
     read_intel();
 
-    /* A shop visited from prep leads back to it. */
-    CHECK(choose("BUY QUICK-HACKS"));
+    /* The shops and the crew visited from prep lead back to it. */
+    press('m');
+    CHECK(choose("PATCH"));
     CHECK(app.screen == SCR_PATCH);
     key(UI_BACK);
-    CHECK(app.screen == SCR_PREP);
-    CHECK(choose("CREW AND GEAR"));
+    CHECK(app.screen == SCR_SHOPS);
     key(UI_BACK);
     CHECK(app.screen == SCR_PREP);
+    press('c');
     key(UI_BACK);
-    CHECK(app.screen == SCR_HUB);
-    CHECK(choose("PATCH"));
+    CHECK(app.screen == SCR_PREP);
     key(UI_BACK);
-    CHECK(app.screen == SCR_HUB);
-    CHECK(choose("PREP:"));
+    CHECK(app.screen == SCR_PHONE);
+    /* From the phone, the shops lead back to the phone. */
+    press('m');
+    key(UI_BACK);
+    CHECK(app.screen == SCR_PHONE);
+    press('j');
     go_in();
     sit_it_out();
 
@@ -866,7 +896,7 @@ static void test_mission_screens(void)
     CHECK(choose("DROP THIS JOB"));
     CHECK(app.c.job.active);                        /* asks first */
     CHECK(choose("PRESS AGAIN"));
-    CHECK(app.screen == SCR_HUB && !app.c.job.active && !app.c.job.intel);
+    CHECK(app.screen == SCR_PHONE && !app.c.job.active && !app.c.job.intel);
     remove(SAVE);
     remove(SAVE ".cfg");
 }
@@ -933,22 +963,20 @@ static void test_pad(void)
     key(UI_NEXT_TAB);                         /* no tabs out here */
     CHECK(app.screen == SCR_CREATE);
     CHECK(choose("JACK IN"));
-    CHECK(app.screen == SCR_HUB && !strcmp(app.c.netrunner.handle, "SECTOR7"));
+    CHECK(app.screen == SCR_PHONE && !strcmp(app.c.netrunner.handle, "SECTOR7"));
 
     key(UI_NEXT_TAB);
-    CHECK(app.screen == SCR_BOARD);
+    CHECK(app.screen == SCR_PREP);
     key(UI_NEXT_TAB);
-    CHECK(app.screen == SCR_MARKET);
+    CHECK(app.screen == SCR_SHOPS);
     key(UI_NEXT_TAB);
     CHECK(app.screen == SCR_CREW);
     key(UI_NEXT_TAB);
-    CHECK(app.screen == SCR_HUB);
+    CHECK(app.screen == SCR_PHONE);
     key(UI_PREV_TAB);
     CHECK(app.screen == SCR_CREW);
     CHECK(choose("BACK"));
-    CHECK(choose("PATCH"));                   /* under no tab: from Home */
-    key(UI_NEXT_TAB);
-    CHECK(app.screen == SCR_BOARD);
+    CHECK(app.screen == SCR_PHONE);
 
     /* On the job the shoulders go round Char, Hack, Map and Cam. */
     roll_out(11);
@@ -1015,7 +1043,7 @@ static void test_faces(void)
 static void test_frame(void)
 {
     static const int places[] = {
-        SCR_HUB, SCR_BOARD, SCR_MARKET, SCR_GEAR, SCR_ORDNANCE, SCR_SELL,
+        SCR_PHONE, SCR_FIXER, SCR_SHOPS, SCR_MARKET, SCR_GEAR, SCR_ORDNANCE, SCR_SELL,
         SCR_GARAGE, SCR_REPAIR, SCR_PATCH, SCR_LOADOUT, SCR_RICK, SCR_CREW,
         SCR_MERC, SCR_PICK, SCR_DRIVER, SCR_PAYLOAD, SCR_RUNNER
     };
@@ -1025,12 +1053,13 @@ static void test_frame(void)
     hub_ui_init(&app, SAVE, 21);
     CHECK(choose("NEW GAME"));
     CHECK(choose("JACK IN"));
+    press('c');
     CHECK(choose("SLICK-RICK"));
     for (i = 0; i < 4; ++i) {            /* as many as the van takes */
         key(UI_OK);
         key(UI_DOWN);
     }
-    key(UI_BACK);
+    press('p');
 
     /* Rich, well known, every chip owned, a stash of worn gear. */
     app.c.nuyen = 999999;
@@ -1052,6 +1081,7 @@ static void test_frame(void)
                 app.screen = (uint8_t)places[i];
                 app.kind = (uint8_t)kind;
                 app.cond = (uint8_t)kind;
+                app.fixer = (uint8_t)kind;
                 app.seat = 0;
                 CHECK(!hub_ui_clipped(&app));
                 hub_ui_draw(&app);
@@ -1072,13 +1102,11 @@ static void test_frame(void)
     app.screen = SCR_RICK;
     CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
     hub_ui_draw(&app);
-    app.screen = SCR_HUB;
-    CHECK(hub_ui_all_visible(&app));
-
-    /* The phone: a full one scrolls, and nothing on a row is cut off. */
-    app.screen = SCR_PEOPLE;
+    app.screen = SCR_PHONE;
     CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
     hub_ui_draw(&app);
+
+    /* A full contact list scrolls, and nothing on a row is cut off. */
     memset(app.c.stash, 0, sizeof app.c.stash);
     memset(app.c.squad, 0, sizeof app.c.squad);
     memset(app.c.contacts, 0, sizeof app.c.contacts);
@@ -1092,7 +1120,7 @@ static void test_frame(void)
 
         campaign_new_wheel(&app.c, &d);
     }
-    app.screen = SCR_PHONE;
+    app.screen = SCR_CALLS;
     CHECK(!hub_ui_clipped(&app));
     hub_ui_draw(&app);
     app.screen = SCR_WHEELS;
@@ -1100,8 +1128,8 @@ static void test_frame(void)
     hub_ui_draw(&app);
 
     /* Laid up does not pick up; the next one does, and leaves the phone. */
-    app.screen = SCR_PHONE;
-    app.cursor[SCR_PHONE] = 0;
+    app.screen = SCR_CALLS;
+    app.cursor[SCR_CALLS] = 0;
     CHECK(choose("KESTREL"));
     CHECK(campaign_contacts(&app.c) == CAM_CONTACTS && !app.c.squad[0].level);
     key(UI_DOWN);
@@ -1116,8 +1144,13 @@ static void test_frame(void)
             app.c.story_part = (uint8_t)part;
             app.c.story_active = 1;
             app.c.job.active = 0;
-            app.screen = SCR_BOARD;
-            app.cursor[SCR_BOARD] = 0;
+            app.screen = SCR_PHONE;          /* all three, one starred */
+            CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+            hub_ui_draw(&app);
+            app.screen = SCR_FIXER;
+            app.fixer = STORY_ACTS[act].fixer;
+            app.cursor[SCR_FIXER] = 0;
+            CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
             CHECK(choose("ACT "));
             CHECK(app.screen == SCR_BRIEF);
             CHECK(hub_ui_all_visible(&app) && !hub_ui_clipped(&app));
@@ -1143,23 +1176,23 @@ static void test_frame(void)
     app.c.story_done = app.c.story_active = app.c.story_part = 0;
 
     /* The four tabs, by click and by letter. */
-    app.screen = SCR_HUB;
+    app.screen = SCR_PHONE;
     hub_ui_click(&app, 248, 128);
-    CHECK(app.screen == SCR_BOARD);
+    CHECK(app.screen == SCR_PREP);
     hub_ui_click(&app, 296, 128);
-    CHECK(app.screen == SCR_MARKET);
+    CHECK(app.screen == SCR_SHOPS);
     hub_ui_click(&app, 248, 154);
     CHECK(app.screen == SCR_CREW);
     hub_ui_click(&app, 296, 154);
-    CHECK(app.screen == SCR_HUB);
+    CHECK(app.screen == SCR_PHONE);
     hub_ui_key(&app, UI_CHAR, 'j');
-    CHECK(app.screen == SCR_BOARD);
+    CHECK(app.screen == SCR_PREP);
     hub_ui_key(&app, UI_CHAR, 'M');
-    CHECK(app.screen == SCR_MARKET);
+    CHECK(app.screen == SCR_SHOPS);
     hub_ui_key(&app, UI_CHAR, 'c');
     CHECK(app.screen == SCR_CREW);
-    hub_ui_key(&app, UI_CHAR, 'h');
-    CHECK(app.screen == SCR_HUB);
+    hub_ui_key(&app, UI_CHAR, 'p');
+    CHECK(app.screen == SCR_PHONE);
 
     /* The squad list: the deck, a merc, the driver. */
     hub_ui_click(&app, 240, 20);
@@ -1184,23 +1217,22 @@ static void test_frame(void)
     CHECK(app.screen == SCR_RICK);
     campaign_fire(&app.c, 0);
     hub_ui_key(&app, UI_CHAR, '2');                /* or call someone    */
-    CHECK(app.screen == SCR_PHONE);
+    CHECK(app.screen == SCR_CALLS);
 
     /* Clicking a row of the list picks it. */
-    hub_ui_key(&app, UI_CHAR, 'h');
+    hub_ui_key(&app, UI_CHAR, 'm');
     hub_ui_draw(&app);
-    hub_ui_click(&app, PANE_X + 60, PANE_Y + 45);
+    hub_ui_click(&app, PANE_X + 60, PANE_Y + 12);
     CHECK(app.screen == SCR_MARKET);
 
     /* W, A, S and D stand in for the arrows. */
-    hub_ui_key(&app, UI_CHAR, 'h');
-    app.cursor[SCR_HUB] = 0;
-    CHECK(strstr(hub_ui_selected(&app), "CONTRACT BOARD"));
-    hub_ui_key(&app, UI_CHAR, 's');
+    hub_ui_key(&app, UI_CHAR, 'm');
     CHECK(strstr(hub_ui_selected(&app), "SHADOW-MARKET"));
+    hub_ui_key(&app, UI_CHAR, 's');
+    CHECK(strstr(hub_ui_selected(&app), "SPARKY"));
     hub_ui_key(&app, UI_CHAR, 'w');
     hub_ui_key(&app, UI_CHAR, ' ');
-    CHECK(app.screen == SCR_BOARD);
+    CHECK(app.screen == SCR_MARKET);
     remove(SAVE);
     remove(SAVE ".cfg");
 }
@@ -1223,12 +1255,12 @@ static void test_random_play(void)
     hub_ui_init(&app, SAVE, 3);
     app.debug = 1;
     srand(1);
-    for (i = 0; i < 40000; ++i) {
+    for (i = 0; i < 60000; ++i) {   /* the shops are three doors in */
         int k = keys[rand() % (sizeof keys / sizeof keys[0])];
 
-        if (rand() % 40 == 0 && app.screen != SCR_CREATE) {
-            hub_ui_key(&app, UI_CHAR, "jmchwasd012345 "[rand() % 15]);
-        } else if (rand() % 20 == 0) {
+        if (rand() % 20 == 0 && app.screen != SCR_CREATE) {
+            hub_ui_key(&app, UI_CHAR, "jmcpwasd012345 "[rand() % 15]);
+        } else if (rand() % 6 == 0) {
             hub_ui_click(&app, rand() % SCREEN_W, rand() % SCREEN_H);
         } else {
             hub_ui_key(&app, k, 0);

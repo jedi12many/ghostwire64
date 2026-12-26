@@ -123,12 +123,10 @@ static const uint8_t fixer_cuts[CAM_FIXERS] = { 15, 18, 10, 15 };
 static const uint8_t district_lo[CORP_COUNT] = { 1, 3, 5, 7 };
 static const uint8_t district_hi[CORP_COUNT] = { 3, 6, 8, 10 };
 
-/* The board's four slots: who, and between which levels. */
-static const uint8_t slot_fixer[HUB_OFFERS] = {
-    FIXER_VEX, FIXER_VEX, FIXER_ZERA, FIXER_ZERO
-};
-static const uint8_t slot_lo[HUB_OFFERS] = { 1, 4, 3, 5 };
-static const uint8_t slot_hi[HUB_OFFERS] = { 3, 6, 8, 10 };
+/* Each fixer's jobs, easiest first: between which levels. Vex works the low
+ * end, Mama Zera the middle and Mr. Zero the top. */
+static const uint8_t slot_lo[HUB_OFFERS] = { 1, 2, 4,  3, 5, 7,  5, 7,  9 };
+static const uint8_t slot_hi[HUB_OFFERS] = { 3, 5, 6,  4, 6, 8,  6, 8, 10 };
 
 static const uint8_t vehicle_mods[4] = {
     VAN_SIGINT_DISH, VAN_TRUNK_MAINFRAME, VAN_FARADAY_HULL, VAN_LOOT_MULE
@@ -179,7 +177,7 @@ static uint8_t pay(Campaign *c, uint32_t price)
     return 1;
 }
 
-/* --- contract board -------------------------------------------------------- */
+/* --- contracts ------------------------------------------------------------- */
 
 const char *hub_fixer_name(uint8_t fixer)
 {
@@ -203,14 +201,15 @@ uint8_t hub_offer(const Campaign *c, uint8_t i, Offer *out)
     uint8_t n = 0;
     uint8_t open = hub_districts(c);
     uint8_t top = district_hi[open - 1];
-    uint8_t corp, sec, lo, hi;
+    uint8_t corp, sec, lo, hi, fixer;
 
     i %= HUB_OFFERS;
+    fixer = (uint8_t)(i / HUB_PER_FIXER);        /* FIXER_VEX, ZERA, ZERO */
     lo = slot_lo[i];
     hi = slot_hi[i];
     if (lo > top) {
         /* Vex always has work; the others wait until you can reach it. */
-        if (slot_fixer[i] != FIXER_VEX) {
+        if (fixer != FIXER_VEX) {
             return 0;
         }
         lo = 1;
@@ -226,11 +225,11 @@ uint8_t hub_offer(const Campaign *c, uint8_t i, Offer *out)
     }
     corp = fits[roll(c, ROLL_CORP, i) % n];
     /* Mama Zera goes after Vanguard whenever she can. */
-    if (slot_fixer[i] == FIXER_ZERA && open > CORP_VANGUARD &&
+    if (fixer == FIXER_ZERA && open > CORP_VANGUARD &&
         sec >= district_lo[CORP_VANGUARD]) {
         corp = CORP_VANGUARD;
     }
-    out->fixer = slot_fixer[i];
+    out->fixer = fixer;
     out->corp = corp;
     out->sec = sec;
     out->story = 0;

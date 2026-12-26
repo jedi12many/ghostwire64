@@ -839,7 +839,7 @@ static void ledger_crew(const MissionUi *u, const Campaign *c)
     textf(2, 88, C_ORANGE, "TRACE %u%% > %u%%", t->trace, c->trace);
     if (t->new_act) {
         icon(96, IC_JOBS, C_LGREEN);
-        textf(2, 96, C_LGREEN, "NEW STORY ON THE BOARD");
+        textf(2, 96, C_LGREEN, "A FIXER HAS A NEW STORY");
     }
     if (t->new_district) {
         /* The corps hold the districts in order. */
