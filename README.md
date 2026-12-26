@@ -281,7 +281,10 @@ Every day that passes cools the trace by 25, whether you spent it on a job or
 
 ### Balance
 
-`make balance` prints win rates for a bot netrunner. On NORMAL, a crew of four
+`make balance` prints win rates for a bot netrunner, and ends with a table of
+how often the fight goes to each of the twelve places and how hard each one is.
+
+On NORMAL, a crew of four
 geared to the job's security level wins 99 to 100 times in 100, which is
 easier than the design's 75 to 85. With gear a tier behind, it wins far less
 often from SEC 3 up. Holding matched gear to the design's figure made HARD and

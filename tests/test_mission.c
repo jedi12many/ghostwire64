@@ -196,11 +196,21 @@ static uint8_t choose(Mission *m, const Campaign *c)
 }
 
 /* Runs the job to its end. Returns 1 for a win. */
+static const char *const place_name[PLACE_COUNT] = {
+    "alley", "garage", "loading yard", "lobby", "hallway", "stairs",
+    "office", "lab", "hotel suite", "server room", "roof", "vault"
+};
+
+/* What happened on each kind of ground, over every job the bot has played. */
+static struct {
+    long rooms, cleared, turns, downs;
+} by_place[PLACE_COUNT];
+
 static int run(Mission *m, Campaign *c, int scout)
 {
     BitJumperConfig cfg;
     BitJumperResult r;
-    int guard = 0;
+    int guard = 0, seen = -1, i;
 
     mission_start(m, c);
     if (scout) {
@@ -214,7 +224,7 @@ static int run(Mission *m, Campaign *c, int scout)
         mission_scout(m, c, 0);
     }
     while (m->phase == MIS_COMBAT || m->phase == MIS_CLEARED) {
-        uint8_t act;
+        uint8_t act, place;
 
         if (++guard > 400) {
             CHECK(!"the job never ended");
@@ -223,6 +233,11 @@ static int run(Mission *m, Campaign *c, int scout)
         if (m->phase == MIS_CLEARED) {
             mission_next_room(m, c);
             continue;
+        }
+        place = mission_place_at(m, m->room);
+        if (seen != m->room) {
+            seen = m->room;
+            ++by_place[place].rooms;
         }
         act = choose(m, c);
         CHECK(mission_can(m, c, act));
@@ -235,6 +250,12 @@ static int run(Mission *m, Campaign *c, int scout)
         }
         CHECK(m->events <= MIS_EVENTS);
         CHECK(m->ram <= m->ram_max && c->trace <= 100);
+        ++by_place[place].turns;
+        for (i = 0; i < m->events; ++i) {
+            by_place[place].downs += m->event[i].type == EV_SEAT_DOWN;
+        }
+        by_place[place].cleared += m->phase == MIS_CLEARED ||
+                                   m->phase == MIS_WON;
     }
     return m->phase == MIS_WON;
 }
@@ -1162,6 +1183,88 @@ static void print_balance(void)
     }
 }
 
+/* Every place, fought on level at every SEC against every corp, and in the
+ * story parts, on the hardest setting so they can be told apart. Server rooms
+ * and vaults are always a job's last room. */
+static void print_places(void)
+{
+    static Campaign c;
+    static Mission m;
+    uint8_t sec, corp, act, part, p;
+    long all = 0;
+    int i;
+
+    memset(by_place, 0, sizeof by_place);
+    for (sec = 1; sec <= 10; ++sec) {
+        for (corp = 0; corp < CORP_COUNT; ++corp) {
+            for (i = 0; i < TRIES / 4; ++i) {
+                crew(&c, on_level(sec), on_level(sec), 1,
+                     (uint16_t)(i * 7 + 1));
+                c.difficulty = DIFF_CYBERPSYCHOSIS;
+                take(&c, corp, sec, (uint16_t)(i * 31 + 5));
+                run(&m, &c, 1);
+            }
+        }
+    }
+    for (act = 1; act <= CAM_ACTS; ++act) {
+        uint8_t level = on_level(STORY_ACTS[act - 1].sec);
+
+        for (part = 0; part < STORY_ACTS[act - 1].parts; ++part) {
+            for (i = 0; i < TRIES / 4; ++i) {
+                crew(&c, level, level, 1, (uint16_t)(i * 7 + 1));
+                c.difficulty = DIFF_CYBERPSYCHOSIS;
+                take_story(&c, act, part);
+                run(&m, &c, 1);
+            }
+        }
+    }
+    for (p = 0; p < PLACE_COUNT; ++p) {
+        all += by_place[p].rooms;
+    }
+    printf("\nBy place, CYBERPSYCHOSIS, every SEC and the story\n");
+    printf("place          of rooms  cleared  turns  downs\n");
+    for (p = 0; p < PLACE_COUNT; ++p) {
+        long n = by_place[p].rooms ? by_place[p].rooms : 1;
+
+        printf("%-14s %6.1f%%  %6.1f%%  %5.1f  %5.2f\n", place_name[p],
+               100.0 * by_place[p].rooms / (all ? all : 1),
+               100.0 * by_place[p].cleared / n,
+               (double)by_place[p].turns / n,
+               (double)by_place[p].downs / n);
+    }
+}
+
+/* Every kind of place turns up in the ordinary jobs, not just in the story. */
+static void test_places(void)
+{
+    static Campaign c;
+    static Mission m;
+    unsigned seen[PLACE_COUNT] = { 0 };
+    uint16_t seed;
+    uint8_t corp, sec, room, p;
+
+    for (corp = 0; corp < CORP_COUNT; ++corp) {
+        for (sec = 1; sec <= 10; ++sec) {
+            for (seed = 1; seed <= 200; ++seed) {
+                crew(&c, 3, 3, 0, seed);
+                take(&c, corp, sec, (uint16_t)(seed * 31));
+                mission_start(&m, &c);
+                for (room = 0; room < m.def.room_count; ++room) {
+                    p = mission_place_at(&m, room);
+                    CHECK(p < PLACE_COUNT);
+                    ++seen[p % PLACE_COUNT];
+                }
+            }
+        }
+    }
+    for (p = 0; p < PLACE_COUNT; ++p) {
+        if (!seen[p]) {
+            printf("no job ever goes to a %s\n", place_name[p]);
+            ++failures;
+        }
+    }
+}
+
 /* Every place has ground both sides can stand on and reach each other over. */
 static void test_ground(void)
 {
@@ -1265,6 +1368,156 @@ static void test_moving(void)
     CHECK(chips > 10);
 }
 
+/* A bare floor with one defender on it, for trying a rule by itself. */
+static void bare(Mission *m, Campaign *c, uint8_t arch, uint8_t cell)
+{
+    int i;
+
+    mission_start(m, c);
+    mission_scout(m, c, 0);
+    memset(m->ground, CELL_FLOOR, sizeof m->ground);
+    for (i = 0; i < MIS_FOES; ++i) {
+        m->foe[i].hp = 0;
+        m->foe[i].blinded = m->foe[i].frozen = 0;
+    }
+    m->foe[0].archetype = arch;
+    m->foe[0].is_tech = 0;
+    m->foe[0].armor = 0;
+    m->foe[0].atk = 6;
+    m->foe[0].dmg = 4;
+    m->foe[0].hp = m->foe[0].max_hp = 250;
+    m->turret_hp = m->turret_max = 0;
+    m->at[MIS_BODY_FOE] = cell;
+}
+
+static int events_of(const Mission *m, uint8_t type, uint8_t a)
+{
+    int i, n = 0;
+
+    for (i = 0; i < m->events; ++i) {
+        n += m->event[i].type == type && m->event[i].a == a;
+    }
+    return n;
+}
+
+/* Ghost-Blade, Cyber-Hound, Vat-Brute and Juggernaut fight hand to hand. */
+static void test_rushers(void)
+{
+    static const uint8_t arch[4] = { 13, 17, 19, 20 };
+    static Campaign c;
+    static Mission m;
+    int a, i, turn, attacks;
+    uint16_t seed;
+
+    for (a = 0; a < 4; ++a) {
+        /* held at the far end, with all the sight in the world: nothing */
+        crew(&c, 3, 3, 0, 11);
+        take(&c, CORP_KUROGANE, 3, 101);
+        bare(&m, &c, arch[a], FIELD_CELL(11, 2));
+        m.foe[0].blinded = 1;
+        mission_turn(&m, &c, DO_WATCH, 0);
+        CHECK(!events_of(&m, EV_FOE_HIT, 0) && !events_of(&m, EV_FOE_MISS, 0));
+
+        /* let loose, they only strike somebody they are beside */
+        attacks = 0;
+        for (seed = 1; seed <= 40; ++seed) {
+            crew(&c, 3, 3, 0, seed);
+            take(&c, CORP_KUROGANE, 3, (uint16_t)(seed * 17));
+            bare(&m, &c, arch[a], FIELD_CELL(9, 2));
+            for (turn = 0; turn < 6 && m.phase == MIS_COMBAT; ++turn) {
+                mission_turn(&m, &c, DO_WATCH, 0);
+                for (i = 0; i < m.events; ++i) {
+                    if (m.event[i].a == 0 && (m.event[i].type == EV_FOE_HIT ||
+                                              m.event[i].type == EV_FOE_MISS)) {
+                        ++attacks;
+                        CHECK(field_dist(m.at[MIS_BODY_FOE],
+                                         m.at[m.event[i].b]) < 2);
+                    }
+                }
+            }
+        }
+        CHECK(attacks > 40);
+    }
+
+    /* anybody else shoots across the room */
+    crew(&c, 3, 3, 0, 11);
+    take(&c, CORP_KUROGANE, 3, 101);
+    bare(&m, &c, 0, FIELD_CELL(11, 2));
+    m.foe[0].blinded = 1;
+    mission_turn(&m, &c, DO_WATCH, 0);
+    CHECK(events_of(&m, EV_FOE_HIT, 0) + events_of(&m, EV_FOE_MISS, 0) == 1);
+}
+
+/* The medic has to get beside somebody to bring them round. They move three
+ * cells to do it, so four away is in reach and five is a turn short. */
+static void test_medic_reach(void)
+{
+    static Campaign c;
+    static Mission m;
+    uint8_t away;
+
+    for (away = 4; away <= 5; ++away) {
+        crew(&c, 3, 3, 0, 12);
+        c.squad[1].level = c.squad[2].level = 0;     /* the medic alone */
+        take(&c, CORP_KUROGANE, 3, 102);
+        bare(&m, &c, 17, FIELD_CELL(11, 0));         /* and a held hound */
+        m.foe[0].blinded = 1;
+        c.squad[0].hp = 0;
+        m.at[0] = FIELD_CELL(away, 2);
+        m.at[3] = FIELD_CELL(0, 2);
+        CHECK(m.revives == 1);
+
+        mission_turn(&m, &c, DO_WATCH, 0);
+        if (away == 4) {
+            CHECK(c.squad[0].hp && !m.revives);
+        } else {
+            CHECK(!c.squad[0].hp && m.revives == 1);
+            CHECK(field_dist(m.at[3], m.at[0]) == 2);
+            m.foe[0].blinded = 1;
+            mission_turn(&m, &c, DO_WATCH, 0);
+            CHECK(c.squad[0].hp && !m.revives);
+        }
+    }
+}
+
+/* One turn's hits, over many dice: the crew's on a defender, or a held
+ * defender's on the crew, with this ground under each. */
+static int hits(int defending, uint8_t crew_on, uint8_t foe_on)
+{
+    static Campaign c;
+    static Mission m;
+    uint16_t seed;
+    int i, n = 0;
+
+    for (seed = 1; seed <= 600; ++seed) {
+        crew(&c, 1, 1, 0, seed);
+        take(&c, CORP_KUROGANE, 10, (uint16_t)(seed * 23));
+        bare(&m, &c, 0, FIELD_CELL(7, 2));
+        memset(m.ground, crew_on, sizeof m.ground);
+        m.ground[FIELD_CELL(7, 2)] = foe_on;
+        m.foe[0].blinded = (uint8_t)defending;
+        mission_turn(&m, &c, DO_WATCH, 0);
+        for (i = 0; i < m.events; ++i) {
+            n += m.event[i].type == (defending ? EV_FOE_HIT : EV_SHOT);
+        }
+    }
+    return n;
+}
+
+/* Shooting down from a raised floor lands more often, for either side. */
+static void test_high_ground(void)
+{
+    int flat = hits(0, CELL_FLOOR, CELL_FLOOR);
+    int above = hits(0, CELL_HIGH, CELL_FLOOR);
+
+    CHECK(above > flat + flat / 12);
+    CHECK(hits(0, CELL_HIGH, CELL_HIGH) == flat);    /* level is level */
+
+    flat = hits(1, CELL_FLOOR, CELL_FLOOR);
+    above = hits(1, CELL_FLOOR, CELL_HIGH);
+    CHECK(above > flat + flat / 12);
+}
+
 int main(int argc, char **argv)
 {
     static Campaign c;
@@ -1284,6 +1537,10 @@ int main(int argc, char **argv)
     test_progression();
     test_ground();
     test_moving();
+    test_places();
+    test_rushers();
+    test_medic_reach();
+    test_high_ground();
 
     /* Every kind of job runs to an end. */
     for (i = 0; i < 4000; ++i) {
@@ -1302,6 +1559,7 @@ int main(int argc, char **argv)
 
     if (argc > 1 && !strcmp(argv[1], "--balance")) {
         print_balance();
+        print_places();
     }
     if (failures) {
         printf("%d failures\n", failures);
