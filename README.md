@@ -282,10 +282,31 @@ the last room: a time limit, a console to hold, a captive to walk out, vats that
 heal the defenders until you cut the feed, an air-gapped vault, and a two-phase
 boss.
 
+### Hidden loot
+
+Every merc has **Search** and **Locks**, 0 to 6: a knack that goes with the name,
+plus a point at levels 2 and 4. Both show on their page, at Slick-Rick's, on the
+phone and in the dossier.
+
+About two rooms in five hide something. When a room is won the crew turn it
+over, and the best searcher still standing rolls d20 + Search, needing 15: 30%
+with no eye at all, 60% with a 6. Nobody who is down can look. A room that has
+nothing and a search that missed read the same.
+
+| Found | Opened by | What it holds |
+| :--- | :--- | :--- |
+| Locker (about two in three) | The best Locks standing, d20 + Locks, needing 11. One try | Cash, a worn gun or vest, or a grenade, kit or battery |
+| Safe | You: **Crack the safe**, 6 MU (3 if the site is mapped), at your quick-hack odds. One try; a miss leaves more trace | More cash, mint gear, software, and now and then, past the first room, gear a tier above the job |
+
+What comes out is yours when the job is won, or if you pull the crew out. If
+they all go down, it goes down with them. A job hides the same things in the
+same places however the fight goes.
+
 ### After the job
 
-The ledger has three pages, and a fourth with their faces when anyone goes up a
-level. Enter reads through them, and Left and Right turn them.
+The ledger has three pages: the money, the spoils and the crew. A page of finds
+joins them when something came out of hiding, and one of faces when anyone goes
+up a level. Enter reads through them, and Left and Right turn them.
 
 * **The money.** Contract pay, the vault, any story bonus and siphon, less the
   fixer, the crew's cut (never over 75%) and Medivac. The fixer has something to
@@ -341,14 +362,15 @@ phone before hiring strangers.
 | Difficulty | Finished | Jobs won | Days to finish | Story missions it loses most |
 | :--- | :--- | :--- | :--- | :--- |
 | Easy | 100% | 99% | 26 | None |
-| Normal | 100% | 97% | 29 | Iron Manifest 4% |
-| Hard | 100% | 90% | 33 | Iron Manifest 29%, the finale 19%, Pier Zero Burn 12% |
-| Cyberpsychosis | 100% | 66% | 60 | The finale 68%, Iron Manifest 64%, Thorne's lab 59% |
+| Normal | 100% | 97% | 28 | Iron Manifest 3% |
+| Hard | 100% | 91% | 31 | Iron Manifest 27%, the finale 17%, Pier Zero Burn 9% |
+| Cyberpsychosis | 100% | 70% | 51 | The finale 61%, Iron Manifest 60%, Thorne's lab 50% |
 
 The bot's dash reaches `.BIN` one time in seven and gets past halfway most of
 the others; a real player's numbers will differ. The campaign is easier than the
-five-act one was (the bot won 74% of jobs on Hard then). Going broke costs nothing beyond what you have: the medics take it and
-you can still work.
+five-act one was (the bot won 74% of jobs on Hard then). Hidden loot made it
+easier again, most on Cyberpsychosis (60 days before, 51 now). Going broke costs
+nothing beyond what you have: the medics take it and you can still work.
 
 Some rooms in the story sites have fewer guards or turrets than the fixer bible
 gives them, because the bot lost those missions far too often.
@@ -371,6 +393,7 @@ The design documents do not cover these, so they are stand-ins:
 | Enemy strength | A per-security-level percentage evens out the simulator's swings |
 | Captive (Vat Grown Ghosts) | One captive with 18 HP, not three, only in the last room, and no merc gives up a seat |
 | Slow-crew penalty (Dead Man's Tape) | Trace goes up after 12 turns; no reinforcements arrive |
+| Hidden loot | The chances, rolls, safe cost and contents, at the top of `core/mission.h` and in `hide_stash()` |
 | Turned turret | Fires on its owners for 3 turns, then burns out |
 | Quick-hack costs, upload times, RAM trickle | The table above; the documents give a RAM pool but no upload times |
 | Deck heat | Not used in missions |
@@ -470,8 +493,8 @@ make contracts
 
 `make check6502` compiles the core for the C64 and checks that a PC run and a
 6502 run give the same results. The mission comparison stands in for the deck
-(`tests/trace_deck_stub.c`), because the two no longer fit a 64K machine
-together.
+and leaves out the story text (`tests/trace_deck_stub.c` and
+`trace_story_stub.c`), because it no longer fits a 64K machine with them.
 
 The design lives in the `ghostwire_64_*` documents. The balance simulator
 (`ghostwire_64_milestone_1_simulation_harness.html`) supplies the combat numbers.

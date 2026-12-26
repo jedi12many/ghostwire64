@@ -695,6 +695,7 @@ static void sit_it_out(void)
     CHECK(app.c.contracts_won == won + app.mission.tally.won);
     CHECK(saved_matches());
     /* Enter reads the ledger through; left and right turn its pages. */
+    app.mission.tally.hauls = 0;                  /* see below */
     CHECK(app.mission.page == 0);
     hub_ui_draw(&app);
     key(UI_OK);
@@ -720,6 +721,18 @@ static void sit_it_out(void)
     CHECK(app.mission.page == 0);
     key(UI_LEFT);
     CHECK(app.mission.page == 3 && app.screen == SCR_MISSION);
+    /* Something out of hiding gets a page of its own, before the crew. */
+    CHECK(mission_ui_pages(&app.mission.tally) == 4);
+    app.mission.tally.hauls = 2;
+    app.mission.tally.haul[0].kind = HAUL_CASH;
+    app.mission.tally.haul[0].cash = 250;
+    app.mission.tally.haul[1].kind = HAUL_GEAR;
+    app.mission.tally.haul[1].item = CAM_STARTER_WEAPON;
+    CHECK(mission_ui_pages(&app.mission.tally) == 5);
+    CHECK(mission_ui_page_kind(&app.mission.tally, 2) == PAGE_FINDS);
+    CHECK(mission_ui_page_kind(&app.mission.tally, 3) == PAGE_CREW);
+    app.mission.page = 2;
+    hub_ui_draw(&app);
     CHECK(choose("BACK TO THE DEAD DROP"));
     CHECK(app.screen == SCR_PHONE);
 }

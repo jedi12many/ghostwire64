@@ -23,6 +23,7 @@
 #define MIS_FOES    PG_MAX_ENEMIES
 #define MIS_VIP     CAM_SQUAD_MAX     /* the captive's "seat"               */
 #define MIS_EVENTS  64
+#define MIS_ROOMS   4                 /* the most a job has                 */
 #define MIS_NONE    0xFF
 
 /* Everybody with a place on the floor: the crew by seat, then the captive,
@@ -59,6 +60,32 @@ enum MisRule {
 #define MIS_VIP_HP        18
 #define MIS_UPLINK_TURNS  2
 #define MIS_SURGE_HEAL    3
+
+/* Hidden loot. When a room is won the best searcher standing turns it over:
+ * d20 + search. A locker falls to the best hand with locks, d20 + locks; a
+ * safe only to the netrunner, for RAM and a quick-hack's roll. */
+#define MIS_STASH_PCT    40    /* of rooms hide something                  */
+#define MIS_SAFE_PCT     35    /* of those hide it in a safe               */
+#define MIS_SEARCH_DC    15
+#define MIS_LOCKS_DC     11
+#define MIS_CRACK_MU      6    /* half on a mapped site                    */
+
+enum StashKind { STASH_NONE = 0, STASH_LOCKER, STASH_SAFE };
+enum StashState {
+    STASH_HIDDEN = 0,
+    STASH_FOUND,             /* a safe, waiting on the netrunner            */
+    STASH_OPEN,
+    STASH_JAMMED             /* the one try at it failed                    */
+};
+enum HaulKind { HAUL_CASH = 0, HAUL_GEAR, HAUL_ITEM, HAUL_ROM };
+
+/* One thing out of a locker or a safe. */
+typedef struct {
+    uint8_t kind;            /* enum HaulKind                               */
+    uint8_t item;            /* gear byte, enum Consumable or RomId         */
+    uint8_t sold;            /* settled: no room for it, or a spare         */
+    uint16_t cash;           /* before difficulty                           */
+} Haul;
 
 #define MIS_UPLOADS     3
 #define MIS_TGT_TURRET  MIS_FOES      /* a target: a foe slot, or this      */
@@ -111,7 +138,12 @@ enum MisEventType {
     EV_SEALED,           /* foe b is locked out of the fight              */
     EV_MOVE,             /* body a goes to cell v                         */
     EV_COVER,            /* the cover in cell b takes a hit; v are left   */
-    EV_SURGE             /* the vats knit them back together              */
+    EV_SURGE,            /* the vats knit them back together              */
+    EV_SEARCH,           /* seat a turns the room over                    */
+    EV_NOTHING,          /* and seat a comes up empty                     */
+    EV_FOUND,            /* seat a finds enum StashKind v at cell b       */
+    EV_OPENED,           /* haul b is out: seat a, or MIS_NONE: the deck  */
+    EV_STUCK             /* seat a, or MIS_NONE, failed to open it        */
 };
 
 typedef struct {
@@ -193,6 +225,14 @@ typedef struct {
     uint8_t aborted;
     uint16_t siphon;     /* already paid, from a natural 20                 */
 
+    uint8_t stash;       /* enum StashKind in this room                     */
+    uint8_t stash_state; /* enum StashState                                 */
+    uint8_t stash_cell;
+    Haul stash_loot;     /* what is in it                                   */
+    uint8_t hauls;
+    Haul haul[MIS_ROOMS];/* carried out so far, paid when the job ends      */
+    uint16_t loot_rng;   /* its own dice, so searching changes no fight     */
+
     uint16_t rng;
     uint8_t events;
     MisEvent event[MIS_EVENTS];
@@ -231,6 +271,13 @@ uint8_t mission_hack_odds(const Mission *m, const Campaign *c);  /* percent */
 void mission_turn(Mission *m, Campaign *c, uint8_t action,
                   const BitJumperResult *r);
 void mission_next_room(Mission *m, Campaign *c);
+
+/* The safe found in a room just won: what it costs to try, whether it can be
+ * tried, and the one try. */
+uint8_t mission_crack_cost(const Mission *m);
+uint8_t mission_safe_waiting(const Mission *m);
+uint8_t mission_can_crack(const Mission *m);
+void mission_crack(Mission *m, Campaign *c);
 
 uint8_t mission_crew_standing(const Campaign *c);
 const char *mission_room_name_at(const Mission *m, uint8_t room);
@@ -285,6 +332,10 @@ typedef struct {
     uint8_t prize_sold;          /* it would not fit, so it was sold        */
     uint8_t prize_perk;          /* PERK_*, or 0                            */
     uint8_t prize_kits;          /* trauma kits handed over                 */
+    /* out of lockers and safes: kept if the job is won or the crew pulled */
+    uint8_t hauls;
+    Haul haul[MIS_ROOMS];
+    uint32_t found;              /* cash from them, and from what was sold  */
     /* progress */
     uint8_t xp;          /* to the netrunner and everyone on the crew       */
     uint8_t levelled;    /* bit 0 the netrunner, bit 1 + n seat n           */

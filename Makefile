@@ -24,8 +24,9 @@ CAMPAIGN = core/campaign.c $(BJ)/bit_jumper_core.c
 HUB      = core/hub.c core/story.c
 MISSION  = core/mission.c core/field.c core/story_maps.c
 # The rules as the mission comparison builds them: see trace_deck_stub.c.
-TRACE_MISSION = $(PROCGEN) core/campaign.c $(HUB) $(MISSION) \
-                tests/trace_deck_stub.c tests/trace_mission.c
+TRACE_MISSION = $(PROCGEN) core/campaign.c core/hub.c $(MISSION) \
+                tests/trace_deck_stub.c tests/trace_story_stub.c \
+                tests/trace_mission.c
 SCREENS  = pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c pc_shell/scene.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
            pc_shell/savefile.c $(GFXDIR)/gfx.c $(GFXDIR)/draw_pane.c \
            $(GFXDIR)/draw_ui.c $(BJ)/sid_audio.c $(MISSION) core/talk.c

@@ -65,7 +65,17 @@ static void show(void)
         printf(" %u.%u.%u.%u", m.event[i].type, m.event[i].a, m.event[i].b,
                m.event[i].v);
     }
+    printf(" $%u.%u.%u.%u", m.stash, m.stash_state, m.stash_cell, m.hauls);
     printf("\n");
+}
+
+/* Try the safe whenever one is waiting. */
+static void crack(void)
+{
+    if (mission_can_crack(&m)) {
+        mission_crack(&m, &c);
+        show();
+    }
 }
 
 static void job(uint8_t n)
@@ -113,10 +123,15 @@ static void job(uint8_t n)
            campaign_driver_cut(&c), m.rule, m.def.room_count);
     hack(&r, BJ_CTX_PRE_SCOUT);
     mission_scout(&m, &c, &r);
+    if (n & 1) {                /* so that the safe is compared too */
+        m.stash = STASH_SAFE;
+        m.stash_cell = FIELD_CELL(8, 1);
+    }
     printf("scout %u %u mapped %u alert %u\n", r.raw_d20, r.outcome_tier,
            m.mapped, m.alert);
     while ((m.phase == MIS_COMBAT || m.phase == MIS_CLEARED) && ++guard < 80) {
         if (m.phase == MIS_CLEARED) {
+            crack();
             mission_next_room(&m, &c);
         } else {
             uint8_t a = pick();
@@ -130,7 +145,19 @@ static void job(uint8_t n)
         }
         show();
     }
+    crack();
+    if (!m.hauls) {             /* and each kind of find is paid out */
+        static const uint8_t item[4] = {
+            0, PG_GEAR(GEAR_WEAPON, 2, BJ_COND_WORN), ITEM_EMP, ROM_CLOCK_SLIP
+        };
+
+        m.hauls = 1;
+        m.haul[0].kind = (uint8_t)(n & 3);
+        m.haul[0].item = item[n & 3];
+        m.haul[0].cash = 500;
+    }
     mission_settle(&m, &c, &t);
+    printf("hauls %u found %lu\n", t.hauls, (unsigned long)t.found);
     printf("won %u pay %lu %lu %lu cuts %lu %lu %lu nuyen %lu\n", t.won,
            (unsigned long)t.pay, (unsigned long)t.vault,
            (unsigned long)t.bonus, (unsigned long)t.fixer,

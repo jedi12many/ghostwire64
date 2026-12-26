@@ -231,6 +231,9 @@ static int run(Mission *m, Campaign *c, int scout)
             return 0;
         }
         if (m->phase == MIS_CLEARED) {
+            if (mission_can_crack(m)) {
+                mission_crack(m, c);
+            }
             mission_next_room(m, c);
             continue;
         }
@@ -256,6 +259,9 @@ static int run(Mission *m, Campaign *c, int scout)
         }
         by_place[place].cleared += m->phase == MIS_CLEARED ||
                                    m->phase == MIS_WON;
+    }
+    if (mission_can_crack(m)) {          /* a safe in the last room */
+        mission_crack(m, c);
     }
     return m->phase == MIS_WON;
 }
@@ -1619,6 +1625,262 @@ static void test_high_ground(void)
     CHECK(above > flat + flat / 12);
 }
 
+/* --- hidden loot ---------------------------------------------------------- */
+
+/* Walk into the first room of job seed, with one hand on the crew. */
+static void alone(Mission *m, Campaign *c, const char *name, uint8_t level,
+                  uint16_t seed)
+{
+    campaign_new(c, "BOT", BJ_SKILL_CARRIER_STAB, DIFF_NORMAL, 4);
+    campaign_hire(c, name, level);
+    take(c, CORP_KUROGANE, 3, seed);
+    mission_start(m, c);
+    mission_scout(m, c, 0);
+}
+
+/* Drop every defender and let the turn end: the room is won. */
+static void clear_room(Mission *m, Campaign *c)
+{
+    uint8_t i;
+
+    for (i = 0; i < MIS_FOES; ++i) {
+        m->foe[i].hp = 0;
+    }
+    m->turret_hp = 0;
+    mission_turn(m, c, DO_WATCH, 0);
+}
+
+static int kinds_of(const Mission *m, uint8_t type)
+{
+    int i, n = 0;
+
+    for (i = 0; i < m->events; ++i) {
+        n += m->event[i].type == type;
+    }
+    return n;
+}
+
+static void test_skills(void)
+{
+    static const char *name[] = {
+        "MOTH", "JUNO", "BRAK", "KESTREL", "OKADA", "SABLE", "RIVET", "NYX",
+        "HOLLIS", "TANK", "ECHO", "MARLOW", "PIKE", "SIERRA", "DUSK", "FENN",
+        "GRAU", "IVY", "KOJI", "LARK", "MASON", "ORLA", "QUILL", "ROOK"
+    };
+    int i, sharp = 0, deft = 0, apart = 0;
+
+    for (i = 0; i < 24; ++i) {
+        uint8_t s = campaign_search(name[i], 1);
+        uint8_t l = campaign_locks(name[i], 1);
+
+        CHECK(s <= 4 && l <= 4);
+        CHECK(campaign_search(name[i], 3) == s + 1);
+        CHECK(campaign_search(name[i], CAM_LEVEL_MAX) == s + 2);
+        CHECK(campaign_locks(name[i], CAM_LEVEL_MAX) <= CAM_SKILL_MAX);
+        sharp += s >= 3;
+        deft += l >= 3;
+        apart += s != l;
+    }
+    /* Somebody worth looking for, and not the same somebody every time. */
+    CHECK(sharp >= 5 && deft >= 5 && apart >= 12);
+}
+
+static void test_hiding(void)
+{
+    static Campaign c;
+    static Mission m, n;
+    int seed, rooms = 0, hidden = 0, safes = 0, i;
+
+    for (seed = 0; seed < 600; ++seed) {
+        alone(&m, &c, "TANK", 1, (uint16_t)(seed * 31 + 7));
+        for (i = 0; i < m.def.room_count; ++i) {
+            ++rooms;
+            if (m.stash != STASH_NONE) {
+                uint8_t cell = m.stash_cell;
+
+                ++hidden;
+                safes += m.stash == STASH_SAFE;
+                CHECK(m.ground[cell] >= CELL_WALL);
+                CHECK(cell != MIS_VAULT_CELL && cell != MIS_CONSOLE_CELL &&
+                      cell != MIS_TURRET_CELL);
+                if (m.stash_loot.kind == HAUL_GEAR) {
+                    uint8_t tier = PG_GEAR_TIER(m.stash_loot.item);
+
+                    CHECK(hub_gear_price(m.stash_loot.item) > 0);
+                    /* better than the job's own only further in */
+                    CHECK(tier <= (m.def.sec_level + 1) / 2 + (m.room > 0));
+                }
+            }
+            clear_room(&m, &c);
+            if (m.phase == MIS_CLEARED) {
+                mission_next_room(&m, &c);
+            }
+        }
+    }
+    CHECK(hidden * 100 > rooms * 33 && hidden * 100 < rooms * 47);
+    CHECK(safes * 100 > hidden * 27 && safes * 100 < hidden * 43);
+
+    /* The same job hides the same things, however its dice fall. */
+    for (seed = 1; seed < 40; ++seed) {
+        alone(&m, &c, "TANK", 1, (uint16_t)seed);
+        alone(&n, &c, "MOTH", 4, (uint16_t)seed);
+        CHECK(m.stash == n.stash);
+        CHECK(!m.stash || (m.stash_cell == n.stash_cell &&
+                           m.stash_loot.item == n.stash_loot.item &&
+                           m.stash_loot.cash == n.stash_loot.cash));
+    }
+}
+
+/* How often, out of 2000, this merc turns up a locker that is there. */
+static int finds(const char *name, uint8_t level, int *opened)
+{
+    static Campaign c;
+    static Mission m;
+    int i, n = 0;
+
+    *opened = 0;
+    for (i = 0; i < 2000; ++i) {
+        alone(&m, &c, name, level, 3);
+        m.stash = STASH_LOCKER;
+        m.stash_cell = FIELD_CELL(8, 1);
+        m.stash_loot.kind = HAUL_CASH;
+        m.stash_loot.cash = 100;
+        m.loot_rng = (uint16_t)(i * 263 + 11);
+        clear_room(&m, &c);
+        n += m.stash_state != STASH_HIDDEN;
+        *opened += m.stash_state == STASH_OPEN;
+        CHECK(kinds_of(&m, EV_SEARCH) == 1);
+        CHECK(kinds_of(&m, EV_NOTHING) == (m.stash_state == STASH_HIDDEN));
+        CHECK(m.hauls == (m.stash_state == STASH_OPEN));
+    }
+    return n;
+}
+
+static void test_searching(void)
+{
+    static Campaign c;
+    static Mission m;
+    int poor, keen, opened, i;
+
+    /* TANK has no eye at all; MOTH at level 5 has all there is. */
+    CHECK(campaign_search("TANK", 1) == 0);
+    CHECK(campaign_search("MOTH", 5) == 6);
+    poor = finds("TANK", 1, &opened);
+    CHECK(poor > 500 && poor < 700);                  /* about 30% */
+    keen = finds("MOTH", 5, &opened);
+    CHECK(keen > 1100 && keen < 1300);                /* about 60% */
+    CHECK(opened > 0 && opened < keen);              /* locks can fail */
+
+    /* Only the best searcher rolls, and somebody down does not. */
+    alone(&m, &c, "TANK", 1, 3);
+    campaign_hire(&c, "MOTH", 5);
+    c.squad[1].hp = campaign_max_hp(5);
+    clear_room(&m, &c);
+    CHECK(events_of(&m, EV_SEARCH, 1) == 1);
+    alone(&m, &c, "TANK", 1, 3);
+    campaign_hire(&c, "MOTH", 5);
+    c.squad[1].hp = 0;
+    clear_room(&m, &c);
+    CHECK(events_of(&m, EV_SEARCH, 0) == 1);
+
+    /* A safe waits for the netrunner: RAM, one roll, one try. */
+    for (i = 0; i < 200; ++i) {
+        alone(&m, &c, "MOTH", 5, 3);
+        m.stash = STASH_SAFE;
+        m.stash_cell = FIELD_CELL(8, 1);
+        m.stash_loot.kind = HAUL_CASH;
+        m.stash_loot.cash = 100;
+        m.loot_rng = (uint16_t)(i * 263 + 11);
+        CHECK(!mission_can_crack(&m));                /* not mid-fight */
+        clear_room(&m, &c);
+        if (m.stash_state != STASH_FOUND) {
+            CHECK(!mission_safe_waiting(&m));
+            continue;
+        }
+        CHECK(mission_safe_waiting(&m) && !m.hauls);
+        CHECK(field_dist(m.at[0], m.stash_cell) <= 1);    /* stood by it */
+        m.ram = (uint8_t)(mission_crack_cost(&m) - 1);
+        CHECK(!mission_can_crack(&m));
+        mission_crack(&m, &c);
+        CHECK(m.stash_state == STASH_FOUND && !m.events);
+        m.ram = m.ram_max;
+        mission_crack(&m, &c);
+        CHECK(m.ram == m.ram_max - mission_crack_cost(&m));
+        CHECK(m.stash_state == STASH_OPEN || m.stash_state == STASH_JAMMED);
+        CHECK(m.hauls == (m.stash_state == STASH_OPEN));
+        CHECK(!mission_safe_waiting(&m));
+    }
+}
+
+/* Settle a job that carried h out, ending this way. */
+static void haul_out(Campaign *c, Tally *t, const Haul *h, uint8_t phase,
+                     uint8_t aborted)
+{
+    static Mission m;
+
+    take(c, CORP_KUROGANE, 3, 5);
+    mission_start(&m, c);
+    mission_scout(&m, c, 0);
+    m.phase = phase;
+    m.aborted = aborted;
+    m.hauls = 1;
+    m.haul[0] = *h;
+    mission_settle(&m, c, t);
+}
+
+static void test_hauls(void)
+{
+    static Campaign c;
+    Tally t;
+    Haul h;
+    uint32_t before, cash;
+    uint8_t gun = PG_GEAR(GEAR_WEAPON, 2, BJ_COND_WORN), i;
+
+    crew(&c, 2, 2, 0, 9);
+    memset(&h, 0, sizeof h);
+    h.kind = HAUL_CASH;
+    h.cash = 500;
+    cash = campaign_contract_pay(&c, h.cash);
+    haul_out(&c, &t, &h, MIS_WON, 0);
+    CHECK(t.hauls == 1 && t.found == cash);
+    /* Pulled out, they still have it; go down, and it goes with them. */
+    before = c.nuyen;
+    haul_out(&c, &t, &h, MIS_LOST, 1);
+    CHECK(t.hauls == 1 && c.nuyen == before + cash);
+    before = c.nuyen;
+    haul_out(&c, &t, &h, MIS_LOST, 0);
+    CHECK(!t.hauls && !t.found && c.nuyen <= before);
+
+    h.kind = HAUL_GEAR;
+    h.item = gun;
+    memset(c.stash, 0, sizeof c.stash);
+    haul_out(&c, &t, &h, MIS_WON, 0);
+    CHECK(c.stash[0] == gun && !t.haul[0].sold && !t.found);
+    for (i = 0; i < CAM_STASH_MAX; ++i) {
+        c.stash[i] = gun;
+    }
+    haul_out(&c, &t, &h, MIS_WON, 0);
+    CHECK(t.haul[0].sold && t.found == hub_sell_price(gun));
+
+    h.kind = HAUL_ITEM;
+    h.item = ITEM_EMP;
+    c.items[ITEM_EMP] = 0;
+    haul_out(&c, &t, &h, MIS_WON, 0);
+    CHECK(c.items[ITEM_EMP] == 1 && !t.haul[0].sold);
+    c.items[ITEM_EMP] = HUB_ITEM_MAX;
+    haul_out(&c, &t, &h, MIS_WON, 0);
+    CHECK(c.items[ITEM_EMP] == HUB_ITEM_MAX && t.haul[0].sold && t.found);
+
+    h.kind = HAUL_ROM;
+    h.item = ROM_CLOCK_SLIP;
+    h.cash = 500;
+    c.deck.roms &= (uint16_t)~(1u << ROM_CLOCK_SLIP);
+    haul_out(&c, &t, &h, MIS_WON, 0);
+    CHECK((c.deck.roms & (1u << ROM_CLOCK_SLIP)) && !t.found);
+    haul_out(&c, &t, &h, MIS_WON, 0);
+    CHECK(t.haul[0].sold && t.found == cash);
+}
+
 int main(int argc, char **argv)
 {
     static Campaign c;
@@ -1642,6 +1904,10 @@ int main(int argc, char **argv)
     test_rushers();
     test_medic_reach();
     test_high_ground();
+    test_skills();
+    test_hiding();
+    test_searching();
+    test_hauls();
 
     /* Every kind of job runs to an end. */
     for (i = 0; i < 4000; ++i) {

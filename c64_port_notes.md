@@ -91,6 +91,8 @@ Missing from `c64_shell/`:
   what they say. The rules are in `core/`. `core/story.c` is about 2.5 KB of
   mission text, and the phone lines are another 2.7 KB in `core/talk.c`, which
   only the screens need, so it can load from disk or REU.
+- Hidden loot on screen: the two new skills, the locker and safe on the cam,
+  the safe prompt and the finds page. The rules are in `core/`.
 - Movement, terrain and the twelve places. The rules in `core/` already use
   them; the C64 cam does not draw them.
 
@@ -101,6 +103,7 @@ Memory:
   features.
 - The rules and the minigame, built as one plain 6502 program, now come to about
   70 KB. That is why `make check6502` stands in for the deck when it compares
-  the mission (`tests/trace_deck_stub.c`).
+  the mission (`tests/trace_deck_stub.c`). Hidden loot pushed it over again, so
+  that comparison now leaves out the story text too.
 - `core/` is kept clean for cc65, and `core/field.c` is already in
   `c64_shell/build.mk`.

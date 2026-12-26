@@ -28,7 +28,8 @@ enum MissionCmd {
     CMD_NEXT = DO_COUNT, CMD_SETTLE,
     CMD_HOME, CMD_RUN, CMD_SPEED,
     CMD_NOTE,            /* not an order: says why there is no hack      */
-    CMD_PAGE             /* turn over the after-action ledger            */
+    CMD_PAGE,            /* turn over the after-action ledger            */
+    CMD_CRACK            /* try the safe the crew found                  */
 };
 
 /* Anyone or anything with a place on the cam. */
@@ -46,10 +47,11 @@ enum MissionCmd {
 #define MU_ROWS       5      /* commands on screen at once                  */
 #define MU_FX         48
 #define MU_SPEEDS     4
-#define MU_PAGES      4      /* of the ledger: money, spoils, crew, levels  */
-/* The last page is only there when somebody went up a level. */
-#define MU_PAGE_COUNT(t) \
-    ((t)->levelled || (t)->driver_up ? MU_PAGES : MU_PAGES - 1)
+/* The pages of the after-action ledger. The finds and the level ups are only
+ * there when there is something on them. */
+enum LedgerPage {
+    PAGE_MONEY = 0, PAGE_SPOILS, PAGE_FINDS, PAGE_CREW, PAGE_LEVELS, PAGE_KINDS
+};
 
 /* Gunfire, blasts, hacks, splinters and the damage done. */
 enum FxKind { FX_NONE = 0, FX_SHOT, FX_MISS, FX_RING, FX_BOOM, FX_HACK,
@@ -67,7 +69,7 @@ typedef struct {
 typedef struct {
     Mission m;
     Tally tally;
-    uint8_t page;        /* of the ledger, 0..MU_PAGES-1                    */
+    uint8_t page;        /* of the ledger, from 0                           */
     Shell sh;            /* the minigame's pane                             */
     uint8_t view;        /* enum MissionView                                */
     uint8_t tab;         /* UI_MODE_*                                       */
@@ -113,6 +115,9 @@ typedef struct {
     uint8_t reel[MIS_BODIES];    /* frames left staggering from a hit       */
     uint8_t ground[FIELD_CELLS]; /* as the cam has seen it                  */
     SceneDamage damage;
+    uint8_t stash_mark;  /* enum StashState as the cam has seen it          */
+    uint8_t finder;      /* the seat that found it                          */
+    uint8_t safe_odds;   /* of cracking it, as the list shows them          */
 
     /* Bit Jumper runs at 50 Hz inside a 60 Hz shell */
     uint8_t clock;
@@ -147,5 +152,11 @@ void mission_ui_spot(const MissionUi *u, uint8_t who, int *x, int *y);
 uint16_t mission_ui_turn_frames(const MissionUi *u);
 const char *mission_ui_speed_name(const MissionUi *u);
 const char *mission_ui_hack_name(uint8_t action);
+/* How many pages this ledger has, and what is on one of them. */
+uint8_t mission_ui_pages(const Tally *t);
+uint8_t mission_ui_page_kind(const Tally *t, uint8_t page);
+/* "¥300", a gun's name, a chip's: what came out of a locker. */
+void mission_ui_haul_name(const Campaign *c, const Haul *h, char *buf,
+                          int size);
 
 #endif

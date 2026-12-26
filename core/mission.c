@@ -99,16 +99,21 @@ static const Spot spots[CORP_COUNT][WAYS_IN + DEEPER] = {
 /* --- dice and events ------------------------------------------------------ */
 
 /* 0..n-1, evenly. n is 1..255. */
-static uint8_t below(Mission *m, uint8_t n)
+static uint8_t roll_below(uint16_t *rng, uint8_t n)
 {
     uint16_t limit = (uint16_t)(256u - 256u % n);
     uint8_t r;
 
     do {
-        m->rng = (uint16_t)(m->rng * 25173u + 13849u);
-        r = (uint8_t)(m->rng >> 8);
+        *rng = (uint16_t)(*rng * 25173u + 13849u);
+        r = (uint8_t)(*rng >> 8);
     } while (r >= limit);
     return (uint8_t)(r % n);
+}
+
+static uint8_t below(Mission *m, uint8_t n)
+{
+    return roll_below(&m->rng, n);
 }
 
 static uint8_t d20(Mission *m)
@@ -342,6 +347,105 @@ static uint8_t high_over(const Mission *m, uint8_t from, uint8_t to)
     return m->ground[from] == CELL_HIGH && m->ground[to] != CELL_HIGH;
 }
 
+/* --- hidden loot ---------------------------------------------------------- */
+
+/* Something low or tall to tuck a locker behind, away from the way in. */
+static uint8_t hiding_place(const Mission *m, uint8_t cell)
+{
+    return cell % FIELD_COLS > 2 && m->ground[cell] >= CELL_WALL &&
+           cell != MIS_VAULT_CELL && cell != MIS_CONSOLE_CELL &&
+           cell != MIS_TURRET_CELL;
+}
+
+/* The nth hiding place, counting round. */
+static uint8_t nth_hiding_place(const Mission *m, uint8_t nth)
+{
+    uint8_t cell, n = 0;
+
+    for (cell = 0; cell < FIELD_CELLS; ++cell) {
+        n = (uint8_t)(n + hiding_place(m, cell));
+    }
+    if (!n) {
+        return FIELD_CELL(10, 0);
+    }
+    nth %= n;
+    for (cell = 0; cell < FIELD_CELLS; ++cell) {
+        if (hiding_place(m, cell) && !nth--) {
+            break;
+        }
+    }
+    return cell;
+}
+
+/* A consumable you might find in somebody's locker. */
+static const uint8_t found_item[5] = {
+    ITEM_REPAIR_KIT, ITEM_EMP, ITEM_FRAG, ITEM_RAM_BATTERY, ITEM_TRAUMA_KIT
+};
+
+/* Whether this room hides anything, where, and what. It comes from the job's
+ * own seed, so a room keeps its secret however the fight goes. */
+static void hide_stash(Mission *m, const Campaign *c)
+{
+    Haul *h = &m->stash_loot;
+    uint16_t rng = (uint16_t)(c->job.seed ^
+                              (uint16_t)((m->room + 1u) * 0x9E37u));
+    uint16_t pay = procgen_base_pay(m->def.sec_level);
+    uint8_t tier = (uint8_t)((m->def.sec_level + 1) / 2);
+    uint8_t r, safe;
+
+    m->stash = STASH_NONE;
+    m->stash_state = STASH_HIDDEN;
+    memset(h, 0, sizeof *h);
+    if (roll_below(&rng, 100) >= MIS_STASH_PCT) {
+        return;
+    }
+    safe = roll_below(&rng, 100) < MIS_SAFE_PCT;
+    m->stash = safe ? STASH_SAFE : STASH_LOCKER;
+    m->stash_cell = nth_hiding_place(m, roll_below(&rng, FIELD_CELLS));
+
+    r = roll_below(&rng, 100);
+    if (!safe) {
+        if (r < 50) {
+            h->cash = (uint16_t)(pay / 5);
+        } else if (r < 75) {
+            h->kind = HAUL_GEAR;          /* a worn gun or vest */
+            h->item = PG_GEAR(roll_below(&rng, 2), tier, BJ_COND_WORN);
+        } else {
+            h->kind = HAUL_ITEM;
+            h->item = found_item[roll_below(&rng, 5)];
+        }
+        return;
+    }
+    if (r >= 90 && m->room && tier < 5) {  /* the rare one, further in */
+        h->kind = HAUL_GEAR;
+        h->item = PG_GEAR(roll_below(&rng, GEAR_KINDS), tier + 1,
+                          BJ_COND_MINT);
+    } else if (r < 45 || r >= 90) {
+        h->cash = (uint16_t)(pay / 3);
+    } else if (r < 70) {
+        h->kind = HAUL_GEAR;
+        h->item = PG_GEAR(roll_below(&rng, GEAR_KINDS), tier, BJ_COND_MINT);
+    } else {
+        h->kind = HAUL_ROM;
+        h->item = (uint8_t)(1 + roll_below(&rng, ROM_END - 1));
+        h->cash = (uint16_t)(pay / 3);    /* if the deck has it already */
+    }
+}
+
+static void take_stash(Mission *m, uint8_t seat)
+{
+    m->stash_state = STASH_OPEN;
+    if (m->hauls < MIS_ROOMS) {
+        m->haul[m->hauls] = m->stash_loot;
+        say(m, EV_OPENED, seat, m->hauls++, 0);
+    }
+}
+
+static uint8_t loot_d20(Mission *m)
+{
+    return (uint8_t)(1 + roll_below(&m->loot_rng, 20));
+}
+
 static void enter_room(Mission *m, const Campaign *c)
 {
     uint8_t i, first = MIS_NONE, turret;
@@ -362,6 +466,7 @@ static void enter_room(Mission *m, const Campaign *c)
     /* The same kind of place is not always the same way up. */
     field_load(m->ground, mission_place_at(m, m->room),
                (uint8_t)(((c->job.seed >> 3) ^ m->room) & 1u));
+    hide_stash(m, c);
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         m->at[i] = crew_cell[i];
     }
@@ -474,6 +579,7 @@ void mission_start(Mission *m, Campaign *c)
         m->def.is_story_mission = m->story;
     }
     m->rng = (uint16_t)(campaign_next_seed(c) ^ c->job.seed);
+    m->loot_rng = (uint16_t)(m->rng ^ 0xA5C3u);
 
     m->ram = m->ram_max = campaign_ram(c);
 
@@ -1431,6 +1537,17 @@ static void reinforce(Mission *m, const Campaign *c, uint8_t arch)
 }
 
 /* An upload arrives: roll for it. */
+static void leave_trace(const Mission *m, Campaign *c, uint8_t amount)
+{
+    uint8_t trace = campaign_scale_trace(c, amount);
+
+    /* Omni-Bank traces a quarter faster. */
+    if (m->def.corp_id == CORP_OMNIBANK) {
+        trace = (uint8_t)(trace + trace / 4);
+    }
+    add_trace(c, trace);
+}
+
 static void land(Mission *m, Campaign *c, Upload *u)
 {
     uint8_t action = u->action, target = u->target;
@@ -1457,12 +1574,7 @@ static void land(Mission *m, Campaign *c, Upload *u)
     if (PG_GEAR_COND(c->deck.gear) == BJ_COND_JUNK && !below(m, 8)) {
         trace = (uint8_t)(trace + BJ_TRACE_GLITCH);
     }
-    trace = campaign_scale_trace(c, trace);
-    /* Omni-Bank traces a quarter faster. */
-    if (m->def.corp_id == CORP_OMNIBANK) {
-        trace = (uint8_t)(trace + trace / 4);
-    }
-    add_trace(c, trace);
+    leave_trace(m, c, trace);
 
     if (!ok) {                                    /* denied: half back */
         give_ram(m, (uint8_t)(u->cost - u->cost / 2));
@@ -1562,10 +1674,125 @@ static void turncoat_turn(Mission *m)
     }
 }
 
+/* Send somebody to look behind the thing at cell: the nearest free spot
+ * beside it. The room is quiet, so nobody need be walked round. */
+static void go_look(Mission *m, const Campaign *c, uint8_t body, uint8_t cell)
+{
+    uint8_t i, d, best = m->at[body], closest = 255;
+
+    crowd(m, c, body);
+    for (i = 0; i < FIELD_CELLS; ++i) {
+        if (!taken[i] && m->ground[i] < CELL_WALL && field_dist(i, cell) <= 1) {
+            d = field_dist(m->at[body], i);
+            if (d < closest) {
+                closest = d;
+                best = i;
+            }
+        }
+    }
+    move_to(m, body, best);
+}
+
+/* The room is won: the crew turn it over. Everyone looks somewhere, but it is
+ * the best searcher who finds anything there is. */
+static void search_room(Mission *m, const Campaign *c)
+{
+    uint8_t i, seat = MIS_NONE, hand = MIS_NONE, best = 0, skill, looked = 0;
+
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        if (!seat_up(c, i)) {
+            continue;
+        }
+        skill = campaign_search(c->squad[i].name, c->squad[i].level);
+        if (seat == MIS_NONE || skill > best) {
+            seat = i;
+            best = skill;
+        }
+    }
+    if (seat == MIS_NONE) {
+        return;
+    }
+    say(m, EV_SEARCH, seat, 0, 0);
+    /* Whoever will find it goes first, to be sure of a place beside it. */
+    go_look(m, c, seat, m->stash != STASH_NONE
+            ? m->stash_cell : nth_hiding_place(m, m->room));
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        if (seat_up(c, i) && i != seat) {
+            looked = (uint8_t)(looked + 3);
+            go_look(m, c, i, nth_hiding_place(m, (uint8_t)(looked + m->room)));
+        }
+    }
+
+    if (m->stash == STASH_NONE || loot_d20(m) + best < MIS_SEARCH_DC) {
+        say(m, EV_NOTHING, seat, 0, 0);
+        return;
+    }
+    m->stash_state = STASH_FOUND;
+    say(m, EV_FOUND, seat, m->stash_cell, m->stash);
+    if (m->stash == STASH_SAFE) {
+        return;                          /* the netrunner's to try */
+    }
+    best = 0;
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        if (!seat_up(c, i)) {
+            continue;
+        }
+        skill = campaign_locks(c->squad[i].name, c->squad[i].level);
+        if (hand == MIS_NONE || skill > best) {
+            hand = i;
+            best = skill;
+        }
+    }
+    if (loot_d20(m) + best >= MIS_LOCKS_DC) {
+        take_stash(m, hand);
+    } else {
+        m->stash_state = STASH_JAMMED;
+        say(m, EV_STUCK, hand, 0, 0);
+    }
+}
+
+uint8_t mission_crack_cost(const Mission *m)
+{
+    return (m->mapped >> m->room) & 1u ? MIS_CRACK_MU / 2 : MIS_CRACK_MU;
+}
+
+uint8_t mission_safe_waiting(const Mission *m)
+{
+    return m->stash == STASH_SAFE && m->stash_state == STASH_FOUND &&
+           (m->phase == MIS_CLEARED || m->phase == MIS_WON);
+}
+
+uint8_t mission_can_crack(const Mission *m)
+{
+    return mission_safe_waiting(m) && m->ram >= mission_crack_cost(m);
+}
+
+void mission_crack(Mission *m, Campaign *c)
+{
+    uint8_t roll, ok;
+
+    m->events = 0;
+    if (!mission_can_crack(m)) {
+        return;
+    }
+    m->ram = (uint8_t)(m->ram - mission_crack_cost(m));
+    roll = loot_d20(m);
+    ok = roll == 20 ||
+         (roll != 1 && roll + hack_mods(m, c) >= hack_dc(m, c));
+    leave_trace(m, c, ok ? TRACE_CLEAN : TRACE_DENIED);
+    if (ok) {
+        take_stash(m, MIS_NONE);
+    } else {
+        m->stash_state = STASH_JAMMED;
+        say(m, EV_STUCK, MIS_NONE, 0, 0);
+    }
+}
+
 static void end_room(Mission *m, const Campaign *c)
 {
     cancel_uploads(m);
     say(m, EV_ROOM_CLEAR, 0, 0, 0);
+    search_room(m, c);
     if (m->room + 1 < m->def.room_count) {
         m->phase = MIS_CLEARED;
         return;
@@ -1892,6 +2119,38 @@ static void open_vault(const Mission *m, Campaign *c, Tally *out)
     }
 }
 
+/* What came out of lockers and safes goes to the stash, the shelf or the
+ * deck; what will not fit is fenced. */
+static void unload_hauls(const Mission *m, Campaign *c, Tally *out)
+{
+    uint8_t i, sold;
+
+    for (i = 0; i < m->hauls; ++i) {
+        Haul *h = &out->haul[i];
+        uint32_t cash = 0;
+
+        memcpy(h, &m->haul[i], sizeof *h);
+        if (h->kind == HAUL_CASH) {
+            cash = campaign_contract_pay(c, h->cash);
+        } else if (h->kind == HAUL_GEAR) {
+            cash = take_gear(c, h->item, &sold);
+            h->sold = sold;
+        } else if (h->kind == HAUL_ITEM) {
+            if (c->items[h->item] < HUB_ITEM_MAX) {
+                ++c->items[h->item];
+            } else {
+                h->sold = 1;
+                cash = 150;
+            }
+        } else if (!hub_give_rom(c, h->item)) {
+            h->sold = 1;
+            cash = campaign_contract_pay(c, h->cash);
+        }
+        out->found += cash;
+    }
+    out->hauls = m->hauls;
+}
+
 /* Cred, XP and levels for a job won, noting who went up. */
 static void progress(Campaign *c, Tally *out)
 {
@@ -2001,8 +2260,12 @@ void mission_settle(const Mission *m, Campaign *c, Tally *out)
     if (campaign_driver_has(c, DRV_EXPENSES)) {
         out->expenses = DRV_EXPENSE;
     }
+    /* A crew that walked out, or was pulled out, still has what it found. */
+    if (out->won || m->aborted) {
+        unload_hauls(m, c, out);
+    }
 
-    income = c->nuyen + out->pay + out->vault + out->bonus;
+    income = c->nuyen + out->pay + out->vault + out->bonus + out->found;
     costs = out->fixer + out->crew + out->driver + out->expenses +
             out->medivac;
     c->nuyen = income > costs ? income - costs : 0;

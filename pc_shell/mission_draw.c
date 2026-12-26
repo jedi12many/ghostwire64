@@ -357,6 +357,23 @@ static void units(const MissionUi *u, const Campaign *c, int names)
             }
         }
     }
+    if (u->stash_mark != STASH_HIDDEN) {
+        int sx = SCENE_CELL_X(u->m.stash_cell);
+        int sy = SCENE_CELL_Y(u->m.stash_cell);
+        int color = u->stash_mark == STASH_OPEN ? C_LGREEN
+                  : u->stash_mark == STASH_JAMMED ? C_RED : C_YELLOW;
+
+        if (names) {
+            tiny(sx, sy - 11, u->m.stash == STASH_SAFE ? "SAFE" : "LOCKER",
+                 color);
+        } else {
+            gfx_rect(PANE_X + sx - 5, PANE_Y + sy - 5, 11, 11, C_BLACK);
+            hud_icon(PANE_X + sx - 4, PANE_Y + sy - 4, IC_VAULT, 1, color);
+            if (u->stash_mark == STASH_FOUND && (u->sh.clock / 20 & 1)) {
+                hud_box(PANE_X + sx - 6, PANE_Y + sy - 6, 13, 13, color);
+            }
+        }
+    }
     if (u->m.console || u->m.uploading || u->m.surge) {
         mission_ui_spot(u, WHO_CONSOLE, &x, &y);
         if (names) {
@@ -647,10 +664,10 @@ static void money(int y, int which, const char *what, uint32_t v, int sign,
 static void ledger_money(const MissionUi *u, const Campaign *c)
 {
     const Tally *t = &u->tally;
-    uint32_t in = t->pay + t->vault + t->bonus + t->siphon;
+    uint32_t in = t->pay + t->vault + t->bonus + t->siphon + t->found;
     uint32_t out = t->fixer + t->crew + t->driver + t->expenses + t->medivac;
     char what[20];
-    int y = 24;
+    int y = t->found ? 16 : 24;
 
     if (t->pay) {
         money(y, IC_JOBS, t->hot ? "HOT EXTRACT" : "CONTRACT PAY", t->pay,
@@ -667,6 +684,10 @@ static void ledger_money(const MissionUi *u, const Campaign *c)
     }
     if (t->siphon) {
         money(y, IC_BOLT, "PAYDATA SIPHON", t->siphon, '+', C_CYAN);
+        y += 8;
+    }
+    if (t->found) {
+        money(y, IC_STAR, "HIDDEN STASH", t->found, '+', C_WHITE);
         y += 8;
     }
     if (t->won || t->hot) {
@@ -691,7 +712,11 @@ static void ledger_money(const MissionUi *u, const Campaign *c)
         money(y, IC_KIT, what, t->medivac, '-', C_LRED);
         y += 8;
     }
-    gfx_rect(PANE_X, PANE_Y + y + 3, BJ_PANE_W, 1, C_DGREY);
+    if (y + 24 <= CMD_Y) {                 /* a rule, if there is room */
+        gfx_rect(PANE_X, PANE_Y + y + 3, BJ_PANE_W, 1, C_DGREY);
+    } else {
+        y -= 8;
+    }
     money(y + 8, IC_CASH, "NET", in >= out ? in - out : out - in,
           in >= out ? '+' : '-', in >= out ? C_YELLOW : C_LRED);
     money(y + 16, IC_DISK, "IN THE BANK", c->nuyen, ' ', C_WHITE);
@@ -756,6 +781,35 @@ static void ledger_vault(const MissionUi *u)
         textf(2, 32, C_MGREY, !t->won ? "LEFT BEHIND."
               : "NO RAM TO SIPHON IT.");
         break;
+    }
+}
+
+/* What came out of the lockers and safes. */
+static void ledger_finds(const MissionUi *u, const Campaign *c)
+{
+    const Tally *t = &u->tally;
+    int i, y = 24;
+
+    icon(y, IC_STAR, C_YELLOW);
+    textf(2, y, C_YELLOW, "OUT OF HIDING");
+    for (i = 0; i < t->hauls; ++i) {
+        const Haul *h = &t->haul[i];
+        char what[24];
+
+        y += 16;
+        mission_ui_haul_name(c, h, what, sizeof what);
+        icon(y, h->kind == HAUL_GEAR ? gear_icon(h->item)
+                : h->kind == HAUL_ROM ? rom_icon(h->item)
+                : h->kind == HAUL_ITEM ? IC_KIT : IC_CASH, C_WHITE);
+        textf(2, y, C_WHITE, "%s", what);
+        if (h->kind == HAUL_CASH) {
+            continue;
+        }
+        textf(2, y + 8, h->sold ? C_MGREY : C_LGREEN, "%s",
+              h->sold ? (h->kind == HAUL_ROM ? "A SPARE: SOLD"
+                                             : "NO ROOM: SOLD")
+              : h->kind == HAUL_GEAR ? "IN THE STASH"
+              : h->kind == HAUL_ITEM ? "ON THE SHELF" : "NOW ON YOUR DECK");
     }
 }
 
@@ -914,30 +968,33 @@ static void ledger_levels(const MissionUi *u, const Campaign *c)
 
 static void draw_tally(const MissionUi *u, const Campaign *c)
 {
-    static const char *const title[MU_PAGES] = {
-        "THE MONEY", "THE SPOILS", "THE CREW", "LEVEL UP"
+    static const char *const title[PAGE_KINDS] = {
+        "THE MONEY", "THE SPOILS", "THE FINDS", "THE CREW", "LEVEL UP"
     };
-    static const uint8_t mark[MU_PAGES] = {
-        IC_CASH, IC_VAULT, IC_CREW, IC_STAR
+    static const uint8_t mark[PAGE_KINDS] = {
+        IC_CASH, IC_VAULT, IC_STAR, IC_CREW, IC_STAR
     };
     const Tally *t = &u->tally;
+    uint8_t kind = mission_ui_page_kind(t, u->page) % PAGE_KINDS;
 
     gfx_rect(PANE_X, PANE_Y, BJ_PANE_W, 8, C_BLUE);
-    icon(0, mark[u->page], C_YELLOW);
-    textf(2, 0, C_YELLOW, "%s", title[u->page]);
-    textf(23, 0, C_YELLOW, "%u/%u", u->page + 1, MU_PAGE_COUNT(t));
-    if (u->page == 3) {                  /* the faces take the whole pane */
+    icon(0, mark[kind], C_YELLOW);
+    textf(2, 0, C_YELLOW, "%s", title[kind]);
+    textf(23, 0, C_YELLOW, "%u/%u", u->page + 1, mission_ui_pages(t));
+    if (kind == PAGE_LEVELS) {           /* the faces take the whole pane */
         ledger_levels(u, c);
         return;
     }
     textf(0, 8, t->won ? C_LGREEN : C_LRED,
           t->won ? "JOB DONE" : u->m.aborted ? "YOU PULLED THEM OUT"
                                              : "THE CREW WENT DOWN");
-    if (u->page == 0) {
+    if (kind == PAGE_MONEY) {
         ledger_money(u, c);
-    } else if (u->page == 1) {
+    } else if (kind == PAGE_SPOILS) {
         ledger_vault(u);
         ledger_prize(u);
+    } else if (kind == PAGE_FINDS) {
+        ledger_finds(u, c);
     } else {
         ledger_crew(u, c);
     }
@@ -1031,6 +1088,9 @@ static void draw_dossier(const MissionUi *u, const Campaign *c)
         textf(8, 116, C_WHITE, "T%u %s", PG_GEAR_TIER(s->armor),
               cond_name[PG_GEAR_COND(s->armor) % 3]);
         textf(8, 124, C_MGREY, "SOAKS %u", campaign_armor(s));
+        textf(0, 132, C_LGREEN, "SEARCH %u  LOCKS %u",
+              campaign_search(s->name, s->level),
+              campaign_locks(s->name, s->level));
         textf(0, 140, C_CYAN, "CUT");
         textf(8, 140, C_WHITE, "%u%%", campaign_cut_pct(s->level));
     } else if (u->target < MIS_FOES && m->foe[u->target].max_hp &&

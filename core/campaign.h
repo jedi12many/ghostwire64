@@ -24,6 +24,7 @@
 #define CAM_DRIVERS       6      /* and drivers                             */
 #define CAM_LAID_UP       2      /* jobs a merc who went down sits out      */
 #define CAM_LEVEL_MAX     5
+#define CAM_SKILL_MAX     6      /* search and locks                       */
 #define CAM_BROKERS       3      /* fixers with work and a story of their own */
 #define CAM_ARCS          4      /* their three stories, then the finale    */
 #define CAM_ARC_PARTS     3      /* missions in a fixer's story             */
@@ -245,6 +246,10 @@ void campaign_rest(Campaign *c);
 
 /* --- squad --------------------------------------------------------------- */
 uint8_t campaign_specialty(const char *name);              /* SPEC_*       */
+/* What a merc brings to hidden loot, 0..CAM_SKILL_MAX: a knack that goes with
+ * the name, and a point every other level. */
+uint8_t campaign_search(const char *name, uint8_t level);  /* finding it   */
+uint8_t campaign_locks(const char *name, uint8_t level);   /* and opening  */
 /* Whether anyone on the crew has it. */
 uint8_t campaign_has_specialty(const Campaign *c, uint8_t spec);
 /* Returns the seat, or CAM_NO_SEAT. New hires bring a starter kit. */

@@ -46,6 +46,52 @@ const char *mission_ui_hack_name(uint8_t action)
          : action == DO_SERVO ? "SERVO_LOCK" : "CONSOLE";
 }
 
+uint8_t mission_ui_page_kind(const Tally *t, uint8_t page)
+{
+    uint8_t kind;
+
+    for (kind = PAGE_MONEY; kind < PAGE_KINDS; ++kind) {
+        if ((kind == PAGE_FINDS && !t->hauls) ||
+            (kind == PAGE_LEVELS && !t->levelled && !t->driver_up)) {
+            continue;
+        }
+        if (!page--) {
+            break;
+        }
+    }
+    return kind;
+}
+
+uint8_t mission_ui_pages(const Tally *t)
+{
+    uint8_t n = 0;
+
+    while (mission_ui_page_kind(t, n) < PAGE_KINDS) {
+        ++n;
+    }
+    return n;
+}
+
+void mission_ui_haul_name(const Campaign *c, const Haul *h, char *buf,
+                          int size)
+{
+    switch (h->kind) {
+    case HAUL_CASH:
+        snprintf(buf, (size_t)size, GLYPH_YEN "%lu",
+                 (unsigned long)campaign_contract_pay(c, h->cash));
+        break;
+    case HAUL_GEAR:
+        snprintf(buf, (size_t)size, "%s", hub_gear_name(h->item));
+        break;
+    case HAUL_ITEM:
+        snprintf(buf, (size_t)size, "%s", hub_item_name(h->item));
+        break;
+    default:
+        snprintf(buf, (size_t)size, "%s", hub_rom_name(h->item));
+        break;
+    }
+}
+
 void mission_ui_spot(const MissionUi *u, uint8_t who, int *x, int *y)
 {
     uint8_t cell = who == WHO_TURRET ? MIS_TURRET_CELL : MIS_CONSOLE_CELL;
@@ -60,10 +106,12 @@ void mission_ui_spot(const MissionUi *u, uint8_t who, int *x, int *y)
 }
 
 /* Where somebody is walking to: their cell, or once the room is won and seen
- * to be won, the crew make for the way on. */
+ * to be won, the crew make for the way on. Whoever found a safe stands by it
+ * until it has been tried. */
 static void goal(const MissionUi *u, uint8_t who, int *x, int *y)
 {
     if (who <= WHO_VIP && u->shown >= u->m.events &&
+        !(who == WHO_SEAT + u->finder && mission_safe_waiting(&u->m)) &&
         (u->m.phase == MIS_CLEARED || u->m.phase == MIS_WON)) {
         *x = who & 1 ? 180 : 192;
         *y = 30 + who * 12;
@@ -154,6 +202,7 @@ static void catch_up(MissionUi *u, const Campaign *c)
     }
     u->turret_hp = u->m.turret_hp;
     u->vip_hp = u->m.vip_hp;
+    u->stash_mark = u->m.stash_state;
     memcpy(u->at, u->m.at, sizeof u->at);
     memcpy(u->ground, u->m.ground, sizeof u->ground);
 }
@@ -452,6 +501,46 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
     case EV_ROOM_CLEAR:
         say(u, "ROOM CLEAR");
         break;
+    case EV_SEARCH:
+        say(u, "THE CREW TURNS THE ROOM OVER.");
+        break;
+    case EV_NOTHING:
+        say(u, "%s FINDS NOTHING.", seat_name(c, e->a, who));
+        break;
+    case EV_FOUND:
+        u->finder = e->a;
+        u->stash_mark = STASH_FOUND;
+        say(u, e->v == STASH_SAFE ? "%s FINDS A SAFE! CRACK IT?"
+                                  : "%s FINDS A LOCKER!",
+            seat_name(c, e->a, who));
+        effect_at(u, FX_RING, SCENE_CELL_X(e->b), SCENE_CELL_Y(e->b),
+                  SCENE_CELL_X(e->b), SCENE_CELL_Y(e->b), C_YELLOW);
+        flash(u, C_YELLOW);
+        break;
+    case EV_OPENED: {
+        char what[24];
+
+        u->stash_mark = STASH_OPEN;
+        mission_ui_haul_name(c, &u->m.haul[e->b], what, sizeof what);
+        if (e->a == MIS_NONE) {
+            say(u, "SAFE OPEN: %s", what);
+        } else {
+            say(u, "%s PICKS IT: %s", seat_name(c, e->a, who), what);
+        }
+        sid_audio_sfx(SID_SFX_DASH);
+        flash(u, C_LGREEN);
+        break;
+    }
+    case EV_STUCK:
+        u->stash_mark = STASH_JAMMED;
+        if (e->a == MIS_NONE) {
+            say(u, "THE SAFE SEALS. TRACE %u%%.", c->trace);
+            sid_audio_sfx(SID_SFX_GLITCH);
+            flash(u, C_LRED);
+        } else {
+            say(u, "%s CAN'T BEAT THE LOCK.", seat_name(c, e->a, who));
+        }
+        break;
     case EV_VAULT:
         say(u, e->v == 1 ? "VAULT CPU SIPHONED" : "LOOT-MULE HAULS HALF");
         break;
@@ -596,6 +685,23 @@ static const char *no_hack(const MissionUi *u)
                                        : "NO OPTIC_GLITCH ROM";
 }
 
+/* The safe waiting in a room just won, above the way on so that it is not
+ * walked past. */
+static void safe_row(MissionUi *u)
+{
+    const Mission *m = &u->m;
+
+    if (!mission_safe_waiting(m)) {
+        return;
+    }
+    if (mission_can_crack(m)) {
+        row(u, CMD_CRACK, 0, "CRACK THE SAFE  %uMU %2u%%",
+            mission_crack_cost(m), u->safe_odds);
+    } else {
+        row(u, CMD_CRACK, 1, "THE SAFE NEEDS %u MU", mission_crack_cost(m));
+    }
+}
+
 void mission_ui_commands(MissionUi *u, const Campaign *c)
 {
     static const uint8_t hacks[] = { DO_IFF, DO_SERVO, DO_OPTIC };
@@ -606,14 +712,17 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
     if (u->view == MV_MENU && m->phase == MIS_COMBAT) {
         keep_target(u);
     }
+    u->safe_odds = mission_hack_odds(m, c);
     u->count = 0;
     if (u->view == MV_TALLY) {
-        static const char *const turn[MU_PAGES - 1] = {
-            "NEXT: THE SPOILS", "NEXT: THE CREW", "NEXT: WHO LEVELLED UP"
+        static const char *const turn[PAGE_KINDS] = {
+            "BACK TO THE MONEY", "NEXT: THE SPOILS", "NEXT: WHAT THEY FOUND",
+            "NEXT: THE CREW", "NEXT: WHO LEVELLED UP"
         };
-        int pages = MU_PAGE_COUNT(&u->tally);
-        const char *next = u->page + 1 < pages ? turn[u->page]
-                                               : "BACK TO THE MONEY";
+        int pages = mission_ui_pages(&u->tally);
+        const char *next = u->page + 1 < pages
+            ? turn[mission_ui_page_kind(&u->tally, (uint8_t)(u->page + 1))]
+            : turn[PAGE_MONEY];
 
         /* Enter reads the ledger through, then goes home. */
         if (u->page + 1 < pages) {
@@ -624,9 +733,11 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
             row(u, CMD_PAGE, 0, "%s", next);
         }
     } else if (m->phase == MIS_WON || m->phase == MIS_LOST) {
+        safe_row(u);
         row(u, CMD_SETTLE, 0, "DEBRIEF AND SETTLE UP");
     } else {
         if (m->phase == MIS_CLEARED) {
+            safe_row(u);
             row(u, CMD_NEXT, 0, "PUSH ON TO THE NEXT ROOM");
         } else {
             if (uploading_to(u, u->target)) {
@@ -684,7 +795,8 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
                                        : "PULL THEM OUT");
     }
     /* Keep the cursor on its command; failing that, the first real one. */
-    u->cursor = u->count > 1 && u->cmd[0] == CMD_NOTE;
+    u->cursor = u->count > 1 && (u->cmd[0] == CMD_NOTE ||
+                                 (u->cmd[0] == CMD_CRACK && u->dim[0]));
     for (i = 0; i < u->count; ++i) {
         if (u->cmd[i] == u->chosen) {
             u->cursor = (uint8_t)i;
@@ -949,7 +1061,7 @@ static void upload(MissionUi *u, Campaign *c, uint8_t action)
 
 static void turn_page(MissionUi *u, int by)
 {
-    int pages = MU_PAGE_COUNT(&u->tally);
+    int pages = mission_ui_pages(&u->tally);
 
     u->page = (uint8_t)((u->page + pages + by) % pages);
     u->chosen = u->page + 1 < pages ? CMD_PAGE : CMD_HOME;
@@ -1010,6 +1122,17 @@ static void choose(MissionUi *u, Campaign *c)
         break;
     case CMD_PAGE:
         turn_page(u, 1);
+        break;
+    case CMD_CRACK:
+        finish_playback(u, c);
+        if (!mission_can_crack(&u->m)) {
+            say(u, "NOT ENOUGH RAM FOR THE SAFE.");
+            break;
+        }
+        remember_names(u);
+        mission_crack(&u->m, c);
+        u->shown = 0;
+        u->wait = 0;
         break;
     case CMD_HOME:
         u->done = 1;

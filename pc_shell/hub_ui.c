@@ -1369,6 +1369,9 @@ static void build_calls(HubApp *app, int selected)
             info(C_WHITE, "HP %u  ATTACK +%u  CUT %u%%",
                  campaign_max_hp(k->level), campaign_attack(k->level),
                  campaign_cut_pct(k->level));
+            info(C_LGREEN, "SEARCH %u  LOCKS %u",
+                 campaign_search(k->name, k->level),
+                 campaign_locks(k->name, k->level));
         }
     }
     info(C_MGREY, "CREW %d/%d", crew_count(c), CAM_SQUAD_MAX);
@@ -1509,6 +1512,9 @@ static void build_rick(HubApp *app, int selected)
         info(C_WHITE, "%s", spec_what[campaign_specialty(r.name)]);
         info(C_WHITE, "HP %u  ATK +%u  CUT %u%%", campaign_max_hp(r.level),
              campaign_attack(r.level), campaign_cut_pct(r.level));
+        info(C_LGREEN, "SEARCH %u  LOCKS %u",
+             campaign_search(r.name, r.level),
+             campaign_locks(r.name, r.level));
     }
     info(C_MGREY, "NO FEE. CREW %d/%d AT %u%%", crew_count(c),
          CAM_SQUAD_MAX, campaign_payroll_pct(c));
@@ -1568,6 +1574,9 @@ static void build_merc(HubApp *app)
     TEXT(C_WHITE, "DMG %u  PIERCE %u", campaign_damage(m),
          campaign_pierce(m));
     TEXT(C_WHITE, "ARMOR %u", campaign_armor(m));
+    TEXT(C_LGREEN, "SEARCH %u  LOCKS %u",
+         campaign_search(m->name, m->level),
+         campaign_locks(m->name, m->level));
     while (menu.n < FACE_ROWS) {
         BLANK();
     }

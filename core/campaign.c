@@ -182,6 +182,26 @@ uint8_t campaign_specialty(const char *name)
     return (uint8_t)(h % SPEC_COUNT);
 }
 
+/* 0..4 from the name, mixed so the two do not go together. */
+static uint8_t knack(const char *name, uint8_t mul, uint8_t h)
+{
+    while (*name) {
+        /* The low seven bits, so that PETSCII gives the same knack. */
+        h = (uint8_t)(h * mul + (*name++ & 0x7F));
+    }
+    return (uint8_t)((h >> 2) % 5);
+}
+
+uint8_t campaign_search(const char *name, uint8_t level)
+{
+    return (uint8_t)(knack(name, 7, 16) + level / 2);
+}
+
+uint8_t campaign_locks(const char *name, uint8_t level)
+{
+    return (uint8_t)(knack(name, 3, 3) + level / 2);
+}
+
 uint8_t campaign_has_specialty(const Campaign *c, uint8_t spec)
 {
     uint8_t i;
