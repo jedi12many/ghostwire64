@@ -203,6 +203,73 @@ static void test_theme(void)
           "theme name");
 }
 
+/* HANDSHAKE_9600: eight bars of 16 steps, 6 frames each. */
+static void test_handshake(void)
+{
+    static const uint8_t opening[SID_STEPS] = {
+        NOTE_FS4, 0, NOTE_A4, NOTE_B4, 0, NOTE_D5, NOTE_A4, 0,
+        NOTE_B4, NOTE_E5, 0, NOTE_D5, NOTE_B4, NOTE_A4, NOTE_FS4, 0
+    };
+    int step, f, noise = 0;
+
+    sid_audio_init(BJ_SID_HANDSHAKE);
+    for (step = 0; step < 2 * SID_SHAKE_LOOP; ++step) {
+        int at = step % SID_SHAKE_LOOP, bar = at / 16;
+
+        CHECK(sid_audio.step == at, "step %d is %d", at, sid_audio.step);
+        for (f = 0; f < 6; ++f) {
+            sid_audio_tick(0);
+            if (bar == 0 && at < 15) {
+                CHECK(V(0, SID_REG_CTRL) ==
+                          (SID_CTRL_TRIANGLE | SID_CTRL_GATE) &&
+                      freq(0) == SID_PAL_FREQ[NOTE_B1], "no hum at %d", at);
+            }
+            if (bar == 0 && f == 0) {
+                CHECK(opening[at] ? freq(1) == SID_PAL_FREQ[opening[at]] &&
+                                        (V(1, SID_REG_CTRL) & SID_CTRL_GATE)
+                                  : !(V(1, SID_REG_CTRL) & SID_CTRL_GATE),
+                      "dialling wrong at %d", at);
+            }
+            if (bar == 4 && at >= 64 + 10) {
+                CHECK(freq(1) == 0x8BB0, "answer tone %04x at %d", freq(1),
+                      at);
+            }
+            if (bar == 7 && at < 112 + 12) {
+                noise += V(2, SID_REG_CTRL) ==
+                         (SID_CTRL_NOISE | SID_CTRL_GATE);
+                CHECK(sid_regs[SID_REG_VOLUME] == 0x2F &&
+                      sid_regs[SID_REG_RESFILT] == 0xA4, "no bandpass");
+            } else {
+                CHECK(sid_regs[SID_REG_VOLUME] == 0x1F, "no lowpass");
+            }
+        }
+        CHECK(sid_audio.frame == 0, "step %d is not 6 frames", at);
+    }
+    CHECK(noise == 2 * 12 * 6, "training noise broke off: %d", noise);
+
+    /* An effect in the noise is heard as it is, and the noise comes back. */
+    sid_audio_init(BJ_SID_HANDSHAKE);
+    while (sid_audio.step < 114) {
+        sid_audio_tick(0);
+    }
+    sid_audio_sfx(SID_SFX_SHOT);
+    sid_audio_tick(0);
+    CHECK(!sid_regs[SID_REG_RESFILT] &&
+          !(V(2, SID_REG_CTRL) & SID_CTRL_NOISE), "effect in the band");
+    while (sid_audio.sfx_ticks) {
+        sid_audio_tick(0);
+    }
+    sid_audio_tick(0);
+    CHECK(V(2, SID_REG_CTRL) == (SID_CTRL_NOISE | SID_CTRL_GATE),
+          "noise did not come back");
+
+    sid_audio_set_track(BJ_SID_NEON_DRIFT);
+    CHECK(!sid_regs[SID_REG_RESFILT] && sid_regs[SID_REG_VOLUME] == 0x0F,
+          "handshake settings left behind");
+    CHECK(!strcmp(sid_audio_track_name(BJ_SID_HANDSHAKE),
+                  "HANDSHAKE_9600.SID"), "handshake name");
+}
+
 /* Loudest sample of a saw note sent through the lowpass at this cutoff. */
 static int filtered_peak(uint8_t note, uint8_t cutoff_hi)
 {
@@ -271,6 +338,7 @@ int test_audio(void)
     test_tracks();
     test_effects();
     test_theme();
+    test_handshake();
     test_synth();
     test_filter();
     return failures;

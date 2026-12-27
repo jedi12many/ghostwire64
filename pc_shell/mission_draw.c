@@ -1157,6 +1157,13 @@ static void face(const char *name, int kind, int frame)
     portrait_draw(PANE_X + 1, PANE_Y + 10, name, kind, 2, frame);
 }
 
+/* The lower lines, moved down onto the C64's rows of cells. */
+#ifdef GW_C64
+#define LOWER 4
+#else
+#define LOWER 0
+#endif
+
 static void draw_dossier(const MissionUi *u, const Campaign *c)
 {
     int i, y;
@@ -1228,15 +1235,15 @@ static void draw_dossier(const MissionUi *u, const Campaign *c)
               cond_name[PG_GEAR_COND(s->weapon) % 3]);
         textf(8, 104, C_MGREY, "DMG %u PIERCE %u", campaign_damage(s),
               campaign_pierce(s));
-        textf(0, 116, C_CYAN, "ARMOR");
-        textf(8, 116, C_WHITE, "T%u %s", PG_GEAR_TIER(s->armor),
+        textf(0, 116 + LOWER, C_CYAN, "ARMOR");
+        textf(8, 116 + LOWER, C_WHITE, "T%u %s", PG_GEAR_TIER(s->armor),
               cond_name[PG_GEAR_COND(s->armor) % 3]);
-        textf(8, 124, C_MGREY, "SOAKS %u", campaign_armor(s));
-        textf(0, 132, C_LGREEN, "SEARCH %u  LOCKS %u",
+        textf(8, 124 + LOWER, C_MGREY, "SOAKS %u", campaign_armor(s));
+        textf(0, 132 + LOWER, C_LGREEN, "SEARCH %u  LOCKS %u",
               campaign_search(s->name, s->level),
               campaign_locks(s->name, s->level));
-        textf(0, 140, C_CYAN, "CUT");
-        textf(8, 140, C_WHITE, "%u%%", campaign_cut_pct(s->level));
+        textf(0, 140 + LOWER, C_CYAN, "CUT");
+        textf(8, 140 + LOWER, C_WHITE, "%u%%", campaign_cut_pct(s->level));
     } else if (u->target < MIS_FOES && m->foe[u->target].max_hp &&
                m->phase != MIS_SCOUT) {
         const Foe *f = &m->foe[u->target];
@@ -1247,10 +1254,10 @@ static void draw_dossier(const MissionUi *u, const Campaign *c)
         textf(6, 16, C_WHITE, "%s", u->names[u->target]);
         textf(6, 24, C_CYAN, f->is_tech ? "MACHINE" : "HUMAN");
         textf(6, 32, C_WHITE, "HP %u/%u", f->hp, f->max_hp);
-        textf(0, 60, C_WHITE, "ARMOR  %u", f->armor);
-        textf(0, 68, C_WHITE, "ATTACK +%u", f->atk);
-        textf(0, 76, C_WHITE, "DAMAGE %u", f->dmg);
-        textf(0, 92, C_YELLOW, "%s", f->frozen ? "FROZEN"
+        textf(0, 60 + LOWER, C_WHITE, "ARMOR  %u", f->armor);
+        textf(0, 68 + LOWER, C_WHITE, "ATTACK +%u", f->atk);
+        textf(0, 76 + LOWER, C_WHITE, "DAMAGE %u", f->dmg);
+        textf(0, 92 + LOWER, C_YELLOW, "%s", f->frozen ? "FROZEN"
               : f->blinded ? "BLINDED" : "");
         textf(0, 104, C_MGREY, f->is_tech ? "SERVO_LOCK STOPS IT"
                                           : "OPTIC_GLITCH BLINDS THEM");
@@ -1259,13 +1266,22 @@ static void draw_dossier(const MissionUi *u, const Campaign *c)
         textf(6, 16, C_WHITE, "CEILING TURRET");
         textf(6, 24, C_CYAN, "DEFENSE");
         textf(6, 32, C_WHITE, "HP %u/%u", m->turret_hp, m->turret_max);
-        textf(0, 60, C_MGREY, "IFF_FLIP TURNS IT, THEN IT");
-        textf(0, 68, C_MGREY, "BURNS OUT. SERVO_LOCK");
-        textf(0, 76, C_MGREY, "HOLDS ITS FIRE.");
+        textf(0, 60 + LOWER, C_MGREY, "IFF_FLIP TURNS IT, THEN IT");
+        textf(0, 68 + LOWER, C_MGREY, "BURNS OUT. SERVO_LOCK");
+        textf(0, 76 + LOWER, C_MGREY, "HOLDS ITS FIRE.");
     } else {
         textf(0, 24, C_MGREY, "NOTHING TARGETED.");
     }
 }
+
+/* On the C64 each room is one colour, on cells of its own. */
+#ifdef GW_C64
+enum { MAP_TOP = 16, MAP_STEP = 32, MAP_H = 24, MAP_LINK = 8, MAP_STATE = 13 };
+#define MAP_INK(c)   ((void)(c), color)
+#else
+enum { MAP_TOP = 14, MAP_STEP = 34, MAP_H = 28, MAP_LINK = 6, MAP_STATE = 16 };
+#define MAP_INK(c)   (c)
+#endif
 
 static void draw_map(const MissionUi *u)
 {
@@ -1274,7 +1290,7 @@ static void draw_map(const MissionUi *u)
 
     textf(0, 0, C_YELLOW, "SITE MAP");
     for (i = 0; i < m->def.room_count; ++i) {
-        int y = 14 + i * 34;
+        int y = MAP_TOP + i * MAP_STEP;
         int here = m->phase != MIS_SCOUT && i == m->room;
         int done = m->phase != MIS_SCOUT &&
                    (i < m->room || (here && m->phase != MIS_COMBAT &&
@@ -1283,6 +1299,11 @@ static void draw_map(const MissionUi *u)
         int color = done ? C_LGREEN : here ? C_YELLOW : C_LBLUE;
         int foes = 0, turret = 0;
 
+#ifdef GW_C64
+        if (known && color == C_LBLUE) {
+            color = C_CYAN;
+        }
+#endif
         if (m->story) {
             const StoryRoom *s = &story_map(m->story, m->part)->room[i];
 
@@ -1294,24 +1315,25 @@ static void draw_map(const MissionUi *u)
             foes = m->def.rooms[i].enemy_count;
             turret = m->def.rooms[i].has_turret;
         }
-        hud_box(PANE_X + 2, PANE_Y + y, 204, 28, color);
+        hud_box(PANE_X + 2, PANE_Y + y, 204, MAP_H, color);
         if (i) {
-            gfx_rect(PANE_X + 100, PANE_Y + y - 6, 4, 6, C_MGREY);
+            gfx_rect(PANE_X + 100, PANE_Y + y - MAP_LINK, 4, MAP_LINK,
+                     C_MGREY);
         }
         textf(1, y + 4, color, "%d %s", i + 1,
               mission_room_name_at(m, (uint8_t)i));
         if (done) {
-            textf(1, y + 16, C_LGREEN, "CLEARED");
+            textf(1, y + MAP_STATE, MAP_INK(C_LGREEN), "CLEARED");
         } else if (known) {
-            textf(1, y + 16, C_WHITE, "%d DEFENDERS%s", foes,
-                  turret ? " +TURRET" : "");
+            textf(1, y + MAP_STATE, MAP_INK(C_WHITE), "%d DEFENDERS%s",
+                  foes, turret ? " +TURRET" : "");
         } else {
-            textf(1, y + 16, C_DGREY, "NOT MAPPED");
+            textf(1, y + MAP_STATE, MAP_INK(C_DGREY), "NOT MAPPED");
         }
         if (here) {
-            textf(21, y + 4, C_YELLOW, "HERE");
+            textf(21, y + 4, MAP_INK(C_YELLOW), "HERE");
         } else if (!done && ((m->mapped >> i) & 1u)) {
-            textf(21, y + 4, C_CYAN, "-50%");
+            textf(21, y + 4, MAP_INK(C_CYAN), "-50%");
         }
     }
 }

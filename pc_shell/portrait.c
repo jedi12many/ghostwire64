@@ -904,6 +904,10 @@ void portrait_draw(int x, int y, const char *name, int kind, int scale,
         outline(back);
     }
 
+#ifdef GW_C64                   /* the picture fills its cells to the edge */
+    (void)frame;
+#else
     hud_box(x, y, PORTRAIT_BOX(scale), PORTRAIT_BOX(scale), frame);
+#endif
     gfx_image(x + 1, y + 1, art[0], W, scale);
 }

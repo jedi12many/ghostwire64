@@ -16,15 +16,33 @@
 
 #define BUILD_VERSION "0.3.1"
 
-/* Menu geometry, also used for the mouse. */
+/* Menu geometry, also used for the mouse. The C64 has room for two colours in
+ * an 8x8 cell, so there every part of a menu sits on cells of its own. */
 #define PC_ITEM_X    24
 #define PC_ITEM_W    272
-#define PC_ITEM_Y    87
-#define PC_ITEM_H    13
-#define C64_ITEM_X   52
-#define C64_ITEM_W   216
-#define C64_ITEM_Y   126
-#define C64_ITEM_H   9
+#ifdef GW_C64
+enum { PC_BOX_X = 16, PC_BOX_Y = 80, PC_BOX_W = 288, PC_BOX_H = 84,
+       PC_ITEM_Y = 88, PC_ITEM_H = 16, PC_ITEM_TEXT = 4, PC_HINT_IN = 8,
+       PC_RULE = 139, PC_SAYS_X = 24, PC_SAYS_1 = 144, PC_SAYS_2 = 152,
+       PC_FOOT_1 = 184, PC_FOOT_2 = 192, PC_WAVE = 171 };
+enum { C64_BOX_X = 46, C64_BOX_Y = 110, C64_BOX_W = 228, C64_BOX_H = 60,
+       C64_HEAD = 114, C64_RULE = 154, C64_ITEM_X = 56, C64_ITEM_W = 208,
+       C64_ITEM_Y = 128, C64_ITEM_H = 8, C64_ITEM_TEXT = 0, C64_SAYS_X = 56,
+       C64_SAYS = 160, C64_CUR_X = 256, C64_CUR_Y = 160, C64_CUR_W = 8,
+       C64_CUR_H = 8 };
+#define C64_HEAD_RULE C_CYAN             /* it shares the heading's cells */
+#else
+enum { PC_BOX_X = 20, PC_BOX_Y = 81, PC_BOX_W = 280, PC_BOX_H = 79,
+       PC_ITEM_Y = 87, PC_ITEM_H = 13, PC_ITEM_TEXT = 2, PC_HINT_IN = 4,
+       PC_RULE = 129, PC_SAYS_X = 26, PC_SAYS_1 = 134, PC_SAYS_2 = 145,
+       PC_FOOT_1 = 179, PC_FOOT_2 = 190, PC_WAVE = 170 };
+enum { C64_BOX_X = 44, C64_BOX_Y = 106, C64_BOX_W = 232, C64_BOX_H = 64,
+       C64_HEAD = 111, C64_RULE = 155, C64_ITEM_X = 52, C64_ITEM_W = 216,
+       C64_ITEM_Y = 126, C64_ITEM_H = 9, C64_ITEM_TEXT = 1, C64_SAYS_X = 52,
+       C64_SAYS = 159, C64_CUR_X = 260, C64_CUR_Y = 158, C64_CUR_W = 6,
+       C64_CUR_H = 9 };
+#define C64_HEAD_RULE C_BLUE
+#endif
 
 static const char *item_name[TITLE_ITEMS] = {
     "NEW GAME", "LOAD GAME", "OPTIONS"
@@ -35,7 +53,7 @@ static const char *difficulty_name[DIFF_COUNT] = {
 };
 static const char *track_name[SID_TRACK_ALL] = {
     "NEON_DRIFT.SID", "BLACK_ICE.SID", "ZERO_COOL.SID", "GHOST_DUB.SID",
-    "OFF", "COBALT_WALK.SID"
+    "OFF", "HANDSHAKE_9600.SID", "COBALT_WALK.SID"
 };
 
 static void text_centered(int y, const char *s, int color)
@@ -127,12 +145,14 @@ static void skyline(void)
     }
 }
 
+#ifndef GW_C64                          /* there the logo is in front of it */
 /* The beacon on the Spire. */
 static void beacon(uint32_t tick)
 {
     gfx_rect(159, SCREEN_H - 136 - 6, 2, 6,
              (tick / 38) % 2 ? C_RED : C_LRED);
 }
+#endif
 
 #ifdef GW_C64
 /* The same rain, moved on from the last picture rather than worked out, and
@@ -171,7 +191,8 @@ static void rain(uint32_t tick)
         y = (uint8_t)(at[i] >> 8);
         if (y >= 15) {
             y -= 15;
-            if (x < 20 || x >= 300 || y >= 160 || y + len <= 81) {
+            if (x < PC_BOX_X || x >= PC_BOX_X + PC_BOX_W ||
+                y >= PC_BOX_Y + PC_BOX_H || y + len <= PC_BOX_Y) {
                 gfx_rect((int)x, y, 1, 4, third ? C_BLUE : C_DGREY);
                 if (len > 4) {
                     gfx_rect((int)x - 1, y + 4, 1, len - 4,
@@ -215,7 +236,7 @@ static void rain(uint32_t tick)
 /* The square-wave carrier along the bottom. */
 static void carrier(uint32_t tick)
 {
-    const int step = 12, base = 170;
+    const int step = 12, base = PC_WAVE;
     int off = (int)(tick * 3 / 5 % (uint32_t)(step * 6));
     int x, last = -1;
 
@@ -262,6 +283,33 @@ static void pc_status(const HubApp *app, int selected, char *a, char *b,
     }
 }
 
+#ifdef GW_C64
+/* The headline and the logo. An 8x8 cell has room for two colours, so all of
+ * it sits on whole cells, no two parts share one, and the logo is shaded a
+ * row at a time where the PC has a shadow behind it. */
+static void headline(void)
+{
+    static const uint8_t white[3] = { C_WHITE, C_WHITE, C_LBLUE };
+    static const uint8_t cyan[3] = { C_CYAN, C_CYAN, C_BLUE };
+    static const uint8_t yellow[3] = { C_YELLOW, C_YELLOW, C_ORANGE };
+
+    gfx_text(4, 4, "NEW COBALT CITY // 2084", C_CYAN);
+    text_right(316, 4, "BUILD " BUILD_VERSION " C99", C_LGREEN);
+    gfx_rect(4, 14, 188, 1, C_CYAN);         /* each in its text's colour */
+    gfx_rect(192, 14, 124, 1, C_LGREEN);
+
+    gfx_rect(8, 16, 304, 24, C_RED);
+    frame(8, 16, 304, 24, 1, C_LRED);
+    text_centered(24, "UPLINK ESTABLISHED // CARRIER 64-KHZ", C_YELLOW);
+
+    gfx_rect(0, 40, SCREEN_W, 40, C_BLACK);  /* the Spire stops below it */
+    gfx_text_big(0, 48, "GHOSTWIRE", 3, white, 3);
+    gfx_text_big(9 * 24, 48, "//", 3, cyan, 3);
+    gfx_text_big(11 * 24, 48, "64", 3, yellow, 3);
+
+    text_strip(72, "TACTICAL SQUAD & SUBNET INFILTRATION", C_CYAN);
+}
+#else
 /* What is always the same: the headline and the logo, over its shadow. */
 static void headline(uint8_t shade)
 {
@@ -282,14 +330,15 @@ static void headline(uint8_t shade)
 
     text_strip(69, "TACTICAL SQUAD & SUBNET INFILTRATION", C_CYAN);
 }
+#endif
 
 static void menu_box(const HubApp *app, int selected)
 {
     char line_a[40], line_b[40], slot[24];
     int i;
 
-    gfx_rect(20, 81, 280, 79, C_BLACK);
-    frame(20, 81, 280, 79, 2, C_LBLUE);
+    gfx_rect(PC_BOX_X, PC_BOX_Y, PC_BOX_W, PC_BOX_H, C_BLACK);
+    frame(PC_BOX_X, PC_BOX_Y, PC_BOX_W, PC_BOX_H, 2, C_LBLUE);
     for (i = 0; i < TITLE_ITEMS; ++i) {
         int y = PC_ITEM_Y + i * PC_ITEM_H;
         int on = i == selected;
@@ -309,24 +358,30 @@ static void menu_box(const HubApp *app, int selected)
             hint = "AUDIO / DIFF";
         }
         if (on) {
+#ifdef GW_C64                          /* no frame: the letters need its cells */
+            gfx_rect(PC_ITEM_X, y, PC_ITEM_W, PC_ITEM_H, C_BLUE);
+            gfx_rect(PC_ITEM_X, y, 2, PC_ITEM_H, C_YELLOW);
+            gfx_rect(PC_ITEM_X + PC_ITEM_W - 2, y, 2, PC_ITEM_H, C_YELLOW);
+#else
             gfx_rect(PC_ITEM_X, y, PC_ITEM_W, PC_ITEM_H - 1, C_BLUE);
             frame(PC_ITEM_X, y, PC_ITEM_W, PC_ITEM_H - 1, 1, C_YELLOW);
-            gfx_text(PC_ITEM_X + 4, y + 2, ">", C_YELLOW);
+#endif
+            gfx_text(PC_ITEM_X + 4, y + PC_ITEM_TEXT, ">", C_YELLOW);
         }
-        gfx_text(PC_ITEM_X + 16, y + 2, item_name[i],
+        gfx_text(PC_ITEM_X + 16, y + PC_ITEM_TEXT, item_name[i],
                  on ? C_WHITE : C_CYAN);
-        text_right(PC_ITEM_X + PC_ITEM_W - 4, y + 2, hint,
+        text_right(PC_ITEM_X + PC_ITEM_W - PC_HINT_IN, y + PC_ITEM_TEXT, hint,
                    on ? C_LGREEN : C_MGREY);
     }
-    gfx_rect(26, 129, 268, 1, C_BLUE);
+    gfx_rect(26, PC_RULE, 268, 1, C_BLUE);
     pc_status(app, selected, line_a, line_b, sizeof line_a);
-    gfx_text(26, 134, line_a, C_YELLOW);
-    gfx_text(26, 145, line_b, C_YELLOW);
+    gfx_text(PC_SAYS_X, PC_SAYS_1, line_a, C_YELLOW);
+    gfx_text(PC_SAYS_X, PC_SAYS_2, line_b, C_YELLOW);
 
     snprintf(line_a, sizeof line_a, "SID ENGINE: 8580 [%s]",
              track_name[app->title_track]);
-    text_strip(179, line_a, C_LGREY);
-    text_strip(190, "[UP/DOWN] SELECT  [ENTER] EXEC", C_LGREY);
+    text_strip(PC_FOOT_1, line_a, C_LGREY);
+    text_strip(PC_FOOT_2, "[UP/DOWN] SELECT  [ENTER] EXEC", C_LGREY);
 }
 
 #ifdef GW_C64
@@ -339,7 +394,7 @@ static void draw_pc(const HubApp *app, int selected, int fresh)
         if (!gfx_recall(KEEP_CITY)) {
             horizon();
             skyline();
-            headline(C_BLUE);
+            headline();
             gfx_keep(KEEP_CITY);
         }
         menu_box(app, selected);
@@ -349,7 +404,6 @@ static void draw_pc(const HubApp *app, int selected, int fresh)
     }
     carrier(app->tick);
     gfx_polite = 1;
-    beacon(app->tick);
     rain(app->tick);
     gfx_polite = 0;
 }
@@ -385,11 +439,40 @@ static void blocks(int x, int y, const char *s, int color)
     }
 }
 
-static void draw_c64(const HubApp *app, int selected, int fresh)
+/* Where its headline and banner go. The C64 itself has them on whole cells, so
+ * that no cell needs more than two colours. */
+#ifdef GW_C64
+enum { BOOT_1 = 16, BOOT_2 = 24, BOOT_3 = 32, BOOT_BAR = 42, BOOT_BOX = 48,
+       BOOT_TALL = 40, BOOT_LOGO = 56, BOOT_CITY = 72, BOOT_ROOFS = 88 };
+#else
+enum { BOOT_1 = 11, BOOT_2 = 21, BOOT_3 = 31, BOOT_BAR = 45, BOOT_BOX = 52,
+       BOOT_TALL = 33, BOOT_LOGO = 56, BOOT_CITY = 74, BOOT_ROOFS = 87 };
+#endif
+
+static void boot_banner(void)
 {
     static const uint8_t bars[7] = {
         C_BLUE, C_LBLUE, C_CYAN, C_WHITE, C_YELLOW, C_PURPLE, C_BLUE
     };
+
+    text_centered(BOOT_1, "**** COMMODORE 64 BASIC V2 ****", C_LBLUE);
+    text_centered(BOOT_2, "64K RAM SYSTEM  38911 BASIC BYTES FREE", C_CYAN);
+    text_centered(BOOT_3, "REU 512K DETECTED // SID $D400 OK", C_LGREEN);
+
+    gfx_rect(16, BOOT_BAR, 288, 4, C_CYAN);
+    gfx_rect(8, BOOT_BOX, SCREEN_W - 16, BOOT_TALL, C_BLACK);
+    gfx_rect(8, BOOT_BOX, SCREEN_W - 16, 2, C_CYAN);
+    gfx_rect(8, BOOT_BOX + BOOT_TALL - 2, SCREEN_W - 16, 2, C_CYAN);
+    gfx_text_big(64, BOOT_LOGO, "GHOSTWIRE 64", 2, bars, 7);
+    text_centered(BOOT_CITY, "* NEW COBALT CITY 2084 *", C_YELLOW);
+
+    blocks(8, BOOT_ROOFS, "  _#_     _##_     _#_    _###_    _#_", C_LBLUE);
+    blocks(8, BOOT_ROOFS + 8, "_###[ _#_######_ _###[ _#######_ _###[",
+           C_LBLUE);
+}
+
+static void draw_c64(const HubApp *app, int selected, int fresh)
+{
     static const char *status[TITLE_ITEMS] = {
         "NEW SYNDICATE BOOT...", "LOAD \"SAVE\",8,1...",
         "CONFIG SID & DIFF..."
@@ -400,30 +483,19 @@ static void draw_c64(const HubApp *app, int selected, int fresh)
     int i;
 
     if (!fresh) {             /* only the cursor blinks */
-        gfx_rect(260, 158, 6, 9, app->tick % 54 < 27 ? C_LBLUE : C_BLACK);
+        gfx_rect(C64_CUR_X, C64_CUR_Y, C64_CUR_W, C64_CUR_H,
+                 app->tick % 54 < 27 ? C_LBLUE : C_BLACK);
         return;
     }
     gfx_rect(0, 0, SCREEN_W, SCREEN_H, C_LBLUE);
     gfx_rect(8, 8, SCREEN_W - 16, SCREEN_H - 16, C_BLUE);
 
-    text_centered(11, "**** COMMODORE 64 BASIC V2 ****", C_LBLUE);
-    text_centered(21, "64K RAM SYSTEM  38911 BASIC BYTES FREE", C_CYAN);
-    text_centered(31, "REU 512K DETECTED // SID $D400 OK", C_LGREEN);
+    boot_banner();
 
-    gfx_rect(16, 45, 288, 4, C_CYAN);
-    gfx_rect(8, 52, SCREEN_W - 16, 33, C_BLACK);
-    gfx_rect(8, 52, SCREEN_W - 16, 2, C_CYAN);
-    gfx_rect(8, 83, SCREEN_W - 16, 2, C_CYAN);
-    gfx_text_big(64, 56, "GHOSTWIRE 64", 2, bars, 7);
-    text_centered(74, "* NEW COBALT CITY 2084 *", C_YELLOW);
-
-    blocks(8, 87, "  _#_     _##_     _#_    _###_    _#_", C_LBLUE);
-    blocks(8, 95, "_###[ _#_######_ _###[ _#######_ _###[", C_LBLUE);
-
-    gfx_rect(44, 106, 232, 64, C_BLACK);
-    frame(44, 106, 232, 64, 2, C_YELLOW);
-    text_centered(111, "== SELECT BOOT VECTOR ==", C_CYAN);
-    gfx_rect(50, 122, 220, 1, C_BLUE);
+    gfx_rect(C64_BOX_X, C64_BOX_Y, C64_BOX_W, C64_BOX_H, C_BLACK);
+    frame(C64_BOX_X, C64_BOX_Y, C64_BOX_W, C64_BOX_H, 2, C_YELLOW);
+    text_centered(C64_HEAD, "== SELECT BOOT VECTOR ==", C_CYAN);
+    gfx_rect(50, 122, 220, 1, C64_HEAD_RULE);
     for (i = 0; i < TITLE_ITEMS; ++i) {
         int y = C64_ITEM_Y + i * C64_ITEM_H;
         int on = i == selected;
@@ -433,14 +505,14 @@ static void draw_c64(const HubApp *app, int selected, int fresh)
         }
         snprintf(line, sizeof line, "%s %d. %s", on ? ">" : " ", i + 1,
                  item_name[i]);
-        gfx_text(C64_ITEM_X + 4, y + 1, line, on ? C_WHITE : C_CYAN);
-        text_right(C64_ITEM_X + C64_ITEM_W - 4, y + 1, fkey[i],
+        gfx_text(C64_ITEM_X + 4, y + C64_ITEM_TEXT, line, on ? C_WHITE : C_CYAN);
+        text_right(C64_ITEM_X + C64_ITEM_W - 4, y + C64_ITEM_TEXT, fkey[i],
                    on ? C_YELLOW : C_MGREY);
     }
-    gfx_rect(50, 155, 220, 1, C_BLUE);
-    gfx_text(52, 159, says, C_LGREEN);
+    gfx_rect(50, C64_RULE, 220, 1, C_BLUE);
+    gfx_text(C64_SAYS_X, C64_SAYS, says, C_LGREEN);
     if (app->tick % 54 < 27) {
-        gfx_rect(260, 158, 6, 9, C_LBLUE);
+        gfx_rect(C64_CUR_X, C64_CUR_Y, C64_CUR_W, C64_CUR_H, C_LBLUE);
     }
 
     text_centered(173, "JOYSTICK PORT 2 OR [1-3]", C_YELLOW);

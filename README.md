@@ -112,6 +112,11 @@ The theme, `COBALT_WALK.SID`, plays there and around the Dead Drop. It follows
 BPM through the SID filter, with the beat dropping out in bars 3-4 and again in
 bar 8. The PC filter is an approximation, not a particular chip.
 
+In a hack the deck plays its own tune. A new runner's starts with
+`HANDSHAKE_9600.SID`, a modem dialling in. MUSIC on the deck's page changes it:
+that one, `NEON_DRIFT.SID` and silence are free, and the rest are chips to buy or
+win.
+
 Some of the design's longer lines are shortened or split to fit 40 columns.
 
 To try the later parts of the game quickly, use the debug build. F5 wins the job

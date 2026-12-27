@@ -26,7 +26,7 @@ import sys
 import asmunits
 
 OUT = "build/c64"
-WINDOW, WINDOW_END, GRAIN, PAGE_MAX = 0x8300, 0xC000, 256, 2048
+WINDOW, WINDOW_END, GRAIN, PAGE_MAX = 0x8400, 0xC000, 256, 2048
 HIGH, HIGH_END = 0xE000, 0xFFF9
 GAP, GAP_END = 0x7FC0, WINDOW    # between the sprites and the pages
 TAPE, TAPE_END = 0x0334, 0x03C0  # tape buffer; the rest is start.s's IRQ_STACK
@@ -62,7 +62,7 @@ SCRATCH_AT, SCRATCH_SIZE = 0xC000, 0x1000
 SHARE = {"_bj": "_art__portrait"}
 RESIDENT = set("""
 _main
-_sid_audio_tick _sid_audio_sfx _sid_audio_track_name
+_sid_audio_tick _sid_audio_sfx
 _add__hub_ui _info__hub_ui _say__hub_ui _line__hub_ui _set_title__hub_ui
 _say__mission_ui _row__mission_ui
 _text__mission_draw _textf__mission_draw _scr__mission_draw _scr__hud

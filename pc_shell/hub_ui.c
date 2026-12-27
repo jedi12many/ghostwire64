@@ -119,7 +119,7 @@ static const char *program_name[BJ_ATK_COUNT] = {
 };
 static const char *track_name[SID_TRACK_ALL] = {
     "NEON_DRIFT.SID", "BLACK_ICE.SID", "ZERO_COOL.SID", "GHOST_DUB.SID",
-    "SFX ONLY", "COBALT_WALK.SID"
+    "SFX ONLY", "HANDSHAKE_9600", "COBALT_WALK.SID"
 };
 static const char *mod_what[4] = {
     "+10% HEAD START", "+6 MU REMOTE RAM, -10% TRACE",
@@ -1745,12 +1745,20 @@ static void summarize(HubApp *app, const Campaign *c)
     app->save_crew = (uint8_t)crew_count(c);
 }
 
+/* The theme was number 5 in options files before there was HANDSHAKE_9600, so
+ * in them the two are the other way about. */
+static uint8_t filed_track(uint8_t track)
+{
+    return track == SID_TRACK_COBALT ? BJ_SID_HANDSHAKE
+         : track == BJ_SID_HANDSHAKE ? SID_TRACK_COBALT : track;
+}
+
 static void save_options(const HubApp *app)
 {
     unsigned v[8];
 
     v[0] = app->difficulty;
-    v[1] = app->title_track;
+    v[1] = filed_track(app->title_track);
     v[2] = app->scanlines;
     v[3] = app->title_style;
     v[4] = app->curve;
@@ -1769,7 +1777,7 @@ static void load_options(HubApp *app)
     if (got >= 4 && v[0] < DIFF_COUNT && v[1] < SID_TRACK_ALL &&
         v[2] < SCAN_COUNT && v[3] < TITLE_STYLES) {
         app->difficulty = (uint8_t)v[0];
-        app->title_track = (uint8_t)v[1];
+        app->title_track = filed_track((uint8_t)v[1]);
         app->scanlines = (uint8_t)v[2];
         app->title_style = (uint8_t)v[3];
     }

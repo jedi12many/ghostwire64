@@ -317,9 +317,11 @@ static void test_software(void)
     hub_next_program(&c);
     CHECK(c.deck.attack_program == BJ_ATK_PULSE);       /* only one owned */
     hub_next_track(&c);
+    CHECK(c.deck.sid_track == BJ_SID_NEON_DRIFT);
+    hub_next_track(&c);
     CHECK(c.deck.sid_track == BJ_SID_SFX_ONLY);
     hub_next_track(&c);
-    CHECK(c.deck.sid_track == BJ_SID_NEON_DRIFT);
+    CHECK(c.deck.sid_track == BJ_SID_HANDSHAKE);       /* no chip needed */
     CHECK(hub_toggle_daemon(&c, BJ_DMN_COUNT - 1) == HUB_NOT_OWNED);
 
     c.nuyen = 100000;
@@ -338,7 +340,7 @@ static void test_software(void)
     for (i = 0; i < BJ_SID_COUNT; ++i) {
         hub_next_track(&c);
     }
-    CHECK(c.deck.sid_track == BJ_SID_NEON_DRIFT);
+    CHECK(c.deck.sid_track == BJ_SID_HANDSHAKE);
 }
 
 /* --- screens -------------------------------------------------------------- */
@@ -459,6 +461,21 @@ static void test_title(void)
     hub_ui_init(&app, SAVE, 99);
     CHECK(app.difficulty == DIFF_HARD && app.scanlines == SCAN_HEAVY);
     CHECK(app.title_track == BJ_SID_BLACK_ICE);
+    hub_ui_key(&app, UI_CHAR, '3');
+    for (style = 0; style < BJ_SID_HANDSHAKE - BJ_SID_BLACK_ICE; ++style) {
+        CHECK(choose("SID TRACK"));
+    }
+    CHECK(app.title_track == BJ_SID_HANDSHAKE);
+    hub_ui_init(&app, SAVE, 99);
+    CHECK(app.title_track == BJ_SID_HANDSHAKE);
+    {
+        /* A file from before it came: 5 was the theme. */
+        static const unsigned old[4] = { DIFF_HARD, 5, SCAN_HEAVY, 0 };
+
+        savefile_write_options(SAVE, old, 4);
+        hub_ui_init(&app, SAVE, 99);
+        CHECK(app.title_track == SID_TRACK_COBALT);
+    }
     remove(SAVE ".cfg");
     hub_ui_init(&app, SAVE, 99);
 }

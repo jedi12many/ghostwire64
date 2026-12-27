@@ -133,6 +133,18 @@ int main(void)
         }
     }
     printf("theme x2: hash %u\n", (unsigned)hash);
+    hash = 0;
+    sid_audio_init(BJ_SID_HANDSHAKE);
+    for (t = 0; t < 2 * SID_SHAKE_LOOP * 6; ++t) {
+        if (t % 89 == 0) {
+            sid_audio_sfx((uint8_t)(t % (SID_SFX_COUNT - 1) + 1));
+        }
+        sid_audio_tick(0);
+        for (i = 0; i < SID_REG_COUNT; ++i) {
+            mix(sid_regs[i]);
+        }
+    }
+    printf("handshake x2: hash %u\n", (unsigned)hash);
     /* AUTORUN and the dice over many seeds. */
     hash = 0;
     cfg.deck_condition = BJ_COND_JUNK;

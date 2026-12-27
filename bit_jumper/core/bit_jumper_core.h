@@ -75,7 +75,8 @@
 #define BJ_SID_ZERO_COOL  2
 #define BJ_SID_GHOST_DUB  3
 #define BJ_SID_SFX_ONLY   4
-#define BJ_SID_COUNT      5
+#define BJ_SID_HANDSHAKE  5
+#define BJ_SID_COUNT      6
 #define BJ_SLAM_COOLDOWN  200
 #define BJ_SLIP_COOLDOWN  300
 #define BJ_DASH_COOLDOWN  250

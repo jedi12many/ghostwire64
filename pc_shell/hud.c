@@ -8,8 +8,17 @@
 #include "gfx.h"
 #include "ui_state.h"
 
+/* The C64 has two colours to an 8x8 cell. There each button has cells of its
+ * own, outlined in the colour of its lettering. */
+#ifdef GW_C64
+#define TAB_Y     112
+#define TAB_STEP   32
+#define TAB_EDGE  C_CYAN
+#else
 #define TAB_Y     116
 #define TAB_STEP   26
+#define TAB_EDGE  C_LBLUE
+#endif
 
 static const uint8_t icons[IC_COUNT][8] = {
     { 0x7E, 0x42, 0x5A, 0x42, 0x7E, 0x00, 0xFF, 0x00 },   /* deck     */
@@ -61,7 +70,11 @@ void hud_portrait(int x, int y, int which, int color)
 {
     int i, j;
 
+#ifdef GW_C64                   /* no frame, and on whole cells */
+    x = (x & ~7) - 2;
+#else
     hud_box(x, y, 36, 36, C_LBLUE);
+#endif
     for (j = 0; j < 8; ++j) {
         for (i = 0; i < 8; ++i) {
             if (icons[which][j] & (0x80 >> i)) {
@@ -131,22 +144,33 @@ void hud_borders(int color)
     gfx_rect(221, 16, 1, 152, color);
 }
 
-static void mark(int marked, int slot)
+/* The picture at the head of a slot, and round it if that slot is picked. */
+static void badge(int slot, int which, int color, int marked)
 {
+    int y = 16 + slot * 16;
+
+#ifdef GW_C64
     if (marked == slot) {
-        hud_box(HUD_RAIL_X - 1, 16 + slot * 16, 17, 16, C_YELLOW);
+        gfx_rect(HUD_RAIL_X, y, 16, 16, C_YELLOW);
+        color = C_BLACK;
     }
+    hud_icon(HUD_RAIL_X, y, which, 2, color);
+#else
+    hud_icon(HUD_RAIL_X, y, which, 2, color);
+    if (marked == slot) {
+        hud_box(HUD_RAIL_X - 1, y, 17, 16, C_YELLOW);
+    }
+#endif
 }
 
 void hud_rail(const Campaign *c, const uint8_t *hp, int marked)
 {
     int i, y;
 
-    hud_icon(HUD_RAIL_X, 16, IC_DECK, 2, C_CYAN);
+    badge(0, IC_DECK, C_CYAN, marked);
     scr(HUD_RAIL_X + 16, 16, C_WHITE, "0 DECK");
     scr(HUD_RAIL_X + 16, 24, C_MGREY, "T%u CPU+%u", campaign_deck_tier(c),
         campaign_deck_cpu(c));
-    mark(marked, 0);
 
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         const SquadMember *s = &c->squad[i];
@@ -154,10 +178,10 @@ void hud_rail(const Campaign *c, const uint8_t *hp, int marked)
 
         y = 16 + (i + 1) * 16;
         if (!s->level) {
-            hud_icon(HUD_RAIL_X, y, IC_RUNNER, 2, C_DGREY);
+            badge(i + 1, IC_RUNNER, C_DGREY, marked);
             scr(HUD_RAIL_X + 16, y, C_DGREY, "%d --", i + 1);
         } else {
-            hud_icon(HUD_RAIL_X, y, IC_RUNNER, 2, hp[i] ? C_LGREEN : C_RED);
+            badge(i + 1, IC_RUNNER, hp[i] ? C_LGREEN : C_RED, marked);
             scr(HUD_RAIL_X + 16, y, hp[i] ? C_WHITE : C_LRED, "%d %.8s",
                 i + 1, s->name);
             if (hp[i]) {
@@ -169,14 +193,12 @@ void hud_rail(const Campaign *c, const uint8_t *hp, int marked)
                 scr(HUD_RAIL_X + 16, y + 8, C_LRED, "DOWN");
             }
         }
-        mark(marked, i + 1);
     }
 
     y = 16 + 5 * 16;
-    hud_icon(HUD_RAIL_X, y, IC_VAN, 2, C_LBLUE);
+    badge(5, IC_VAN, C_LBLUE, marked);
     scr(HUD_RAIL_X + 16, y, C_WHITE, "5 %.8s", c->driver.name);
     scr(HUD_RAIL_X + 16, y + 8, C_MGREY, "DRIVER L%u", c->driver.level);
-    mark(marked, 5);
 }
 
 void hud_tabs(const char *const key[HUD_TABS],
@@ -191,7 +213,7 @@ void hud_tabs(const char *const key[HUD_TABS],
         if (on) {
             gfx_rect(x + 1, y, 46, 23, C_YELLOW);
         } else {
-            hud_box(x + 1, y, 46, 23, C_LBLUE);
+            hud_box(x + 1, y, 46, 23, TAB_EDGE);
         }
         gfx_text(x + 24 - (int)strlen(key[i]) * 4, y + 3, key[i],
                  on ? C_BLACK : C_CYAN);

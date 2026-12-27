@@ -137,6 +137,10 @@ static uint8_t wanted_track(void)
 static void picture_on(void)
 {
     gfx_noclip();
+    /* show() writes only what is new, by what the CPU reads. A SuperCPU reads
+     * its own copy, so clear what the VIC sees outright, once. */
+    memset((void *)0x5C00, 0, 1000);
+    memset((void *)0x6000, 0, 8000);
     gfx_rect(0, 0, SCREEN_W, SCREEN_H, C_BLACK);
     show();
     *(volatile uint8_t *)0xDD02 |= 3;

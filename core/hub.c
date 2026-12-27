@@ -796,8 +796,9 @@ void hub_next_track(Campaign *c)
 
     do {
         t = (uint8_t)((t + 1) % BJ_SID_COUNT);
-        /* Track n is RomId n; the first chip and silence come free. */
-    } while (t != BJ_SID_NEON_DRIFT && t != BJ_SID_SFX_ONLY &&
+        /* Track n is RomId n, for the three that are chips. The other two
+         * tunes and silence come free. */
+    } while (t >= BJ_SID_BLACK_ICE && t <= BJ_SID_GHOST_DUB &&
              !(c->deck.roms & (1u << t)));
     c->deck.sid_track = t;
 }

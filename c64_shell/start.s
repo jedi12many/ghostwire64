@@ -5,7 +5,7 @@
 ;   $0400  colours of the picture being drawn      $0800  this program
 ;   $5C00  colours of the picture on show          $6000  its bitmap
 ;   $7F40  two sprites; $7FC0  variables
-;                                                  $8300  pages of code, from
+;                                                  $8400  pages of code, from
 ;   $C000  bitmap being drawn                             the REU
 ;   $E000  variables
 ; The KERNAL is switched out except for disk work, and the I/O is switched out

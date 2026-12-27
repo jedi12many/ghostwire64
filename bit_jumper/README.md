@@ -107,13 +107,15 @@ Condition never lowers hardware stats.
 | `BLACK_ICE.SID` | 5 | industrial boss theme |
 | `ZERO_COOL.SID` | 6 | electro-funk breakbeat |
 | `GHOST_DUB.SID` | 7 | slow triangle-wave stealth |
+| `HANDSHAKE_9600.SID` | 6 | a modem dialling in over a gritty B minor bass |
 | `SFX_ONLY` | | no music |
 
 A Sys-Op `CLOCK_SURGE` speeds the music up and your `CLOCK_SLIP` drags it down.
 Effects borrow the percussion voice. The music plays on in the other pane tabs.
 
-The PC synth has the three voices and their envelopes but no filter, so it is
-close to a C64, not exact.
+`HANDSHAKE_9600.SID` is eight bars: dialling over a hum, two of groove and a
+turn, the 2100 Hz answer tone, the riff, the trilling carriers, and training
+noise. The PC synth is close to a C64, not exact.
 
 ## Integration
 

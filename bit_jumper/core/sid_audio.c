@@ -98,13 +98,64 @@ static const uint8_t cobalt_lead[SID_COBALT_PATTERN] = {
     NOTE_B3, R, R, NOTE_D4, NOTE_FS4, R, NOTE_B4, R,
     NOTE_D5, R, NOTE_B4, R, NOTE_G4, R, R, R
 };
-#undef R
 static const uint8_t cobalt_drums[SID_COBALT_PATTERN] = {
     1, 0, 3, 0, 2, 0, 3, 0, 1, 0, 3, 1, 2, 0, 3, 3,
     1, 0, 3, 0, 2, 0, 3, 0, 1, 0, 3, 1, 2, 0, 3, 3,
     1, 0, 3, 0, 2, 0, 3, 0, 1, 0, 3, 1, 2, 0, 3, 3,
     1, 0, 3, 0, 2, 0, 3, 0, 1, 3, 2, 0, 2, 2, 3, 3
 };
+
+/* HANDSHAKE_9600.SID: a modem getting through, in B minor at 6 frames a step
+ * (125 BPM). Eight bars: dial tone and dialling, the groove, the 2100 Hz answer
+ * tone, the riff again, the two carriers trilling, and the training noise,
+ * whose snares lead back round. The first lead bar is the tune as it was given
+ * to us, on the nearest notes of the table above. */
+#define SHAKE_FRAMES     6
+#define SHAKE_DIAL       0x00        /* what a bar does, high nibble        */
+#define SHAKE_GROOVE     0x10
+#define SHAKE_ANSWER     0x20
+#define SHAKE_TRILL      0x30
+#define SHAKE_TRAIN      0x40
+#define SHAKE_LEAD(n)    ((n) << 2)  /* and its pattern; low bits, the bass */
+#define SHAKE_CUT        0x16        /* the bass, closed down               */
+#define SHAKE_PLUCK      0x62        /* and as a note is struck             */
+#define SHAKE_CUT_FALL   6           /* per frame                           */
+#define ANSWER_FROM      0x3000      /* the sweep starts at 720 Hz          */
+#define ANSWER_RISE      0x01F0      /* per frame                           */
+#define ANSWER_TONE      0x8BB0      /* 2100 Hz                             */
+
+static const uint8_t shake_bars[8] = {
+    SHAKE_DIAL | SHAKE_LEAD(0),       SHAKE_GROOVE | SHAKE_LEAD(1) | 1,
+    SHAKE_GROOVE | SHAKE_LEAD(0) | 1, SHAKE_GROOVE | SHAKE_LEAD(2) | 2,
+    SHAKE_ANSWER | 3,                 SHAKE_GROOVE | SHAKE_LEAD(2) | 1,
+    SHAKE_TRILL | SHAKE_LEAD(3) | 2,  SHAKE_TRAIN
+};
+static const uint8_t shake_bass[SID_SONG_STEPS] = {
+    NOTE_B1, R, R, R, R, R, R, R, R, R, R, R, R, R, R, R,    /* the hum */
+    NOTE_B1, R, NOTE_B1, NOTE_B2, R, NOTE_B1, NOTE_A2, NOTE_B2,
+    NOTE_B1, R, NOTE_B1, NOTE_D2, R, NOTE_FS2, NOTE_E2, NOTE_D2,
+    NOTE_G2, R, NOTE_G2, NOTE_G3, R, NOTE_G2, NOTE_FS2, NOTE_G2,
+    NOTE_A2, R, NOTE_A2, NOTE_A3, R, NOTE_A2, NOTE_CS2, NOTE_D2,
+    NOTE_C2, R, NOTE_C2, NOTE_C3, R, NOTE_C2, NOTE_G2, NOTE_C3,
+    NOTE_C2, R, NOTE_C2, NOTE_C3, R, NOTE_E2, NOTE_D2, NOTE_C2
+};
+static const uint8_t shake_lead[SID_SONG_STEPS] = {
+    NOTE_FS4, R, NOTE_A4, NOTE_B4, R, NOTE_D5, NOTE_A4, R,
+    NOTE_B4, NOTE_E5, R, NOTE_D5, NOTE_B4, NOTE_A4, NOTE_FS4, R,
+    NOTE_FS5, R, NOTE_E5, NOTE_D5, R, NOTE_B4, NOTE_D5, R,
+    NOTE_E5, NOTE_B4, R, NOTE_A4, NOTE_B4, NOTE_D5, NOTE_B4, R,
+    NOTE_B4, NOTE_D5, NOTE_G5, R, NOTE_FS5, NOTE_D5, R, NOTE_B4,
+    NOTE_A4, NOTE_CS5, NOTE_E5, R, NOTE_A5, R, NOTE_FS5, NOTE_E5,
+    NOTE_A5, NOTE_A5, R, NOTE_A5, R, NOTE_A5, NOTE_A5, R,
+    NOTE_FS5, NOTE_FS5, R, NOTE_FS5, NOTE_A5, R, NOTE_A5, NOTE_A5
+};
+static const uint8_t shake_drums[SID_SONG_STEPS] = {
+    1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 2, 2, 2,
+    1, 0, 3, 0, 2, 0, 3, 1, 3, 0, 1, 0, 2, 0, 3, 3,
+    1, 0, 3, 0, 2, 0, 3, 1, 3, 0, 1, 0, 2, 0, 3, 2,
+    1, 0, 3, 3, 2, 0, 3, 0, 1, 0, 1, 0, 2, 0, 3, 3
+};
+#undef R
 
 /* Kick, snare, hat. */
 static const uint16_t kit_freq[3] = { 0x0E00, 0x3000, 0xD000 };
@@ -147,6 +198,15 @@ static const uint8_t drum_ad[2] = { 0x02, 0x04 };
 uint8_t sid_regs[SID_REG_COUNT];
 SidAudioState sid_audio;
 
+/* The song that is on, copied here as it starts. On the C64 the music plays
+ * from the interrupt, so all it reads has to be in memory, and this way that
+ * is one song. */
+#define SONG_NOTE(b) ((uint8_t)((b) & 63u))
+#define SONG_DRUM(b) ((uint8_t)((b) >> 6))
+static uint8_t song_bass[SID_SONG_STEPS];     /* the drum is in the top bits */
+static uint8_t song_lead[SID_SONG_STEPS];
+static uint8_t song_frames, song_wave1, song_wave2, song_width;
+
 static uint8_t *voice(uint8_t n)
 {
     return &sid_regs[n * SID_VOICE_REGS];
@@ -168,6 +228,9 @@ const char *sid_audio_track_name(uint8_t track_id)
     if (track_id == SID_TRACK_COBALT) {
         return "COBALT_WALK.SID";
     }
+    if (track_id == BJ_SID_HANDSHAKE) {
+        return "HANDSHAKE_9600.SID";
+    }
     return track_id < BJ_SID_SFX_ONLY
                ? CYBERDECK_SID_TRACKS[track_id].filename : "SFX_ONLY";
 }
@@ -188,14 +251,39 @@ static void patch(uint8_t theme)
     sid_audio.lead_freq = 0;
 }
 
+static void load_song(const uint8_t *bass, const uint8_t *lead,
+                      const uint8_t *drums, uint8_t steps)
+{
+    uint8_t i;
+
+    for (i = 0; i < steps; ++i) {
+        song_bass[i] = (uint8_t)(bass[i] | drums[i] << 6);
+        song_lead[i] = lead[i];
+    }
+}
+
 void sid_audio_set_track(uint8_t track_id)
 {
+    const SidTrackDef *t;
+
     sid_audio.track = track_id < SID_TRACK_ALL ? track_id : BJ_SID_SFX_ONLY;
     sid_audio.step = 0;
     sid_audio.frame = 0;
     gate_off(0);
     gate_off(1);
     patch((uint8_t)(sid_audio.track == SID_TRACK_COBALT));
+    if (sid_audio.track == SID_TRACK_COBALT) {
+        load_song(cobalt_bass, cobalt_lead, cobalt_drums, SID_COBALT_PATTERN);
+    } else if (sid_audio.track == BJ_SID_HANDSHAKE) {
+        load_song(shake_bass, shake_lead, shake_drums, SID_SONG_STEPS);
+    } else if (sid_audio.track < BJ_SID_SFX_ONLY) {
+        t = &CYBERDECK_SID_TRACKS[sid_audio.track];
+        load_song(t->bass_seq, t->lead_seq, t->drum_seq, SID_STEPS);
+        song_frames = t->base_frames_step;
+        song_wave1 = t->voice1_wave;
+        song_wave2 = t->voice2_wave;
+        song_width = t->pulse_width_hi;
+    }
 }
 
 void sid_audio_init(uint8_t track_id)
@@ -286,6 +374,50 @@ static uint8_t step_frames(uint8_t base, uint8_t flags)
     return base;
 }
 
+/* The kit the two long songs share: 1 kick, 2 snare, 3 hat. */
+static void hit(uint8_t drum)
+{
+    uint8_t *v = voice(2);
+
+    if (!drum || sid_audio.sfx_ticks) {
+        return;
+    }
+    --drum;
+    set_freq(v, kit_freq[drum]);
+    v[SID_REG_AD] = kit_ad[drum];
+    v[SID_REG_SR] = 0x00;
+    v[SID_REG_CTRL] = kit_ctrl[drum];
+    sid_audio.drum_frames = kit_frames[drum];
+}
+
+/* The rest of a step: notes let go on its last frame, and the kick falls. */
+static void ring(void)
+{
+    uint8_t *v = voice(2);
+
+    if (sid_audio.frame + 1 >= sid_audio.frames_step) {
+        gate_off(0);
+        gate_off(1);
+    }
+    if (!sid_audio.sfx_ticks) {
+        if (sid_audio.frame >= sid_audio.drum_frames) {
+            gate_off(2);
+        } else if (v[SID_REG_CTRL] & SID_CTRL_TRIANGLE) {
+            set_freq(v, (uint16_t)(kit_freq[0] -
+                                   sid_audio.frame * KICK_DROP));
+        }
+    }
+}
+
+/* On to the next frame of a song this many steps round. */
+static void next_frame(uint8_t loop)
+{
+    if (++sid_audio.frame >= sid_audio.frames_step) {
+        sid_audio.frame = 0;
+        sid_audio.step = (uint8_t)((sid_audio.step + 1) & (loop - 1));
+    }
+}
+
 /* One frame of COBALT_WALK.SID. Bars 3-4 and the start of bar 8 drop the kick
  * and snare and close the filter; four snares lead back in. */
 static void theme(uint8_t flags)
@@ -295,15 +427,14 @@ static void theme(uint8_t flags)
     uint8_t fill = (step >= 60 && step <= 63) || step >= 124;
     uint8_t quiet = !fill && ((step >= 32 && step < 60) || step >= 112);
     uint8_t base = quiet ? CUT_BREAK : step < 64 ? CUT_GROOVE : CUT_BRIGHT;
-    uint8_t *v = voice(2);
     uint8_t note, drum, phase;
     uint16_t lean;
 
     if (sid_audio.frame == 0) {
         sid_audio.frames_step = step_frames(COBALT_FRAMES, flags);
         sid_audio.drum_frames = 0;
-        play_note(0, cobalt_bass[at], COBALT_BASS_WAVE, 0);
-        note = cobalt_lead[at];
+        play_note(0, SONG_NOTE(song_bass[at]), COBALT_BASS_WAVE, 0);
+        note = song_lead[at];
         play_note(1, note, COBALT_LEAD_WAVE, 0x06);
         if (note != NOTE_REST) {
             sid_audio.lead_freq = SID_PAL_FREQ[note];
@@ -311,31 +442,13 @@ static void theme(uint8_t flags)
             sid_audio.cutoff = quiet ? CUT_ATTACK_BREAK : CUT_ATTACK;
         }
 
-        drum = fill ? DRUM_SNARE : cobalt_drums[at];
+        drum = fill ? DRUM_SNARE : SONG_DRUM(song_bass[at]);
         if (quiet && drum != DRUM_HAT) {
             drum = 0;
         }
-        if (drum && !sid_audio.sfx_ticks) {
-            --drum;
-            set_freq(v, kit_freq[drum]);
-            v[SID_REG_AD] = kit_ad[drum];
-            v[SID_REG_SR] = 0x00;
-            v[SID_REG_CTRL] = kit_ctrl[drum];
-            sid_audio.drum_frames = kit_frames[drum];
-        }
+        hit(drum);
     } else {
-        if (sid_audio.frame + 1 >= sid_audio.frames_step) {
-            gate_off(0);
-            gate_off(1);
-        }
-        if (!sid_audio.sfx_ticks) {
-            if (sid_audio.frame >= sid_audio.drum_frames) {
-                gate_off(2);
-            } else if (v[SID_REG_CTRL] & SID_CTRL_TRIANGLE) {
-                set_freq(v, (uint16_t)(kit_freq[0] -
-                                       sid_audio.frame * KICK_DROP));
-            }
-        }
+        ring();
     }
 
     /* A slow lean either side of the lead note, ringing tail and all. */
@@ -356,15 +469,105 @@ static void theme(uint8_t flags)
     }
     sid_regs[SID_REG_CUTOFF_HI] = sid_audio.cutoff;
 
-    if (++sid_audio.frame >= sid_audio.frames_step) {
-        sid_audio.frame = 0;
-        sid_audio.step = (uint8_t)((step + 1) & (SID_COBALT_LOOP - 1));
+    next_frame(SID_COBALT_LOOP);
+}
+
+/* One frame of HANDSHAKE_9600.SID. */
+static void handshake(uint8_t flags)
+{
+    uint8_t at = (uint8_t)(sid_audio.step & 15u);
+    uint8_t plan = shake_bars[sid_audio.step >> 4];
+    uint8_t mode = (uint8_t)(plan & 0xF0u);
+    uint8_t hiss = (uint8_t)(mode == SHAKE_TRAIN && at < 12);
+    uint8_t *v = voice(2);
+    uint8_t b, note;
+
+    if (sid_audio.frame == 0) {
+        sid_audio.frames_step = step_frames(SHAKE_FRAMES, flags);
+        sid_audio.drum_frames = 0;
+        b = song_bass[(uint8_t)((plan & 3u) << 4) | at];
+        note = SONG_NOTE(b);
+        if (mode == SHAKE_DIAL || mode == SHAKE_TRAIN) {
+            if (note) {
+                play_note(0, note, SID_CTRL_TRIANGLE | SID_CTRL_GATE, 0);
+            }
+        } else {
+            play_note(0, note, SID_CTRL_SAW | SID_CTRL_GATE, 0);
+            if (note) {
+                sid_audio.cutoff = SHAKE_PLUCK;
+            }
+        }
+        if (mode == SHAKE_ANSWER) {
+            if (!at) {
+                sid_audio.lead_freq = ANSWER_FROM;
+            }
+            /* The tone turns over now and then, as the real one does. */
+            voice(1)[SID_REG_CTRL] = (uint8_t)(at == 8 || at == 12
+                ? SID_CTRL_TRIANGLE : SID_CTRL_TRIANGLE | SID_CTRL_GATE);
+        } else {
+            note = mode == SHAKE_TRAIN
+                       ? NOTE_REST
+                       : song_lead[(uint8_t)((plan & 12u) << 2) | at];
+            play_note(1, note, SID_CTRL_PULSE | SID_CTRL_GATE,
+                      mode == SHAKE_DIAL ? 0x08 : 0x04);
+            sid_audio.lead_freq = SID_PAL_FREQ[note];
+        }
+        if (!hiss) {
+            hit(SONG_DRUM(b));
+        }
+    } else {
+        b = voice(0)[SID_REG_CTRL];
+        note = voice(1)[SID_REG_CTRL];
+        ring();
+        if (at < 15) {                       /* the hum and the tone hold on */
+            if (mode == SHAKE_DIAL || mode == SHAKE_TRAIN) {
+                voice(0)[SID_REG_CTRL] = b;
+            } else if (mode == SHAKE_ANSWER) {
+                voice(1)[SID_REG_CTRL] = (uint8_t)(note | SID_CTRL_GATE);
+            }
+        }
     }
+
+    if (mode == SHAKE_ANSWER) {
+        set_freq(voice(1), sid_audio.lead_freq);
+        if (sid_audio.lead_freq < ANSWER_TONE - ANSWER_RISE) {
+            sid_audio.lead_freq += ANSWER_RISE;
+        } else {
+            sid_audio.lead_freq = ANSWER_TONE;
+        }
+    } else if (mode == SHAKE_TRILL && sid_audio.lead_freq) {
+        /* The carriers: an octave up, and a tone apart, turn about. */
+        set_freq(voice(1), (uint16_t)
+                 (sid_audio.lead_freq * 2u +
+                  (sid_audio.frame & 2u ? sid_audio.lead_freq >> 2 : 0)));
+    }
+
+    if (hiss) {
+        /* Data, or something like it, through a band that climbs. */
+        sid_audio.cutoff = (uint8_t)(0x18 + at * 12u);
+        if (!sid_audio.sfx_ticks) {
+            set_freq(v, (uint16_t)(0x2800u +
+                                   ((sid_audio.wobble += 0x35) & 0x7Fu) *
+                                   0x100u));
+            v[SID_REG_AD] = 0x20;
+            v[SID_REG_SR] = 0x80;
+            v[SID_REG_CTRL] = SID_CTRL_NOISE | SID_CTRL_GATE;
+        }
+    } else if (sid_audio.cutoff > SHAKE_CUT + SHAKE_CUT_FALL) {
+        sid_audio.cutoff = (uint8_t)(sid_audio.cutoff - SHAKE_CUT_FALL);
+    } else {
+        sid_audio.cutoff = SHAKE_CUT;
+    }
+    sid_regs[SID_REG_CUTOFF_HI] = sid_audio.cutoff;
+    sid_regs[SID_REG_RESFILT] = (uint8_t)
+        (mode == SHAKE_DIAL ? 0
+         : !hiss ? 0xF1 : sid_audio.sfx_ticks ? 0 : 0xA4);
+    sid_regs[SID_REG_VOLUME] = hiss ? 0x2F : 0x1F;   /* bandpass, lowpass */
+    next_frame(SID_SHAKE_LOOP);
 }
 
 static void music(uint8_t flags)
 {
-    const SidTrackDef *t;
     uint8_t drum;
     uint8_t *v;
 
@@ -372,20 +575,22 @@ static void music(uint8_t flags)
         theme(flags);
         return;
     }
+    if (sid_audio.track == BJ_SID_HANDSHAKE) {
+        handshake(flags);
+        return;
+    }
     if (sid_audio.track >= BJ_SID_SFX_ONLY) {
         return;
     }
-    t = &CYBERDECK_SID_TRACKS[sid_audio.track];
     v = voice(2);
 
     if (sid_audio.frame == 0) {
-        sid_audio.frames_step = step_frames(t->base_frames_step, flags);
+        sid_audio.frames_step = step_frames(song_frames, flags);
 
-        play_note(0, t->bass_seq[sid_audio.step], t->voice1_wave,
-                  t->pulse_width_hi);
-        play_note(1, t->lead_seq[sid_audio.step], t->voice2_wave,
-                  t->pulse_width_hi);
-        drum = t->drum_seq[sid_audio.step];
+        drum = song_bass[sid_audio.step];
+        play_note(0, SONG_NOTE(drum), song_wave1, song_width);
+        play_note(1, song_lead[sid_audio.step], song_wave2, song_width);
+        drum = SONG_DRUM(drum);
         if (drum && !sid_audio.sfx_ticks) {
             set_freq(v, drum_freq[drum - 1]);
             v[SID_REG_AD] = drum_ad[drum - 1];
@@ -401,11 +606,7 @@ static void music(uint8_t flags)
             gate_off(2);
         }
     }
-
-    if (++sid_audio.frame >= sid_audio.frames_step) {
-        sid_audio.frame = 0;
-        sid_audio.step = (uint8_t)((sid_audio.step + 1) & (SID_STEPS - 1));
-    }
+    next_frame(SID_STEPS);
 }
 
 /* Voice 3 while an effect has it. */

@@ -43,6 +43,8 @@
 #define SID_TRACK_ALL      (BJ_SID_COUNT + 1)
 #define SID_COBALT_PATTERN 64        /* bass, lead and drums repeat         */
 #define SID_COBALT_LOOP    128       /* the arrangement over two of them    */
+#define SID_SHAKE_LOOP     128       /* HANDSHAKE_9600.SID: eight bars      */
+#define SID_SONG_STEPS     64        /* the most patterns a song has        */
 
 /* sid_audio_tick() flags: what the game is doing right now. */
 #define SID_FLAG_SURGE  0x01         /* CLOCK_SURGE: 2 frames faster a step */
@@ -93,14 +95,14 @@ extern const SidTrackDef CYBERDECK_SID_TRACKS[BJ_SID_SFX_ONLY];
 
 typedef struct {
     uint8_t track;               /* BJ_SID_* or SID_TRACK_COBALT            */
-    uint8_t step;                /* 0..15, or 0..127 in the theme           */
+    uint8_t step;                /* 0..15, or 0..127 in the long songs      */
     uint8_t frame;               /* within the step                         */
     uint8_t frames_step;         /* length of the current step              */
     uint8_t sfx;                 /* SID_SFX_* playing on voice 3            */
     uint8_t sfx_pending;         /* starts on the next tick                 */
     uint8_t sfx_ticks;           /* frames of the effect left               */
     uint16_t sfx_freq;
-    /* the theme's own moving parts */
+    /* the moving parts of the theme and HANDSHAKE_9600 */
     uint8_t cutoff;              /* filter, high byte                       */
     uint8_t wobble;              /* lead vibrato phase                      */
     uint8_t drum_frames;         /* how long this hit stays gated           */

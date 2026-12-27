@@ -80,7 +80,7 @@ rethink the rest.
 | `$5980` | The C stack, 640 bytes |
 | `$5C00` | Colors of the picture on show |
 | `$6000` | Bitmap on show; two sprites at `$7F40`, then variables |
-| `$8300` | The window for pages of code |
+| `$8400` | The window for pages of code |
 | `$C000` | Bitmap being drawn, under the I/O |
 | `$E000` | Variables, under the KERNAL |
 
@@ -88,6 +88,9 @@ Of the REU, 320K is pages and about 65K is kept pictures, so 512K is enough.
 
 Things that have gone wrong before:
 
+- The interrupt can only use what never leaves memory. So the song that is
+  playing is copied into a buffer as it starts (`load_song()` in `sid_audio.c`),
+  and the others stay in the REU.
 - Variables that lie under the picture being drawn hold nothing from one picture
   to the next. After using them, call `spoil()` (`disk64.c`), or specks stay on
   the screen.
@@ -132,7 +135,8 @@ Not checked:
 
 ## Left to do
 
-- Color blotches on the title banner and the menu highlight.
+- In a fight, names and health bars that cross other things still share cells
+  with them, so their colors run together for a moment.
 - Load from the SD card straight into the REU through the Ultimate's command
   interface. For now the pages come off the disk image, or the Ultimate can be
   given `ghostwire.reu` to load first.

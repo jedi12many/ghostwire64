@@ -130,7 +130,7 @@ void campaign_new(Campaign *c, const char *handle, uint8_t skill_flag,
     c->deck.gear = CAM_STARTER_DECK;
     c->deck.roms = (uint16_t)((1u << ROM_IFF_FLIP) | (1u << ROM_GROUND_SLAM));
     c->deck.daemon_slots[BJ_DMN_SLAM] = 1;
-    c->deck.sid_track = BJ_SID_NEON_DRIFT;
+    c->deck.sid_track = BJ_SID_HANDSHAKE;
     c->deck.attack_program = BJ_ATK_PULSE;
     c->deck.autorun_tier = 1;
     c->deck.safe_trace = 1;
