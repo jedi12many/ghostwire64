@@ -61,14 +61,13 @@ static void audio_frame(void)
 }
 
 #ifdef __EMSCRIPTEN__
-static double drawn;           /* when the last picture was                */
-
 /* The browser asks for as much sound as it wants, and how much that is differs
  * from one to the next: a buffer of our own size would leave holes. This runs
- * between pictures, never during one. A page out of sight goes quiet. */
+ * between pictures, never during one. A hidden page goes quiet; one that is
+ * only drawn slowly plays on. */
 static void web_audio(void *out, unsigned int count)
 {
-    if (emscripten_get_now() - drawn > 500.0) {
+    if (web_hidden()) {
         memset(out, 0, count * sizeof(int16_t));
     } else {
         sid_synth_render(&synth, out, (int)count, audio_frame);
@@ -466,7 +465,7 @@ static void on_frame(void)
     int ticks;
 
     owed += last ? (now - last) * 60.0 / 1000.0 : 1.0;
-    last = drawn = now;
+    last = now;
     ticks = (int)(owed + 0.1);         /* a hair early is on time */
     if (ticks < 1) {
         return;                        /* keys pressed wait for the next */

@@ -40,6 +40,10 @@ EM_JS(int, web_zoom, (int w, int h, int most), {
     return Math.max(1, Math.min(most, fit));
 });
 
+EM_JS(int, web_hidden, (void), {
+    return document.hidden ? 1 : 0;
+});
+
 /* The page measures in its own units, which may be several pixels each. */
 EM_JS(void, web_fit, (int w, int h), {
     var style = document.getElementById("canvas").style;

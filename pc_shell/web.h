@@ -10,6 +10,7 @@ void web_fetch(const char *path);       /* storage to file, if it is there */
 int web_keep(const char *path);         /* file to storage, 1 on success   */
 /* The most whole screen pixels to one of a picture w by h, 1 to most. */
 int web_zoom(int w, int h, int most);
+int web_hidden(void);                   /* is the page out of sight?      */
 void web_fit(int w, int h);             /* show w by h of those pixels     */
 void web_ready(const char *build);      /* show the game, and which it is  */
 
