@@ -141,6 +141,23 @@ td:first-child { white-space: nowrap; color: var(--yellow); }
     }, true);
   });
 
+  /* Phones stop the sound for a call or another app, and may only let it start
+   * again at a tap. An iPhone also has to be told that this is a game being
+   * played, or it goes quiet with the ringer. */
+  function wakeSound() {
+    var sound = window.miniaudio;
+    try { if (navigator.audioSession) { navigator.audioSession.type = "playback"; } } catch (e) { /* an older one */ }
+    if (document.hidden || !sound) { return; }
+    sound.devices.forEach(function (device) {
+      if (device && device.webaudio && device.state === sound.device_state.started && device.webaudio.state !== "running") {
+        device.webaudio.resume().catch(function () { /* the next tap tries again */ });
+      }
+    });
+  }
+  ["touchend", "click", "keydown", "visibilitychange"].forEach(function (type) { document.addEventListener(type, wakeSound, true); });
+  ["pageshow", "focus"].forEach(function (type) { window.addEventListener(type, wakeSound); });
+  wakeSound();
+
   /* The buttons on a touch screen press keys. */
   function press(button, down) {
     var key = button.dataset.key;
