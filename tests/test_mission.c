@@ -613,6 +613,33 @@ static void test_story_rules(void)
         }
     }
     CHECK(m.phase == MIS_COMBAT && waves > 0);
+    /* Denied: it stays open, and each try makes the next one easier. */
+    {
+        BitJumperConfig first, next;
+        BitJumperResult no = ok;
+
+        /* Easy starts low, and must not go below nothing. */
+        c.difficulty = DIFF_EASY;
+        m.edge = MIS_RETRY_MAX;
+        mission_hack_config(&m, &c, &next, BJ_CTX_LIVE_HACK);
+        CHECK(next.node_dc == 1);
+        c.difficulty = DIFF_NORMAL;
+        m.edge = 0;
+        no.ram_discount_pct = 0;
+        mission_hack_config(&m, &c, &first, BJ_CTX_LIVE_HACK);
+        for (turns = 1; turns < 8; ++turns) {
+            for (i = 0; i < 4; ++i) {
+                c.squad[i].hp = 200;
+            }
+            c.trace = 0;
+            mission_turn(&m, &c, DO_CONSOLE, &no);
+            CHECK(!m.uploading && mission_can(&m, &c, DO_CONSOLE));
+            mission_hack_config(&m, &c, &next, BJ_CTX_LIVE_HACK);
+            CHECK(first.node_dc - next.node_dc ==
+                  (turns < 4 ? turns * MIS_RETRY_EDGE : MIS_RETRY_MAX));
+            CHECK(next.node_dc > 0);
+        }
+    }
     mission_turn(&m, &c, DO_CONSOLE, &ok);
     CHECK(m.phase == MIS_COMBAT && m.uploading == 1);
     CHECK(!mission_can(&m, &c, DO_SERVO) && mission_can(&m, &c, DO_WATCH));

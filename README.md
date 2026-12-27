@@ -336,7 +336,10 @@ with a tier 3 deck. A new netrunner starts with `IFF_FLIP` only, which needs a
 turret; buy the other two at Patch's Stall.
 
 Story consoles are played on the same bus, with the d20 check they always had,
-and the clock waits while you do.
+and the clock waits while you do. Where a console has to be held, in Iron
+Manifest and Glass Signal, guards keep coming until a hack gets in and has a
+turn to send. Being denied is not the end of it: jack in again, with +3 on the
+roll for each time it turned you away.
 
 | On the job | Keys | Mouse |
 | :--- | :--- | :--- |
@@ -447,9 +450,9 @@ phone before hiring strangers. It never waits for anyone who is laid up.
 | Difficulty | Finished | Jobs won | Days to finish | Story missions it loses most |
 | :--- | :--- | :--- | :--- | :--- |
 | Easy | 100% | 99% | 26 | None |
-| Normal | 100% | 97% | 28 | Iron Manifest 2% |
-| Hard | 100% | 92% | 31 | Iron Manifest 19%, Pier Zero Burn 10%, the finale 7% |
-| Cyberpsychosis | 100% | 76% | 49 | Iron Manifest 55%, Pier Zero Burn 47%, the finale 33% |
+| Normal | 100% | 98% | 28 | Iron Manifest 1%, Pier Zero Burn 1% |
+| Hard | 100% | 93% | 31 | Iron Manifest 14%, Pier Zero Burn 10%, the finale 10% |
+| Cyberpsychosis | 100% | 77% | 47 | Iron Manifest 50%, Pier Zero Burn 49%, the finale 32% |
 
 The bot's dash reaches the core one time in seven and gets past halfway most of
 the others; a real player's numbers will differ. The campaign is easier than the
@@ -457,8 +460,8 @@ five-act one was (the bot won 74% of jobs on Hard then). Hidden loot made it
 easier again, most on Cyberpsychosis (from 60 days to 50), and strangers kept
 below your own level took that back (59 days). A week laid up, where it was two
 jobs, made it 67 for a crew that never waits; one that always does wins more
-of its jobs and takes far longer. The crew's cyberware brings it down to 49.
-Going broke costs nothing beyond what you have:
+of its jobs and takes far longer. The crew's cyberware brings it down to 49,
+and easier console retries to 47. Going broke costs nothing beyond what you have:
 the medics take it and you can still work.
 
 Some rooms in the story sites have fewer guards or turrets than the fixer bible

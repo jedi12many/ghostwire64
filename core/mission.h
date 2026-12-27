@@ -59,6 +59,8 @@ enum MisRule {
 #define MIS_SWEEP_TRACE   30
 #define MIS_VIP_HP        18
 #define MIS_UPLINK_TURNS  2
+#define MIS_RETRY_EDGE    3    /* on the next try, for each one denied      */
+#define MIS_RETRY_MAX     12
 #define MIS_SURGE_HEAL    3
 
 /* Hidden loot. When a room is won the best searcher standing turns it over:
@@ -232,6 +234,7 @@ typedef struct {
     uint8_t vip_max;     /* 0 = nobody to rescue here                       */
     uint8_t console;     /* this room needs the console                     */
     uint8_t uploading;   /* turns left once it is running                   */
+    uint8_t edge;        /* off its DC, for the times it was denied         */
     uint8_t boss_phase;
     uint8_t surge;       /* the vats are still feeding this room            */
     uint8_t swept;

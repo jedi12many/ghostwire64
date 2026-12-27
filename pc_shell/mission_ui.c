@@ -466,6 +466,9 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
                 say(u, "VAT FEED CUT. TRACE %u%%.", c->trace);
             } else {
                 say(u, "CONSOLE BREACHED. TRACE %u%%.", c->trace);
+                if (u->m.rule == RULE_UPLINK) {
+                    say(u, "HOLD ON ONE MORE TURN WHILE IT SENDS.");
+                }
             }
             effect(u, FX_HACK, WHO_CONSOLE, WHO_CONSOLE, C_LGREEN);
             break;
@@ -479,6 +482,9 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         sid_audio_sfx(SID_SFX_GLITCH);
         if (e->v == DO_CONSOLE) {
             say(u, "CONSOLE DENIED. TRACE %u%%.", c->trace);
+            if (e->b) {
+                say(u, "JACK IN AGAIN: +%u ON THE NEXT ROLL.", e->b);
+            }
             effect(u, FX_FAIL, WHO_CONSOLE, WHO_CONSOLE, C_LRED);
             break;
         }
@@ -505,7 +511,9 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         u->x[WHO_FOE + e->b] = BJ_PANE_W - 6;
         u->y[WHO_FOE + e->b] = (int16_t)SCENE_CELL_Y(e->v);
         u->pace[WHO_FOE + e->b] = 2;
-        say(u, "BACKUP: %s", u->names[e->b]);
+        say(u, u->m.rule == RULE_UPLINK && !u->m.uploading
+            ? "BACKUP: %s. HACK THE CONSOLE!" : "BACKUP: %s",
+            u->names[e->b]);
         break;
     case EV_MOVE:
         u->at[e->a] = e->v;
@@ -806,7 +814,9 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
                     mission_cost(m, a), mission_hack_time(m, a, u->target),
                     mission_hack_odds(m, c));
             }
-            if (mission_can(m, c, DO_CONSOLE)) {
+            if (mission_can(m, c, DO_CONSOLE) && m->edge) {
+                row(u, DO_CONSOLE, 0, "JACK IN AGAIN: +%u TO ROLL", m->edge);
+            } else if (mission_can(m, c, DO_CONSOLE)) {
                 row(u, DO_CONSOLE, 0, m->rule == RULE_BOSS
                     ? "DUEL THE ARCHITECT"
                     : m->rule == RULE_SURGE ? "CUT THE VAT FEED"
@@ -1149,6 +1159,10 @@ static void choose(MissionUi *u, Campaign *c)
         mission_next_room(&u->m, c);
         open_room(u, c);
         say(u, "NEXT ROOM: %s", mission_room_name(&u->m));
+        if (u->m.console && u->m.rule == RULE_UPLINK) {
+            say(u, "GUARDS KEEP COMING UNTIL YOU GET INTO");
+            say(u, "THE CONSOLE. JACK IN WHEN READY.");
+        }
         break;
     case CMD_SETTLE:
         finish_playback(u, c);

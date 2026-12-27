@@ -468,6 +468,7 @@ static void enter_room(Mission *m, const Campaign *c)
     m->turret_ours = 0;
     memset(m->up, 0, sizeof m->up);
     m->uploading = 0;
+    m->edge = 0;
     m->console = 0;
     m->boss_phase = 0;
     m->surge = 0;
@@ -663,6 +664,11 @@ void mission_hack_config(const Mission *m, Campaign *c, BitJumperConfig *cfg,
 
     campaign_hack_config(c, cfg, context, sec, procgen_base_pay(sec));
     cfg->heat_pct = c->trace;
+    /* Each try at an uplink leaves the lock weaker for the next. */
+    if (context == BJ_CTX_LIVE_HACK) {
+        cfg->node_dc = cfg->node_dc > m->edge
+            ? (uint8_t)(cfg->node_dc - m->edge) : 1;
+    }
     if (m->spoofed) {
         cfg->has_no_entanglements = 0;       /* good for one job only */
     }
@@ -1751,7 +1757,10 @@ static void netrunner_turn(Mission *m, Campaign *c, uint8_t action,
         }
         apply_hack(m, c, r);
         if (!r->ram_discount_pct) {
-            say(m, EV_HACK_FAIL, 0, 0, action);
+            if (m->rule == RULE_UPLINK && m->edge < MIS_RETRY_MAX) {
+                m->edge += MIS_RETRY_EDGE;
+            }
+            say(m, EV_HACK_FAIL, 0, m->edge, action);
             return;
         }
         say(m, EV_HACK_OK, 0, 0, action);
