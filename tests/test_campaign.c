@@ -275,7 +275,7 @@ static void test_phone(void)
           c.squad[0].level == 3 && c.squad[0].xp == 30 &&
           c.squad[0].hp == campaign_max_hp(3), "called back");
 
-    /* Laid up: the kit stays behind and they sit out two jobs. */
+    /* Laid up: the kit stays behind and they are out for a week. */
     campaign_equip(&c, 1, 0);
     c.squad[0].weapon = rifle;
     campaign_lay_up(&c, 0);
@@ -284,8 +284,10 @@ static void test_phone(void)
           memchr(c.stash, rifle, CAM_STASH_MAX),
           "laid up");
     CHECK(campaign_call(&c, 0) == CAM_NO_SEAT, "too soon");
-    campaign_rest(&c);
-    CHECK(campaign_call(&c, 0) == CAM_NO_SEAT, "one job on");
+    for (i = 1; i < CAM_LAID_UP; ++i) {
+        campaign_rest(&c);
+        CHECK(campaign_call(&c, 0) == CAM_NO_SEAT, "not yet");
+    }
     campaign_rest(&c);
     CHECK(campaign_call(&c, 0) == 0 &&
           c.squad[0].weapon == CAM_STARTER_WEAPON, "back");

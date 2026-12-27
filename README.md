@@ -285,7 +285,9 @@ an open squad slot when somebody would come.
 
 * **Mercs.** Let someone go and you can call them back whenever there is a slot.
   Their gear goes to your stash when they leave.
-* **Laid up.** A merc who goes down on a job goes home and misses the next two.
+* **Laid up.** A merc who goes down on a job goes home for a week. Every
+  day counts, whether you spend it on a job or waiting, and **Wait for** under
+  **Mercs you know** skips to the day the first of them is well.
   Their gear goes to your stash for whoever stands in; if the stash is full, it
   goes with them. Hiring costs nothing up front and the bar restocks daily, so a
   wiped crew can always be replaced.
@@ -387,7 +389,9 @@ up a level. Enter reads through them, and Left and Right turn them.
 | Ghostwire Override | ¥50,000 | The campaign is complete |
 
 Every day that passes cools the trace by 25, whether you spent it on a job or
-**Wait a day**.
+**Wait a day**. The ledger of the finale says how many days the campaign took,
+and the fewest is kept for each difficulty, on the page where you start a new
+game.
 
 Older saves still load. Acts already finished count as the nearest point in the
 fixers' stories, a story job in hand is torn up, and jobs already won count
@@ -413,21 +417,23 @@ fails if a change to the fighting leaves it behind.
 won, 200 times on each difficulty. It takes a job when its crew's level and gear
 tier add up to the security level, so it is a brisk player and not a careful one.
 It works for whichever fixer's story is next, and calls people back from its
-phone before hiring strangers.
+phone before hiring strangers. It never waits for anyone who is laid up.
 
 | Difficulty | Finished | Jobs won | Days to finish | Story missions it loses most |
 | :--- | :--- | :--- | :--- | :--- |
 | Easy | 100% | 99% | 26 | None |
 | Normal | 100% | 97% | 29 | Iron Manifest 3% |
-| Hard | 100% | 90% | 32 | Iron Manifest 27%, the finale 20%, Pier Zero Burn 18% |
-| Cyberpsychosis | 100% | 69% | 59 | Iron Manifest 64%, the finale 60%, Pier Zero Burn 56% |
+| Hard | 100% | 90% | 34 | Iron Manifest 28%, the finale 20%, Pier Zero Burn 13% |
+| Cyberpsychosis | 100% | 68% | 67 | Iron Manifest 62%, Pier Zero Burn 59%, the finale 50% |
 
 The bot's dash reaches the core one time in seven and gets past halfway most of
 the others; a real player's numbers will differ. The campaign is easier than the
 five-act one was (the bot won 74% of jobs on Hard then). Hidden loot made it
 easier again, most on Cyberpsychosis (from 60 days to 50), and strangers kept
-below your own level took that back (59 days now). Going broke costs
-nothing beyond what you have: the medics take it and you can still work.
+below your own level took that back (59 days). A week laid up, where it was two
+jobs, makes it 67 for a crew that never waits; one that always does wins more
+of its jobs and takes far longer. Going broke costs nothing beyond what you have:
+the medics take it and you can still work.
 
 Some rooms in the story sites have fewer guards or turrets than the fixer bible
 gives them, because the bot lost those missions far too often.

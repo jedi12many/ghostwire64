@@ -22,7 +22,7 @@
 #define CAM_STASH_MAX     12
 #define CAM_CONTACTS      12     /* mercs the phone holds                   */
 #define CAM_DRIVERS       6      /* and drivers                             */
-#define CAM_LAID_UP       2      /* jobs a merc who went down sits out      */
+#define CAM_LAID_UP       7      /* days a merc who went down is out for    */
 #define CAM_LEVEL_MAX     5
 #define CAM_SKILL_MAX     6      /* search and locks                       */
 #define CAM_BROKERS       3      /* fixers with work and a story of their own */
@@ -240,9 +240,9 @@ uint8_t campaign_call(Campaign *c, uint8_t i);
 uint8_t campaign_call_driver(Campaign *c, uint8_t i);
 /* A new driver takes the wheel and the old one goes into the phone. */
 void campaign_new_wheel(Campaign *c, const Driver *d);
-/* A merc who went down goes home, kit and all, for CAM_LAID_UP jobs. */
+/* A merc who went down goes home, kit and all, for CAM_LAID_UP days. */
 void campaign_lay_up(Campaign *c, uint8_t seat);
-/* A job goes by for everyone laid up. */
+/* A day goes by for everyone laid up. */
 void campaign_rest(Campaign *c);
 
 /* --- squad --------------------------------------------------------------- */

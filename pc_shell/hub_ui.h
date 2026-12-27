@@ -70,6 +70,7 @@ typedef struct {
     uint8_t border;          /* a Commodore border round the picture        */
     uint8_t window;          /* pixels to a pixel: WINDOW_MIN..WINDOW_MAX   */
     uint8_t speed;           /* the mission clock, kept from job to job     */
+    uint16_t best[DIFF_COUNT];   /* fewest days to win on each; 0 = not yet */
 
     /* what the title screen shows about the saved game */
     uint8_t save_act;        /* 1..5, or 6 when the story is finished       */

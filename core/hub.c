@@ -293,6 +293,7 @@ void hub_next_day(Campaign *c)
         ++c->day;
     }
     c->hired_today = 0;
+    campaign_rest(c);
     c->trace = c->trace > CAM_TRACE_COOL
         ? (uint8_t)(c->trace - CAM_TRACE_COOL) : 0;
 }

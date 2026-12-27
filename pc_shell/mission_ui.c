@@ -1143,7 +1143,7 @@ static void choose(MissionUi *u, Campaign *c)
         say(u, u->tally.won ? "CONTRACT CLOSED." : "CONTRACT LOST.");
         for (i = 0; i < CAM_SQUAD_MAX; ++i) {
             if (u->tally.laid & (1 << i)) {
-                say(u, "%s IS LAID UP: %u JOBS.", u->tally.was[i].name,
+                say(u, "%s IS LAID UP: %u DAYS.", u->tally.was[i].name,
                     CAM_LAID_UP);
             }
         }

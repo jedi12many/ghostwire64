@@ -1183,6 +1183,95 @@ static void test_bar_waits(void)
     CHECK(fresh);
 }
 
+/* Laid up is so many days, spent on jobs or on waiting; the phone waits for
+ * whoever is back first. */
+static void test_recovery(void)
+{
+    Campaign *c = &app.c;
+
+    remove(SAVE);
+    hub_ui_init(&app, SAVE, 21);
+    CHECK(choose("NEW GAME"));
+    CHECK(choose("JACK IN"));
+    app.screen = SCR_CALLS;
+    CHECK(!choose_quietly("WAIT FOR"));            /* nobody to wait for */
+    campaign_hire(c, "KESTREL", 3);
+    campaign_lay_up(c, 0);
+    CHECK(c->contacts[0].away == CAM_LAID_UP);
+    app.screen = SCR_RICK;
+    CHECK(choose("WAIT A DAY"));
+    CHECK(c->day == 2 && c->contacts[0].away == CAM_LAID_UP - 1);
+    campaign_hire(c, "IVY", 2);
+    campaign_lay_up(c, 0);
+
+    app.screen = SCR_CALLS;
+    app.cursor[SCR_CALLS] = 0;
+    CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+    CHECK(choose("KESTREL"));
+    CHECK(!c->squad[0].level && c->day == 2);
+    CHECK(choose("WAIT FOR KESTREL: 6 DAYS"));
+    CHECK(c->day == 8 && !c->contacts[0].away && c->contacts[1].away == 1);
+    CHECK(strstr(app.log[1], "KESTREL IS WELL AGAIN"));
+    CHECK(saved_matches());
+    CHECK(choose("WAIT FOR IVY: 1 DAY"));
+    CHECK(c->day == 9 && !c->contacts[1].away);
+    CHECK(!choose_quietly("WAIT FOR"));
+    CHECK(choose("KESTREL") && c->squad[0].level == 3);
+}
+
+/* Win the finale on this day, and read what the ledger makes of it. */
+static void win_it_all(uint8_t difficulty, uint16_t day)
+{
+    int i;
+
+    hub_ui_init(&app, SAVE, 21);
+    campaign_new(&app.c, "NEO", BJ_SKILL_CARRIER_STAB, difficulty, 21);
+    app.c.netrunner.level = CAM_FINALE_LEVEL;
+    app.c.story_done = CAM_ARCS - 1;
+    app.c.day = day;
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        campaign_hire(&app.c, "KESTREL", 5);
+    }
+    app.screen = SCR_FIXER;
+    app.fixer = STORY_ARCS[CAM_ARCS - 1].fixer;
+    CHECK(choose("/"));
+    CHECK(choose("TAKE THE JOB"));
+    go_in();
+    app.mission.m.phase = MIS_WON;
+    for (i = 0; i < 9 && app.mission.view != MV_TALLY; ++i) {
+        frames(400);
+        if (choose_quietly("DEBRIEF")) {
+            key(UI_OK);
+        }
+    }
+    CHECK(app.mission.tally.act_done == CAM_ARCS && app.c.day == day + 1);
+    app.mission.page = 1;
+    hub_ui_draw(&app);
+}
+
+/* The fewest days a win took is kept for each difficulty, beside the save. */
+static void test_best_win(void)
+{
+    remove(SAVE);
+    remove(SAVE ".cfg");
+    win_it_all(DIFF_NORMAL, 300);
+    CHECK(app.mission.best == 0 && app.best[DIFF_NORMAL] == 300);
+    win_it_all(DIFF_NORMAL, 310);                  /* slower: no change  */
+    CHECK(app.mission.best == 300 && app.best[DIFF_NORMAL] == 300);
+    win_it_all(DIFF_NORMAL, 41);
+    CHECK(app.mission.best == 300 && app.best[DIFF_NORMAL] == 41);
+    win_it_all(DIFF_HARD, 80);
+    CHECK(app.mission.best == 0);
+    hub_ui_init(&app, SAVE, 21);
+    CHECK(app.best[DIFF_NORMAL] == 41 && app.best[DIFF_HARD] == 80 &&
+          !app.best[DIFF_EASY] && !app.best[DIFF_CYBERPSYCHOSIS]);
+    CHECK(app.speed == 1 && app.window == WINDOW_DEF);
+    CHECK(choose("NEW GAME"));
+    app.cursor[SCR_CREATE] = 7;
+    CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+    remove(SAVE ".cfg");
+}
+
 /* Late in the game a driver has two perks and up to two flaws. The bar has
  * room for whoever turns up, and names both perks on the row. */
 static void test_bar_drivers(void)
@@ -1515,6 +1604,8 @@ int main(void)
     test_frame();
     test_bar_waits();
     test_bar_drivers();
+    test_recovery();
+    test_best_win();
     test_options();
     test_pad();
     test_random_play();

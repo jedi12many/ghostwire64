@@ -2359,8 +2359,10 @@ void mission_settle(const Mission *m, Campaign *c, Tally *out)
         out->new_district = hub_districts(c);
     }
 
-    /* Those laid up before are a job closer; whoever went down goes home. */
-    campaign_rest(c);
+    /* The night cools the heat a little, and those laid up are a day closer.
+     * Whoever went down goes home after that, with all their days to come. */
+    hub_drop_job(c);
+    hub_next_day(c);
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         out->was[i] = c->squad[i];
         if (c->squad[i].level && !c->squad[i].hp) {
@@ -2369,14 +2371,12 @@ void mission_settle(const Mission *m, Campaign *c, Tally *out)
         }
     }
 
-    /* Everyone is patched up, and the night cools the heat a little. */
+    /* Everyone else is patched up. */
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         if (c->squad[i].level) {
             c->squad[i].hp = campaign_max_hp(c->squad[i].level);
         }
     }
-    hub_drop_job(c);
-    hub_next_day(c);
 }
 
 #ifdef GW_OVERLAYS

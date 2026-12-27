@@ -70,6 +70,7 @@ typedef struct {
     Mission m;
     Tally tally;
     uint8_t page;        /* of the ledger, from 0                           */
+    uint16_t best;       /* days the best win took before this one, or 0    */
     Shell sh;            /* the minigame's pane                             */
     uint8_t view;        /* enum MissionView                                */
     uint8_t tab;         /* UI_MODE_*                                       */

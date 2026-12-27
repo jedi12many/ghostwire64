@@ -935,8 +935,8 @@ static void test_settle(void)
     CHECK(c.nuyen == 10000 + t.pay + t.vault - t.fixer - t.crew - t.driver -
                      t.medivac);
     CHECK(!c.job.active && c.day == 2 && c.contracts_won == 1);
-    /* Whoever went down has gone home, for two jobs, and the ledger still
-     * knows them. */
+    /* Whoever went down has gone home, for a week from today, and the ledger
+     * still knows them. */
     CHECK(t.laid == 2 && t.was[1].level == 3 && !c.squad[1].level);
     CHECK(campaign_knows(&c, t.was[1].name) &&
           c.contacts[0].away == CAM_LAID_UP);

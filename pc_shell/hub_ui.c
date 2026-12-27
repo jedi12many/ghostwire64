@@ -42,7 +42,7 @@ enum {
     A_NEW, A_LOAD, A_QUIT,
     A_TITLE_TRACK, A_SCANLINES, A_CURVE, A_BORDER, A_WINDOW, A_STYLE,
     A_HANDLE, A_SKILL, A_DIFFICULTY, A_START,
-    A_SLEEP, A_TITLE,
+    A_SLEEP, A_HEAL, A_TITLE,
     A_FIXER,                 /* arg: FIXER_*                                */
     A_OFFER,                 /* arg: offer slot, HUB_OFFERS = story         */
     A_ACCEPT, A_DROP, A_ROLL, A_PLANT, A_PLANT_AUTO,
@@ -444,6 +444,10 @@ static void build_create(HubApp *app, int selected)
     } else if (menu.row[selected].act == A_DIFFICULTY) {
         info(C_WHITE, "PAY, ENEMIES AND HACK DIFFICULTY");
         info(C_MGREY, "LEFT / RIGHT TO CHANGE");
+        if (app->best[app->difficulty]) {
+            info(C_LGREEN, "YOUR BEST WIN: %u DAYS",
+                 app->best[app->difficulty]);
+        }
     } else if (app->has_save) {
         info(C_LRED, "A NEW GAME REPLACES YOUR SAVED GAME.");
     }
@@ -517,10 +521,12 @@ static void build_phone(HubApp *app, int selected)
     }
 }
 
+/* The job being looked at, by whichever of the next two pages is up. */
+static MissionDef plan;
+
 static void build_fixer(HubApp *app, int selected)
 {
     const Campaign *c = &app->c;
-    static MissionDef m;
     uint8_t f = app->fixer, next = c->story_done;
     uint8_t answers = campaign_fixer_answers(c, f);
     uint8_t trusted = c->trust[f] >= campaign_fixer_needs(f);
@@ -588,9 +594,9 @@ static void build_fixer(HubApp *app, int selected)
             info(C_YELLOW, "STORY, SEC %u, %s", o.sec,
                  corp_name[o.corp]);
         } else {
-            procgen_generate_mission(&m, o.corp, o.sec, o.seed);
-            info(C_CYAN, "%s, %u ROOMS", objective_name[m.objective_type],
-                 m.room_count);
+            procgen_generate_mission(&plan, o.corp, o.sec, o.seed);
+            info(C_CYAN, "%s, %u ROOMS", objective_name[plan.objective_type],
+                 plan.room_count);
         }
         money_info(c, &o);
         if (c->job.active) {
@@ -606,7 +612,6 @@ static void build_brief(HubApp *app)
 {
     const Campaign *c = &app->c;
     const Offer *o = &app->offer;
-    static MissionDef m;
     char story[200];
     int i;
 
@@ -631,14 +636,14 @@ static void build_brief(HubApp *app)
         TEXT(C_LGREEN, "BONUS " YEN "%u%s%s", job->reward,
              job->prize[0] ? ", " : "", job->prize);
     } else {
-        procgen_generate_mission(&m, o->corp, o->sec, o->seed);
+        procgen_generate_mission(&plan, o->corp, o->sec, o->seed);
         set_title("CONTRACT");
         TEXT(C_WHITE, "BROKER     %s", hub_fixer_name(o->fixer));
         TEXT(C_WHITE, "TARGET     %s", corp_name[o->corp]);
-        TEXT(C_WHITE, "DISTRICT   %s", district_name[m.district_id]);
-        TEXT(C_WHITE, "OBJECTIVE  %s", objective_name[m.objective_type]);
-        TEXT(C_WHITE, "SECURITY   SEC %u, %u ROOMS", o->sec, m.room_count);
-        TEXT(C_WHITE, "VAULT      " YEN "%u OR LOOT", m.vault_bonus);
+        TEXT(C_WHITE, "DISTRICT   %s", district_name[plan.district_id]);
+        TEXT(C_WHITE, "OBJECTIVE  %s", objective_name[plan.objective_type]);
+        TEXT(C_WHITE, "SECURITY   SEC %u, %u ROOMS", o->sec, plan.room_count);
+        TEXT(C_WHITE, "VAULT      " YEN "%u OR LOOT", plan.vault_bonus);
     }
     if (c->job.active && !same_job(c, o)) {
         TEXT(C_YELLOW, "FINISH OR DROP YOUR JOB.");
@@ -1458,36 +1463,61 @@ static void driver_info(const Driver *d)
     info(C_MGREY, "TAKES %u%% OF THE PAY.", campaign_driver_rate(d));
 }
 
+/* Which contact is the next one well again, or how many there are if nobody is
+ * laid up. */
+static int next_well(const Campaign *c)
+{
+    int i, n = campaign_contacts(c), next = n;
+
+    for (i = 0; i < n; ++i) {
+        if (c->contacts[i].away &&
+            (next == n || c->contacts[i].away < c->contacts[next].away)) {
+            next = i;
+        }
+    }
+    return next;
+}
+
 static void build_calls(HubApp *app, int selected)
 {
     const Campaign *c = &app->c;
-    int i, n = campaign_contacts(c);
+    int i, n = campaign_contacts(c), next = next_well(c);
 
     set_title("MERCS YOU KNOW");
     if (!n) {
         TEXT(C_MGREY, "NO MERCS YET. ANYONE YOU LET GO, OR WHO GOES DOWN, "
              "IS IN HERE.");
     } else {
-        HEAD("  NAME   TRADE   LV");
+        HEAD("  NAME    TRADE    LV");
     }
     for (i = 0; i < n; ++i) {
         const Contact *k = &c->contacts[i];
 
         if (k->away) {
-            add(A_CALL, i, C_MGREY, "%-7.7sLAID UP %u", k->name, k->away);
+            add(A_CALL, i, C_MGREY, "%-7.7s OUT %u DAY%s", k->name,
+                k->away, k->away == 1 ? "" : "S");
         } else {
-            add(A_CALL, i, C_WHITE, "%-7.7s%-8s %u", k->name,
+            add(A_CALL, i, C_WHITE, "%-7.7s %-8s %u", k->name,
                 hub_specialty_name(campaign_specialty(k->name)), k->level);
         }
     }
     BLANK();
+    if (next < n) {
+        add(A_HEAL, 0, C_WHITE, "WAIT FOR %.7s: %u DAY%s",
+            c->contacts[next].name, c->contacts[next].away,
+            c->contacts[next].away == 1 ? "" : "S");
+    }
     BACK();
+    if (menu.row[selected].act == A_HEAL) {
+        info(C_WHITE, "TODAY'S JOBS WILL BE GONE.");
+    }
     if (menu.row[selected].act == A_CALL) {
         const Contact *k = &c->contacts[menu.row[selected].arg];
 
         if (k->away) {
-            info(C_LRED, "LAID UP FOR %u MORE JOB%s.", k->away,
+            info(C_LRED, "LAID UP FOR %u MORE DAY%s.", k->away,
                  k->away == 1 ? "" : "S");
+            info(C_MGREY, "A JOB TAKES A DAY TOO.");
         } else {
             info(C_WHITE, "%s", spec_what[campaign_specialty(k->name)]);
             info(C_WHITE, "HP %u  ATTACK +%u  CUT %u%%",
@@ -1832,9 +1862,16 @@ static uint8_t filed_track(uint8_t track)
          : track == BJ_SID_HANDSHAKE ? SID_TRACK_COBALT : track;
 }
 
+/* What the options file holds: the best wins come last, each as two numbers,
+ * since the C64 keeps a byte for each. */
+#define OPT_BEST 8
+#define OPT_COUNT (OPT_BEST + 2 * DIFF_COUNT)
+static unsigned filed[OPT_COUNT];
+
 static void save_options(const HubApp *app)
 {
-    unsigned v[8];
+    unsigned *v = filed;
+    uint8_t i;
 
     v[0] = app->difficulty;
     v[1] = filed_track(app->title_track);
@@ -1844,13 +1881,18 @@ static void save_options(const HubApp *app)
     v[5] = app->border;
     v[6] = app->window;
     v[7] = app->speed;
-    savefile_write_options(app->save_path, v, 8);
+    for (i = 0; i < DIFF_COUNT; ++i) {
+        v[OPT_BEST + 2 * i] = app->best[i] & 0xFFu;
+        v[OPT_BEST + 1 + 2 * i] = app->best[i] >> 8;
+    }
+    savefile_write_options(app->save_path, v, OPT_COUNT);
 }
 
 static void load_options(HubApp *app)
 {
-    unsigned v[8];
-    int got = savefile_read_options(app->save_path, v, 8);
+    unsigned *v = filed;
+    int got = savefile_read_options(app->save_path, v, OPT_COUNT);
+    uint8_t i;
 
     /* The first four are all an older file has. */
     if (got >= 4 && v[0] < DIFF_COUNT && v[1] < SID_TRACK_ALL &&
@@ -1866,8 +1908,12 @@ static void load_options(HubApp *app)
         app->border = (uint8_t)v[5];
         app->window = (uint8_t)v[6];
     }
-    if (got == 8 && v[7] < MU_SPEEDS) {
+    if (got >= 8 && v[7] < MU_SPEEDS) {
         app->speed = (uint8_t)v[7];
+    }
+    for (i = 0; got == OPT_COUNT && i < DIFF_COUNT; ++i) {
+        app->best[i] = (uint16_t)((v[OPT_BEST + 2 * i] & 0xFFu) |
+                                  (v[OPT_BEST + 1 + 2 * i] & 0xFFu) << 8);
     }
 }
 
@@ -1878,6 +1924,26 @@ static void save(HubApp *app)
     } else {
         say(app, "SAVE FAILED!");
     }
+}
+
+/* Let days go by, and say who is on their feet again. */
+static void wait_days(HubApp *app, uint8_t days)
+{
+    Campaign *c = &app->c;
+    uint8_t i;
+
+    /* Before the last night: those with a day to go are who comes back. */
+    while (--days) {
+        hub_next_day(c);
+    }
+    for (i = 0; i < campaign_contacts(c); ++i) {
+        if (c->contacts[i].away == 1) {
+            say(app, "%s IS WELL AGAIN.", c->contacts[i].name);
+        }
+    }
+    hub_next_day(c);
+    say(app, "DAY %u. NEW WORK, NEW FACES.", c->day);
+    save(app);
 }
 
 /* Report a shop action, and keep the game if it changed anything. */
@@ -2098,9 +2164,10 @@ static void activate(HubApp *app, const Row *r)
         }
         break;
     case A_SLEEP:
-        hub_next_day(c);
-        say(app, "DAY %u. NEW WORK, NEW FACES.", c->day);
-        save(app);
+        wait_days(app, 1);
+        break;
+    case A_HEAL:
+        wait_days(app, c->contacts[next_well(c)].away);
         break;
     case A_TITLE:
         save(app);
@@ -2413,6 +2480,15 @@ static void after_mission(HubApp *app, uint8_t view_before)
         if (t->act_done && t->act_done < CAM_ARCS) {
             say(app, "%s'S STORY IS DONE.",
                 hub_fixer_name(STORY_ARCS[t->act_done - 1].fixer));
+        }
+        if (t->act_done == CAM_ARCS) {
+            uint16_t *best = &app->best[app->c.difficulty];
+
+            app->mission.best = *best;
+            if (!*best || app->c.day <= *best) {
+                *best = (uint16_t)(app->c.day - 1);
+                save_options(app);
+            }
         }
         save(app);
     }
@@ -2860,7 +2936,8 @@ static int row_icon(const HubApp *app, const Row *r)
     switch (r->act) {
     case A_GO:        return place_icon(r->arg);
     case A_BACK:      return IC_BACK;
-    case A_SLEEP:     return IC_CLOCK;
+    case A_SLEEP:
+    case A_HEAL:      return IC_CLOCK;
     case A_TITLE:     return IC_DISK;
     case A_FIXER:     return r->color == C_YELLOW ? IC_STAR
                            : r->color == C_MGREY ? IC_CROSS : IC_JOBS;

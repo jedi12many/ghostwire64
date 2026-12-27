@@ -959,7 +959,7 @@ static void ledger_finds(const MissionUi *u, const Campaign *c)
     }
 }
 
-static void ledger_prize(const MissionUi *u)
+static void ledger_prize(const MissionUi *u, const Campaign *c)
 {
     const Tally *t = &u->tally;
     int y = 64;
@@ -1007,7 +1007,13 @@ static void ledger_prize(const MissionUi *u)
     }
     if (t->act_done == CAM_ARCS) {
         textf(2, y, C_YELLOW, "NEW COBALT LIBERATED.");
-        textf(2, y + 8, C_YELLOW, "CAMPAIGN COMPLETE.");
+        textf(2, y + 8, C_YELLOW, "CAMPAIGN COMPLETE");
+        textf(2, y + 16, C_YELLOW, "IN %u DAYS.", c->day - 1);
+        if (u->best && u->best < c->day) {
+            textf(2, y + 24, C_MGREY, "YOUR BEST: %u DAYS", u->best);
+        } else {
+            textf(2, y + 24, C_LGREEN, "A NEW BEST!");
+        }
     } else if (t->act_done) {
         textf(2, y, C_LGREEN, "%s'S STORY IS DONE.",
               hub_fixer_name(STORY_ARCS[t->act_done - 1].fixer));
@@ -1138,7 +1144,7 @@ static void draw_tally(const MissionUi *u, const Campaign *c)
         ledger_money(u, c);
     } else if (kind == PAGE_SPOILS) {
         ledger_vault(u);
-        ledger_prize(u);
+        ledger_prize(u, c);
     } else if (kind == PAGE_FINDS) {
         ledger_finds(u, c);
     } else {
