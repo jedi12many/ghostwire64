@@ -64,7 +64,7 @@ Every procedural or story mission targets one of the **4 Megacorporations**. The
    * *Cut & Specialty:* `10%` cut (lowest in the city!), offers high-risk corporate mainframe heists (`SEC LVL 5–10`) with rare `.SID` chips and `T4–T5` hardware rewards.
 
 ### 3.2 Shadow-Market & Garage Contacts
-* **SPARKY (`NPC_SPARKY`) — The Van Mechanic & Rig Welder:** Installs `SIGINT_DISH`, `TRUNK_MAINFRAME`, `FARADAY_HULL`, and `SALVAGE_LOOT_MULE` upgrades, and sells **Weapon Repair Kits (`¥350`)** to restore `JUNK -> WORN -> MINT`.
+* **SPARKY (`NPC_SPARKY`) — The Van Mechanic & Rig Welder:** Installs `SIGINT_DISH`, `TRUNK_MAINFRAME`, `FARADAY_HULL`, and `SALVAGE_LOOT_MULE` upgrades, and sells **Weapon Repair Kits (`¥350`)** to restore `JUNK -> FAIR -> MINT`.
 * **PATCH (`NPC_PATCH`) — The Cartridge & Software Piracy Dealer:** Sells quick-hack suites (`OPTIC_GLITCH`, `SERVO_LOCK`), counter-daemons, `AUTORUN.SH v2/v3`, and custom **Cyberdeck `.SID` Soundtrack Chips**.
 * **SLICK-RICK (`NPC_RICK`) — Recruitment Bartender:** Rotates the daily hire pool of Mercenaries (`LVL 1–5`) and three drivers, each showing one perk.
 
@@ -73,7 +73,7 @@ Every procedural or story mission targets one of the **4 Megacorporations**. The
 ## 4. Complete Master Equipment & Software Catalog
 
 ### 4.1 Cyberdecks (`T1`–`T5`)
-*(Condition `MINT / WORN / JUNK` modifies `1d20` roll by `0 / -1 / -3` + `1-in-8` glitch on `JUNK`, without reducing base `RAM`, `CPU`, or `Thrust`.)*
+*(Condition `MINT / FAIR / JUNK` modifies `1d20` roll by `0 / -1 / -3` + `1-in-8` glitch on `JUNK`, without reducing base `RAM`, `CPU`, or `Thrust`.)*
 
 | Tier | Cyberdeck Model | Base `RAM` | `CPU` | `PROG` | Thrust Cap | Daemon Slots | `MINT` Price |
 | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -92,7 +92,7 @@ Every procedural or story mission targets one of the **4 Megacorporations**. The
 | **`T4`** | **Smart-Carbine MK4** | `11` | `2` | `¥6,000` | **Subdermal Mesh** | `4` | `-1` Critical Hit DMG | `¥5,500` |
 | **`T5`** | **Rail-Lance Heavy** | `15` | `5` | `¥13,500` | **Mil-Spec Titan-Shell** | `5` | Immune to Suppression | `¥12,000` |
 
-*(Pricing by Condition: `MINT = 100%`, `WORN = 65%`, `JUNK = 35%`.)*
+*(Pricing by Condition: `MINT = 100%`, `FAIR = 65%`, `JUNK = 35%`.)*
 
 ### 4.3 Tactical Squad Consumables & Hardware
 * **EMP Pulse Grenade (`¥300`):** `12` EMP DMG (`1.5x` vs. Bots/Turrets) + Stuns robotic targets for `2` ticks.
@@ -101,7 +101,7 @@ Every procedural or story mission targets one of the **4 Megacorporations**. The
 * **Physical Breach-Tap Spike (`¥400`):** Unlocks the `50%` RAM quick-hack discount mid-mission on Air-Gapped runs.
 * **Squad Jammer Beacon (`¥550`):** Suppresses enemy turrets/bots for `2` ticks on Room entry without spending RAM.
 * **Breacher Auto-Splicer (`¥1,400` Reusable Gear):** Passive squad tool that strips `-2 Armor` off robotic enemies on hit.
-* **Weapon/Deck Repair Kit (`¥350`):** Upgrades any item one condition step (`JUNK -> WORN` or `WORN -> MINT`).
+* **Weapon/Deck Repair Kit (`¥350`):** Upgrades any item one condition step (`JUNK -> FAIR` or `FAIR -> MINT`).
 
 ### 4.4 Vehicles & Hacking Rigs
 * **Chassis:** `T1 Rust-Bucket Sedan` (`1` Mod Slot, `¥0` Starter) -> `T2 Reinforced Cargo Van` (`2` Mod Slots, `¥3,500`) -> `T3 Stealth Command Van` (`3` Mod Slots, `¥9,000`) -> `T4 Armored APC` (`4` Mod Slots, `¥18,000`).
@@ -134,7 +134,7 @@ Interleaved between randomized procedural contracts, unlocking each Story Missio
 * **Broker:** Mr. Zero (`DIST_04` — Omni-Bank Sub-Basement Vault).
 * **Plot:** Every trail leads to Omni-Bank's algorithmic boardroom—"The Ledger"—which has been funding both Vanguard's wetware program and Aether-Synth's mind-control grid. Breach the sub-basement cold-storage vault to steal the master slush-fund keys.
 * **Special Rule (`AIR_GAPPED_CORE`):** The inner vault is physically air-gapped (`Step 2` Pre-Scout only maps Rooms 1–2; Room 3 requires either a **Physical Breach-Tap Spike** or raw RAM muscle against a `Tier 4` `Oni War-Mech`!).
-* **Reward:** `¥26,000` + **`GHOST_DUB.SID`** + `T4 Black-Box Pro` (Worn).
+* **Reward:** `¥26,000` + **`GHOST_DUB.SID`** + `T4 Black-Box Pro` (Fair).
 
 ### **ACT V (`SEC LVL 10` — Cred `100`): "GHOSTWIRE // OVERRIDE"**
 * **Broker:** All Fixers United (`DIST_04` — The Spire Orbital Tether).
@@ -176,7 +176,7 @@ When generating a room for `(corp_id, sec_level)`, the generator picks enemies e
 ### 6.3 Procedural Loot & Objective Table
 Each generated contract rolls **1 Primary Objective** (`DATA_SIPHON`, `SERVER_SABOTAGE`, `HOSTAGE_EXTRACT`, or `ASSET_HEIST`) and **1 Vault Loot Drop** in the final room (`[CPU]` Vault Rack):
 * **`60%` Nuyen Paydata Cache:** Awards the tier's `Vault Bonus ¥` (`1.5x` if target is `OMNIBANK`).
-* **`25%` Salvaged Hardware Drop:** Drops a random Weapon, Armor, or Cyberdeck of `tier = clamp((sec_level + 1) / 2, 1, 5)` with condition rolled as `60% WORN`, `30% JUNK`, `10% MINT` (giving players exciting free gear they can use right away or repair with Sparky!).
+* **`25%` Salvaged Hardware Drop:** Drops a random Weapon, Armor, or Cyberdeck of `tier = clamp((sec_level + 1) / 2, 1, 5)` with condition rolled as `60% FAIR`, `30% JUNK`, `10% MINT` (giving players exciting free gear they can use right away or repair with Sparky!).
 * **`15%` Rare Software / `.SID` ROM:** Drops a collectible `.SID` soundtrack chip (`BLACK_ICE`, `ZERO_COOL`, `GHOST_DUB`) or an upgraded quick-hack / counter-daemon ROM!
 
 ### 6.4 Compact C99 Data Structures (`procgen.h` — `cc65`-Ready)
@@ -231,7 +231,7 @@ typedef struct {
     MissionRoom rooms[4];
     uint16_t    base_pay;
     uint16_t    vault_bonus;
-    uint8_t     loot_drop_type;   /* 0 = Extra Nuyen, 1 = Worn/Junk Gear, 2 = .SID / Software ROM */
+    uint8_t     loot_drop_type;   /* 0 = Extra Nuyen, 1 = Fair/Junk Gear, 2 = .SID / Software ROM */
     uint8_t     loot_item_id;
 } MissionDef;
 
@@ -246,5 +246,5 @@ void procgen_generate_mission(MissionDef *out_mission, uint8_t corp_id, uint8_t 
 ## 7. Recommended Build Order for Phase 2
 1. **Step 1 (`procgen.h` / `procgen.c`):** Implement `procgen_generate_mission()` and test printing 10 sample contracts across `LVL 1` through `LVL 10` to verify corp themes, enemy rank caps, and payout curves.
 2. **Step 2 (`campaign.h` / `campaign.c`):** Build the persistent `PlayerCompany`, `Runner` roster, `Cyberdeck`, and `Vehicle` structs with binary save/load.
-3. **Step 3 ("The Dead Drop" Hub UI):** Wire the 40-column Fixer Contract Board, Shadow-Market (`MINT/WORN/JUNK`), Sparky's Garage, and Patch's `.SID` & Daemon shop.
+3. **Step 3 ("The Dead Drop" Hub UI):** Wire the 40-column Fixer Contract Board, Shadow-Market (`MINT/FAIR/JUNK`), Sparky's Garage, and Patch's `.SID` & Daemon shop.
 4. **Step 4 (`mission.c` + `bit_jumper`):** Connect the procedural `MissionDef` straight into our turn-based combat engine and Milestone C `Bit Jumper` module!

@@ -185,7 +185,7 @@
                 <div class="text-[#9f9f9f] text-sm">Deck Condition:</div>
                 <select id="rig-deck-cond" class="w-full bg-[#0d0b1f] text-[#bfce72] border border-[#7869c4] rounded px-2 py-1">
                   <option value="0" selected>MINT (0 / No Glitch)</option>
-                  <option value="1">WORN (-1 d20)</option>
+                  <option value="1">FAIR (-1 d20)</option>
                   <option value="2">JUNK (-3 d20 / Glitch)</option>
                 </select>
               </div>
@@ -227,7 +227,7 @@
                 <div class="text-[#9f9f9f] text-sm">Squad Gear Cond:</div>
                 <select id="rig-gear-cond" class="w-full bg-[#0d0b1f] text-[#bfce72] border border-[#7869c4] rounded px-2 py-1">
                   <option value="0" selected>MINT (0 / No Jam)</option>
-                  <option value="1">WORN (-1 d20)</option>
+                  <option value="1">FAIR (-1 d20)</option>
                   <option value="2">JUNK (-3 d20 / Jam)</option>
                 </select>
               </div>
@@ -417,7 +417,7 @@
 
     const COND_MODS = {
       0: { label: 'MINT', roll:  0, jam: 0.000 },
-      1: { label: 'WORN', roll: -1, jam: 0.000 },
+      1: { label: 'FAIR', roll: -1, jam: 0.000 },
       2: { label: 'JUNK', roll: -3, jam: 0.125 } // 1-in-8 hardware glitch/jam
     };
 
@@ -1040,7 +1040,7 @@
         { label: 'WHEELMAN: FLAKY ROOKIE + STOCK SEDAN', tier: 3, deckCond: 0, gearCond: 0, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'avg', wheelman: 'flaky', vanMod: 'none' },
         { label: 'ROOKIE LEARNING CURVE (T1)', tier: 1, deckCond: 1, gearCond: 0, squadLvl: 1, squadGear: 1, preset: 'random', skill: 'rookie' },
         { label: 'AUTORUN.SH MGMT MODE (T3)', tier: 3, deckCond: 0, gearCond: 0, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'autorun' },
-        { label: 'WORN BUDGET RIG (T3 WORN ALL)', tier: 3, deckCond: 1, gearCond: 1, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'avg' },
+        { label: 'FAIR BUDGET RIG (T3 FAIR ALL)', tier: 3, deckCond: 1, gearCond: 1, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'avg' },
         { label: 'JUNK GEAR + ACE SKILL (T3 JUNK)', tier: 3, deckCond: 2, gearCond: 2, squadLvl: 3, squadGear: 3, preset: 'random', skill: 'ace' },
         { label: 'HANDS-OFF ZERO-HACK (T4 MINT)', tier: 4, deckCond: 0, gearCond: 0, squadLvl: 4, squadGear: 4, preset: 'airgap', skill: 'none' },
         { label: 'PAYROLL: SKELETON 3x ROOKIE (24%)', tier: 4, deckCond: 0, gearCond: 0, squadLvl: 1, squadGear: 3, preset: 'random', skill: 'ace', squadMix: 'skeleton' },

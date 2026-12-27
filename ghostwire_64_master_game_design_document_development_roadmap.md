@@ -13,7 +13,7 @@
 
 ### The 5-Step Contract Loop
 1. **Step 1 — "The Dead Drop" Hub & Approach:**
-   * Hire runners & a Wheelman from **Slick-Rick**, buy/upgrade `MINT / WORN / JUNK` gear at the Shadow-Market, repair damaged gear at **Sparky's Garage**, slot Cyberdeck daemons & `.SID` tracks with **Patch**, and accept procedural or 5-Act Story contracts from **Vex (`15%`)**, **Mama Zera (`18%`, `-25%` Medivac)**, or **Mr. Zero (`10%`)**.
+   * Hire runners & a Wheelman from **Slick-Rick**, buy/upgrade `MINT / FAIR / JUNK` gear at the Shadow-Market, repair damaged gear at **Sparky's Garage**, slot Cyberdeck daemons & `.SID` tracks with **Patch**, and accept procedural or 5-Act Story contracts from **Vex (`15%`)**, **Mama Zera (`18%`, `-25%` Medivac)**, or **Mr. Zero (`10%`)**.
    * **Active Wheelman & Van Relay:** Your getaway vehicle parks curbside as an RF command post—applying Driver Perks (and whatever flaws have shown) and Van Hacking Rigs (`SIGINT_DISH`, `TRUNK_MAINFRAME`, `FARADAY_HULL`).
 2. **Step 2 — Curbside Pre-Mission Scout (`Bit Jumper` or `AUTORUN.SH`):**
    * Jack into the target's outer subnet before breaching the building.
@@ -28,7 +28,7 @@
      * `SERVO_LOCK.BIN` (`10 MU` / `5 MU` mapped): Freezes robotic sentries & `Oni War-Mechs` (`0` Dodge, `+2` Hit bonus) for 2 ticks.
    * **Tactical Consumables & Anti-Tech Hardware:** `EMP Pulse Grenades`, `Thermal-Melter Frag Grenades`, `Portable RAM Batteries (+10 MU)`, `Physical Breach-Tap Spikes` (mid-run subnet tap for air-gapped entries), and `Squad Jammer Beacons` + `Breacher Auto-Splicers` (`-2` Robot Armor) for low-hacking muscle builds.
 4. **Step 5 — Extraction, Payroll & After-Action:**
-   * Extract to the van, resolve Fixer cut, **Squad Payroll** (capped at `75%` max revenue share so veteran squads stay profitable; `Salvage Loot-Mule` drone recovers `50%` vault paydata for non-hacker squads), `[CPU]` Vault loot drops (Nuyen, salvaged `WORN/JUNK` hardware, or rare `.SID` / daemon ROMs), Medivac/Trauma fees, and XP progression.
+   * Extract to the van, resolve Fixer cut, **Squad Payroll** (capped at `75%` max revenue share so veteran squads stay profitable; `Salvage Loot-Mule` drone recovers `50%` vault paydata for non-hacker squads), `[CPU]` Vault loot drops (Nuyen, salvaged `FAIR/JUNK` hardware, or rare `.SID` / daemon ROMs), Medivac/Trauma fees, and XP progression.
 
 ---
 
@@ -60,10 +60,10 @@ Calibrated via Monte Carlo simulation (`ghostwire_64_sim_harness.html`) to maint
 
 ## 4. Unified Equipment, Condition & Economy Rules
 
-### 4.1 Unified `MINT / WORN / JUNK` Condition System (All Gear)
-Condition applies uniformly across **Cyberdecks, Weapons, and Armor** without reducing base hardware stats (`RAM`, `CPU`, `Thrust Capacitor`, `Weapon DMG`, or `Armor`). Instead, worn/junk gear introduces `d20` roll noise and hardware glitch/jam risk (and can be restored one step at **Sparky's Garage** using a `¥350` **Repair Kit**):
+### 4.1 Unified `MINT / FAIR / JUNK` Condition System (All Gear)
+Condition applies uniformly across **Cyberdecks, Weapons, and Armor** without reducing base hardware stats (`RAM`, `CPU`, `Thrust Capacitor`, `Weapon DMG`, or `Armor`). Instead, fair/junk gear introduces `d20` roll noise and hardware glitch/jam risk (and can be restored one step at **Sparky's Garage** using a `¥350` **Repair Kit**):
 * **`MINT` (`100%` Market Price):** `0` roll modifier, `0%` glitch/jam risk.
-* **`WORN` (`~65%` Market Price):** **`-1`** to `1d20` checks, `0%` glitch/jam risk.
+* **`FAIR` (`~65%` Market Price):** **`-1`** to `1d20` checks, `0%` glitch/jam risk.
 * **`JUNK` (`~35%` Market Price):** **`-3`** to `1d20` checks + **`1-in-8` (`12.5%`) hardware glitch/jam chance** (jams a weapon attack for 1 tick, or shorts a cyberdeck during a hack for `+8%` Trace noise / `40`-frame daemon stall).
 
 ### 4.2 Gear Tiers (`T1`–`T5`) & Anti-Armor Scaling
@@ -124,7 +124,7 @@ Your getaway vehicle acts as an active **Electronic Warfare & RF Relay Command P
 ### Phase 1: Standalone `bit_jumper` Engine *(Completing Milestone C)*
 * **[DONE] Milestone 1A:** Pure integer C99 `26x19` square-wave generator, auto-run physics, `.BIN` goal, and SDL2 PC shell.
 * **[DONE] Milestone 1B:** `UP` Jet-Thrust Capacitor, `FIRE` Attack Program, `DOWN/LEFT/RIGHT` Counter-Daemons, and 5-Attack Sys-Op AI.
-* **[IN PROGRESS] Milestone 1C:** 3-voice `.SID` soundtrack engine (`sid_audio.c`), unified `MINT/WORN/JUNK` `d20` + `1-in-8` glitch rules, `SAFE_TRACE.SYS`, `[A] AUTORUN.SH`, and `BitJumperResult` tabletop resolution.
+* **[IN PROGRESS] Milestone 1C:** 3-voice `.SID` soundtrack engine (`sid_audio.c`), unified `MINT/FAIR/JUNK` `d20` + `1-in-8` glitch rules, `SAFE_TRACE.SYS`, `[A] AUTORUN.SH`, and `BitJumperResult` tabletop resolution.
 
 ### Phase 2: Procedural Mission Generator, Campaign State & "The Dead Drop" Hub (`core/` + `pc_shell/`)
 * **Milestone 2A — Procedural Mission Generator (`procgen.h` / `procgen.c`):**
@@ -133,13 +133,13 @@ Your getaway vehicle acts as an active **Electronic Warfare & RF Relay Command P
   * Define pure C99 structs for `PlayerCompany` (Nuyen, Street Cred, Heat/Trace, Difficulty Tier, Story Act progress), `Runner` roster (Stats, XP/Level `1–5`, Payroll %, Equipped Weapon/Armor + Condition), `Cyberdeck` (Tier `1–5`, Condition, Slotted Daemons, Installed `.SID` track), and `Vehicle` (Chassis Tier `T1–T4`, Wheelman Perk/Mishap state, Roof/Trunk Mods).
   * Implement binary deterministic save/load (`savegame.dat` on PC / C64 disk/REU snapshot).
 * **Milestone 2C — "The Dead Drop" Hub & Shadow-Market UI:**
-  * Build the 40-column VIC-II styled Hub screen: Fixer Contract Board (**Vex**, **Mama Zera**, **Mr. Zero** + Story Acts I–V), Shadow-Market (`MINT/WORN/JUNK` gear & ordinances), **Sparky's Garage** (Van mods & Repair Kits), **Patch's Software Stall** (`.SID` chips & daemons), and **Slick-Rick's** mercenary/wheelman hiring board.
+  * Build the 40-column VIC-II styled Hub screen: Fixer Contract Board (**Vex**, **Mama Zera**, **Mr. Zero** + Story Acts I–V), Shadow-Market (`MINT/FAIR/JUNK` gear & ordinances), **Sparky's Garage** (Van mods & Repair Kits), **Patch's Software Stall** (`.SID` chips & daemons), and **Slick-Rick's** mercenary/wheelman hiring board.
 
 ### Phase 3: Tactical Mission Engine & `Bit Jumper` Integration
 * **Milestone 3A — Room-by-Room Combat, Story Rules & Live Quick-Hack Engine (`mission.h` / `mission.c`):**
   * Implement the 5-Step Contract Loop, Wheelman curbside perk/mishap check, Step 2 `Bit Jumper` invocation (`BitJumperConfig` -> `BitJumperResult`), turn-based room combat (`1d20` attack/defense, Cover/Flanking, Armor piercing, `IFF_FLIP`, `OPTIC_GLITCH`, `SERVO_LOCK`, Tactical Ordinances), and the 5 Story Act special rules (`TIMED_SWEEP`, `LIVE_UPLINK_DEFENSE`, `VIP_ESCORT`, `AIR_GAPPED_CORE`, `MULTI_PHASE_BOSS`).
 * **Milestone 3B — After-Action Ledger, Loot Drops & Campaign Progression:**
-  * Wire contract payouts, `75%` payroll cap math, `Salvage Loot-Mule` vault recovery, `[CPU]` Vault loot drops (Nuyen, `WORN/JUNK` hardware, `.SID` ROMs), XP leveling, and Heat/Trace decay between runs.
+  * Wire contract payouts, `75%` payroll cap math, `Salvage Loot-Mule` vault recovery, `[CPU]` Vault loot drops (Nuyen, `FAIR/JUNK` hardware, `.SID` ROMs), XP leveling, and Heat/Trace decay between runs.
 
 ### Phase 4: Polish, Balance Verification & C64 Native Hardware Build (`cc65`)
 * **Milestone 4A — PC Shell Polish & Full Campaign Playtest:**
