@@ -6,6 +6,7 @@
 #   make balance    mission win rates by security level
 #   make campaign   a bot plays whole campaigns on every difficulty
 #   make test       generator, campaign, hub, save and mission tests
+#   make web        the browser version, in build/web (see README)
 #   make contracts  print ten sample contracts
 #   make check6502  compile for the C64 and compare PC runs with sim65
 #   make clean
@@ -40,7 +41,7 @@ HEADERS  = pc_shell/hud.h pc_shell/scene.h pc_shell/portrait.h pc_shell/crt.h co
            pc_shell/savefile.h pc_shell/hub_ui.h pc_shell/title.h $(GFXDIR)/gfx.h \
            $(BJ)/sid_audio.h $(GFXDIR)/sid_synth.h
 
-.PHONY: all run debug test balance campaign contracts check6502 clean
+.PHONY: all web run debug test balance campaign contracts check6502 clean
 
 all: build/deaddrop.exe
 
@@ -61,6 +62,24 @@ build/test_hub.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) tests/test_hub.c $(
 
 build/deaddrop.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) $(SOUND) pc_shell/crt.c pc_shell/hub_main.c $(HEADERS) | build
 	$(CC) $(CFLAGS) -I$(RAYLIB)/include $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) $(SOUND) pc_shell/crt.c pc_shell/hub_main.c -o $@ $(LDLIBS)
+
+# The browser version. EMCC is Emscripten's compiler.
+EMCC    = emcc
+RAYWEB  = bit_jumper/third_party/raylib/raylib-6.2_webassembly
+WEBID  := $(shell git rev-parse --short HEAD)
+WEBSRC  = $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) $(SOUND) pc_shell/crt.c \
+          pc_shell/web.c pc_shell/hub_main.c
+
+web: build/web/index.html
+
+build/web: | build
+	mkdir "build/web"
+
+build/web/index.html: $(WEBSRC) $(HEADERS) pc_shell/web.h web/shell.html | build/web
+	$(EMCC) $(CFLAGS) -DPLATFORM_WEB -DGW_BUILD=$(WEBID) -I$(RAYWEB)/include \
+	  $(WEBSRC) $(RAYWEB)/lib/libraylib.web.a -o $@ --shell-file web/shell.html \
+	  -sUSE_GLFW=3 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2 \
+	  -sINITIAL_MEMORY=64MB -sSTACK_SIZE=1MB -sENVIRONMENT=web -sEXPORTED_RUNTIME_METHODS=HEAPF32
 
 run: build/deaddrop.exe
 	$(CURDIR)/build/deaddrop.exe

@@ -6,7 +6,12 @@
 #define BOW_Y 0.020f
 
 static const char *glass =
+#ifdef __EMSCRIPTEN__
+    "#version 300 es\n"
+    "precision highp float;\n"
+#else
     "#version 330\n"
+#endif
     "in vec2 fragTexCoord;\n"
     "in vec4 fragColor;\n"
     "out vec4 finalColor;\n"
@@ -75,6 +80,9 @@ void crt_draw(Texture2D picture, Rectangle dst, int scale, float dark,
     Vector2 origin = { 0, 0 };
     int i;
 
+    if (scale < 2) {                  /* no room for lines between rows */
+        dark = 0.0f;
+    }
     if (ready) {
         float thin = 1.0f / (float)scale;
         float rows = (float)picture.height;

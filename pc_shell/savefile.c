@@ -2,6 +2,10 @@
 
 #include <stdio.h>
 
+#ifdef __EMSCRIPTEN__
+#include "web.h"
+#endif
+
 int savefile_write(const char *path, const Campaign *c)
 {
     uint8_t buf[CAM_SAVE_MAX];
@@ -28,6 +32,9 @@ int savefile_write(const char *path, const Campaign *c)
     if (!ok) {
         remove(temp);
     }
+#ifdef __EMSCRIPTEN__
+    ok = ok && web_keep(path);
+#endif
     return ok;
 }
 
@@ -63,6 +70,14 @@ void savefile_write_options(const char *path, const unsigned *v, int n)
             fprintf(f, i + 1 < n ? "%u " : "%u\n", v[i]);
         }
         fclose(f);
+#ifdef __EMSCRIPTEN__
+        {
+            char name[280];
+
+            snprintf(name, sizeof name, "%s.cfg", path);
+            web_keep(name);
+        }
+#endif
     }
 }
 

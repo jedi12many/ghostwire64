@@ -29,6 +29,16 @@
 #include "sid_audio.h"
 #include "sid_synth.h"
 
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+
+#include "web.h"
+
+#define ZOOM_MAX 12
+#define AS_TEXT(x) #x
+#define TEXT_OF(x) AS_TEXT(x)
+#endif
+
 #define AUDIO_FRAMES 1536      /* about 35 ms a buffer                     */
 #define BORDER_X 16            /* the Commodore border, in picture pixels  */
 #define BORDER_Y 14
@@ -38,6 +48,11 @@
 static const int scan_alpha[SCAN_COUNT] = { 0, 82, 150 };
 
 static HubApp app;
+static int zoom;               /* window pixels to a pixel of the picture  */
+static int bordered, sound;
+static SidSynth synth;
+static AudioStream stream;
+static Texture2D screen;
 
 /* Called by the synth fifty times a second of audio. */
 static void audio_frame(void)
@@ -267,7 +282,7 @@ static void pad_on_job(void)
 static int pointed(int *x, int *y)
 {
     Vector2 at = GetMousePosition();
-    float scale = (float)app.window;
+    float scale = (float)zoom;
     float u = (at.x - (app.border ? BORDER_X : 0) * scale) /
               (SCREEN_W * scale);
     float v = (at.y - (app.border ? BORDER_Y : 0) * scale) /
@@ -350,18 +365,33 @@ static void read_input(void)
     }
 }
 
+/* The window follows the options, or in a browser the page. */
 static void fit_window(void)
 {
-    SetWindowSize((SCREEN_W + (app.border ? 2 * BORDER_X : 0)) * app.window,
-                  (SCREEN_H + (app.border ? 2 * BORDER_Y : 0)) * app.window);
+    int w = SCREEN_W + (app.border ? 2 * BORDER_X : 0);
+    int h = SCREEN_H + (app.border ? 2 * BORDER_Y : 0);
+#ifdef __EMSCRIPTEN__
+    int want = web_zoom(w, h, ZOOM_MAX);
+#else
+    int want = app.window;
+#endif
+
+    if (want != zoom || app.border != bordered) {
+        zoom = want;
+        bordered = app.border;
+        SetWindowSize(w * zoom, h * zoom);
+    }
+#ifdef __EMSCRIPTEN__
+    web_fit(w * zoom, h * zoom);       /* the page's own zoom may change */
+#endif
 }
 
 /* Put the framebuffer in the window: the border round it, then the tube. */
-static void present(Texture2D screen)
+static void present(void)
 {
     static Color pixels[SCREEN_W * SCREEN_H];
     const uint8_t *edge = gfx_palette[hub_ui_border(&app) & 15];
-    int scale = app.window;
+    int scale = zoom;
     Rectangle picture = {
         (float)((app.border ? BORDER_X : 0) * scale),
         (float)((app.border ? BORDER_Y : 0) * scale),
@@ -380,15 +410,56 @@ static void present(Texture2D screen)
     EndDrawing();
 }
 
+/* One sixtieth of a second, or a few of them if the last came late. */
+static void run(int ticks)
+{
+    static int16_t audio[AUDIO_FRAMES];
+    static uint8_t playing = BJ_SID_SFX_ONLY;
+
+    if (IsKeyPressed(KEY_F2)) {
+        hub_ui_next_window(&app);
+    }
+    fit_window();
+    read_input();
+    read_pad();
+    while (ticks--) {
+        hub_ui_tick(&app);
+    }
+    if (sound && wanted_track() != playing) {
+        playing = wanted_track();
+        sid_audio_set_track(playing);
+    }
+    while (sound && IsAudioStreamProcessed(stream)) {
+        sid_synth_render(&synth, audio, AUDIO_FRAMES, audio_frame);
+        UpdateAudioStream(stream, audio, AUDIO_FRAMES);
+    }
+    present();
+}
+
+#ifdef __EMSCRIPTEN__
+/* The browser calls as often as its screen is drawn, which may be 144 times a
+ * second or 30. The game always runs at 60. */
+static void on_frame(void)
+{
+    static double last, owed;
+    double now = emscripten_get_now();
+    int ticks;
+
+    owed += last ? (now - last) * 60.0 / 1000.0 : 1.0;
+    last = now;
+    ticks = (int)(owed + 0.1);         /* a hair early is on time */
+    if (ticks < 1) {
+        return;                        /* keys pressed wait for the next */
+    }
+    owed -= ticks;
+    run(ticks > 4 ? 4 : ticks);        /* back from another tab */
+}
+#endif
+
 int main(int argc, char **argv)
 {
     const char *save = SAVEFILE_NAME, *keys = 0, *shot = 0;
-    static SidSynth synth;
-    static int16_t audio[AUDIO_FRAMES];
-    int debug = 0, mute = 0, sound = 0, scale, bordered, i;
-    uint8_t playing = BJ_SID_SFX_ONLY;
-    AudioStream stream = { 0 };
-    Texture2D screen;
+    int debug = 0, mute = 0, i;
     Image blank;
 
     for (i = 1; i < argc; ++i) {
@@ -411,6 +482,10 @@ int main(int argc, char **argv)
     }
 
     SetTraceLogLevel(LOG_WARNING);
+#ifdef __EMSCRIPTEN__
+    web_fetch(SAVEFILE_NAME);
+    web_fetch(SAVEFILE_NAME ".cfg");
+#endif
     hub_ui_init(&app, save, shot ? 64 : (uint16_t)time(0));
     app.debug = (uint8_t)debug;
     if (keys) {
@@ -422,8 +497,7 @@ int main(int argc, char **argv)
 
     InitWindow(SCREEN_W * app.window, SCREEN_H * app.window,
                "GHOSTWIRE//64 - THE DEAD DROP");
-    scale = app.window;
-    bordered = 0;
+    zoom = 0;                         /* not fitted yet */
     crt_load();
     SetExitKey(KEY_NULL);             /* Esc goes back, it does not quit */
     SetTargetFPS(60);
@@ -444,27 +518,12 @@ int main(int argc, char **argv)
         PlayAudioStream(stream);
     }
 
+#ifdef __EMSCRIPTEN__
+    web_ready(TEXT_OF(GW_BUILD));
+    emscripten_set_main_loop(on_frame, 0, 1);          /* does not return */
+#endif
     while (!WindowShouldClose() && !app.quit) {
-        if (IsKeyPressed(KEY_F2)) {
-            hub_ui_next_window(&app);
-        }
-        if (app.window != scale || app.border != bordered) {
-            scale = app.window;
-            bordered = app.border;
-            fit_window();
-        }
-        read_input();
-        read_pad();
-        hub_ui_tick(&app);
-        if (sound && wanted_track() != playing) {
-            playing = wanted_track();
-            sid_audio_set_track(playing);
-        }
-        while (sound && IsAudioStreamProcessed(stream)) {
-            sid_synth_render(&synth, audio, AUDIO_FRAMES, audio_frame);
-            UpdateAudioStream(stream, audio, AUDIO_FRAMES);
-        }
-        present(screen);
+        run(1);
     }
 
     if (sound) {

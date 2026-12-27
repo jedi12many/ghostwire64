@@ -1,9 +1,16 @@
 # Downloads the Raylib build the Makefile links against. Run once per clone.
+# With -Web, the one for the browser version instead.
+param([switch]$Web)
 $ErrorActionPreference = 'Stop'
 
 $name = 'raylib-6.2_win64_mingw-w64'
 $url = "https://github.com/raysan5/raylib/releases/download/6.2/$name.zip"
 $sha256 = '48ba378d100fe7e13fc2c35d708764b855b815596f3b0a31746e37259283961f'
+if ($Web) {
+    $name = 'raylib-6.2_webassembly'
+    $url = "https://github.com/raysan5/raylib/releases/download/6.2/$name.zip"
+    $sha256 = '5f77e0cc3f92de2c932e8b69c0b5adfe6d4afde1d313ee075133a5a3ca92e76c'
+}
 
 $dir = Join-Path $PSScriptRoot 'third_party\raylib'
 $zip = Join-Path $dir "$name.zip"

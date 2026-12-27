@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GHOSTWIRE // 64</title>
+<meta name="description" content="A cyberpunk crew-and-hacking RPG in the style of the Commodore 64. Play it in the browser.">
+<style>
+:root {
+  --night: #0b0b14; --edge: #352879; --blue: #6c5eb5; --cyan: #70cfd6;
+  --yellow: #d9e27a; --text: #d5d5e2; --dim: #9a9ab0;
+}
+* { box-sizing: border-box; }
+html { background: var(--night); color-scheme: dark; }
+body { margin: 0; color: var(--text); font: 16px/1.55 ui-monospace, Consolas, "Courier New", monospace; }
+#screen {
+  height: calc(100vh - 3.5rem); height: calc(100dvh - 3.5rem); min-height: 200px;
+  display: flex; align-items: center; justify-content: center; position: relative;
+  background: #000; overflow: hidden; touch-action: manipulation;
+}
+canvas { display: block; image-rendering: pixelated; outline: none; visibility: hidden; }
+.running canvas { visibility: visible; }
+#notice { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; padding: 1rem; color: var(--cyan); }
+.running #notice { display: none; }
+#bar {
+  min-height: 3.5rem; padding: .5rem 1rem; display: flex; flex-wrap: wrap; gap: .25rem 1.5rem;
+  align-items: center; justify-content: center; border-top: 2px solid var(--edge); font-size: .9rem; color: var(--dim);
+}
+kbd { font: inherit; color: var(--yellow); }
+a { color: var(--cyan); }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--yellow); outline-offset: 2px; }
+main { max-width: 44rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
+h1 { color: #fff; font-size: 1.5rem; margin: 0 0 .5rem; }
+h2 { color: var(--cyan); font-size: 1.05rem; margin: 2rem 0 .5rem; }
+p { margin: .5rem 0; }
+ol { padding-left: 1.5rem; margin: .5rem 0; }
+li { margin: .35rem 0; }
+table { border-collapse: collapse; width: 100%; }
+td { padding: .35rem 1rem .35rem 0; border-bottom: 1px solid #25253a; vertical-align: top; }
+td:first-child { white-space: nowrap; color: var(--yellow); }
+#touch { display: none; }
+@media (pointer: coarse) {
+  #screen { height: 62.5vw; max-height: calc(100dvh - 9.5rem); min-height: 200px; }
+  #bar { display: none; }
+  #touch { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding: .75rem; user-select: none; -webkit-user-select: none; }
+  #touch div { display: flex; flex: 4; gap: .5rem; }
+  #touch div + div { flex: 2; }
+  #touch button {
+    flex: 1 1 3.25rem; min-width: 2.5rem; height: 3.5rem; padding: 0 .25rem; font: inherit; font-size: 1.1rem; color: var(--cyan); background: #16162a;
+    border: 2px solid var(--edge); border-radius: .4rem; touch-action: none;
+  }
+  #touch button.down { background: var(--yellow); color: #000; }
+}
+@media (pointer: coarse) and (orientation: landscape) { #screen { height: calc(100dvh - 5rem); max-height: none; } }
+</style>
+</head>
+<body>
+<div id="screen">
+  <canvas id="canvas" tabindex="-1" aria-label="The game GHOSTWIRE // 64" oncontextmenu="event.preventDefault()"></canvas>
+  <div id="notice" role="status">CARRIER DETECTED. LOADING...</div>
+</div>
+<div id="touch" aria-label="Game controls">
+  <div><button data-key="ArrowLeft" aria-label="Left">&#9664;</button><button data-key="ArrowUp" aria-label="Up">&#9650;</button><button data-key="ArrowDown" aria-label="Down">&#9660;</button><button data-key="ArrowRight" aria-label="Right">&#9654;</button></div>
+  <div><button data-key="Escape">BACK</button><button data-key="Enter">OK</button></div>
+</div>
+<div id="bar">
+  <span><kbd>Arrows</kbd> move</span><span><kbd>Enter</kbd> pick</span><span><kbd>Esc</kbd> back</span>
+  <span><kbd>J M C P</kbd> tabs</span><span>or use the mouse</span><a href="#how">How to play</a>
+  <a class="tell" href="https://github.com/jedi12many/ghostwire64/issues/new">Tell us what broke</a>
+</div>
+<main id="how">
+  <h1>GHOSTWIRE // 64</h1>
+  <p>You are a netrunner in New Cobalt City, 2084. You hire a crew, take jobs from fixers, and hack the building from the van while the crew fights its way through.</p>
+  <p>This is a test version. It is best on a computer with a keyboard and sound.</p>
+
+  <h2>Your first job</h2>
+  <ol>
+    <li>Pick <b>New game</b>, then <b>Jack in</b>.</li>
+    <li>Press <kbd>C</kbd>, open <b>Slick-Rick's: Hire</b>, and take on all four mercs. They ask no fee, only a cut of the pay.</li>
+    <li>Press <kbd>P</kbd>, ring <b>Vex</b>, and take a job. <b>SEC</b> is how well guarded it is: start with 1 or 2.</li>
+    <li>Plant the backdoor. This is <b>Backdoor Dash</b>: hold up to jump and thrust, and stay out of the pits. The further you get, the more you learn about the job.</li>
+    <li>Read the intel, then <b>Roll out</b>. Each room starts paused. Pick a target, then run the clock and watch.</li>
+  </ol>
+
+  <h2>Controls</h2>
+  <table>
+    <tr><td>Arrows or W A S D</td><td>Move, change a setting; in the dash: jump, slam, slip, dash</td></tr>
+    <tr><td>Enter</td><td>Pick</td></tr>
+    <tr><td>Esc</td><td>Back</td></tr>
+    <tr><td>Space or F</td><td>Fire, in the dash</td></tr>
+    <tr><td>Tab, or J M C P</td><td>Job, Shop, Crew and Phone</td></tr>
+  </table>
+  <p>A mouse or a gamepad works too.</p>
+
+  <h2>Saving</h2>
+  <p>The game saves itself, in this browser on this computer. Clearing the browser's site data erases it, and a private window forgets it when closed.</p>
+
+  <h2>Found a problem?</h2>
+  <p><a class="tell" href="https://github.com/jedi12many/ghostwire64/issues/new">Write it up on GitHub</a> (it needs a free account, and anyone can read it). Say what you were doing and what happened. This is build <b id="build">unknown</b>.</p>
+</main>
+<script>
+(function () {
+  "use strict";
+  var codes = { ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Enter: 13, Escape: 27 };
+  function inPage(e) { return e.target.closest && e.target.closest("a, button"); }
+
+  /* Keep the browser from scrolling, searching or leaving on the game's keys. */
+  window.addEventListener("keydown", function (e) {
+    if (inPage(e) || e.ctrlKey || e.altKey || e.metaKey) { return; }
+    if (/^(Arrow|Tab$|Backspace$|F[123]$)/.test(e.key)) { e.preventDefault(); }
+  });
+  window.addEventListener("keypress", function (e) {
+    if (e.key === " " && !inPage(e)) { e.preventDefault(); }
+  });
+
+  /* The game looks at the keys and the mouse once a frame, so a tap that is
+   * over in less would be missed. Let go of those a little later. */
+  var HOLD = 50, since = {};
+  function name(e) { return e.type.slice(0, 3) + (e.code || e.button || 0); }
+  ["keydown", "mousedown"].forEach(function (type) {
+    window.addEventListener(type, function (e) { if (!e.repeat) { since[name(e)] = performance.now(); } }, true);
+  });
+  ["keyup", "mouseup"].forEach(function (type) {
+    window.addEventListener(type, function (e) {
+      var held = performance.now() - since[name(e)], again;
+      if (!e.isTrusted || !(held < HOLD)) { return; }
+      e.stopImmediatePropagation();
+      again = new e.constructor(e.type, e);
+      if (type === "keyup") { Object.defineProperty(again, "keyCode", { value: e.keyCode }); }
+      setTimeout(function () { e.target.dispatchEvent(again); }, HOLD - held);
+    }, true);
+  });
+
+  /* It hears where the pointer is only when that moves. A finger does not move
+   * before it presses. */
+  ["mousedown", "touchstart"].forEach(function (type) {
+    window.addEventListener(type, function (e) {
+      var at = e.changedTouches ? e.changedTouches[0] : e;
+      if (e.target.id !== "canvas") { return; }
+      e.target.dispatchEvent(new MouseEvent("mousemove", { clientX: at.clientX, clientY: at.clientY, bubbles: true }));
+    }, true);
+  });
+
+  /* The buttons on a touch screen press keys. */
+  function press(button, down) {
+    var key = button.dataset.key;
+    var e = new KeyboardEvent(down ? "keydown" : "keyup", { key: key, code: key, bubbles: true, cancelable: true });
+    Object.defineProperty(e, "keyCode", { value: codes[key] });
+    Object.defineProperty(e, "which", { value: codes[key] });
+    button.classList.toggle("down", down);
+    document.getElementById("canvas").dispatchEvent(e);
+  }
+  document.querySelectorAll("#touch button").forEach(function (button) {
+    button.addEventListener("pointerdown", function (e) { e.preventDefault(); button.setPointerCapture(e.pointerId); button.since = performance.now(); press(button, true); });
+    ["pointerup", "pointercancel"].forEach(function (name) {
+      button.addEventListener(name, function () {
+        if (button.classList.contains("down")) {
+          setTimeout(function () { press(button, false); }, Math.max(0, HOLD - (performance.now() - button.since)));
+        }
+      });
+    });
+    button.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  });
+}());
+function failed(why) {
+  document.body.classList.remove("running");
+  document.getElementById("notice").textContent = why;
+}
+var Module = {
+  canvas: document.getElementById("canvas"),
+  onAbort: function () { failed("CARRIER LOST. THE GAME STOPPED: RELOAD THE PAGE. YOUR LAST SAVE IS SAFE."); }
+};
+if (!window.WebAssembly || !document.createElement("canvas").getContext("webgl2")) {
+  failed("THIS BROWSER CANNOT SHOW THE GAME. IT NEEDS WEBGL 2. TRY A CURRENT CHROME, EDGE, FIREFOX OR SAFARI.");
+}
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

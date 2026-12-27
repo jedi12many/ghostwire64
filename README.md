@@ -5,6 +5,9 @@ on the PC and built for both (see [On the Commodore 64](#on-the-commodore-64)).
 You are the netrunner: you ride out each job in a remote vehicle and
 hack the building while your hired squad fights through it.
 
+**[Play it in your browser](https://jedi12many.github.io/ghostwire64/)** (a test
+version).
+
 | Folder | Contents |
 | :--- | :--- |
 | `bit_jumper/` | The hacking minigame, playable (Phase 1). See its README. |
@@ -445,6 +448,35 @@ Not yet done from the design: the Omni-Bank turret's twin gatling, Tactical
 Weave's bonus against melee, New Game+ or an endless mode after the finale, and
 each corporation's signature loot. Patch also sells some chips that stories and
 vaults award.
+
+## In a browser
+
+The same game, as a web page. It needs [Emscripten](https://emscripten.org/) and
+the web build of Raylib:
+
+```powershell
+bit_jumper\fetch_raylib.ps1 -Web
+```
+
+```powershell
+make web
+```
+
+If `emcc` is not on the path, name it: `make web EMCC=C:/path/to/emcc.exe`. That
+leaves three files in `build/web/`, to be put on any web server. A browser will
+not run them straight from the disk; to try them here:
+
+```powershell
+python -m http.server 8064 --bind 127.0.0.1 --directory build/web
+```
+
+How it differs from the Windows version:
+
+- The page sizes the picture, so there is no window option, and no Quit.
+- Saves are kept by the browser (`pc_shell/web.c`), one game to a browser.
+- On a touch screen there are buttons under the picture.
+
+The page itself, with the instructions for players, is `web/shell.html`.
 
 ## On the Commodore 64
 

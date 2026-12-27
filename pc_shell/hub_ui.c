@@ -337,7 +337,9 @@ static void build_options(HubApp *app, int selected)
         app->curve ? "ON" : "OFF");
     add(A_BORDER, 0, C_WHITE, "BORDER      < %s >",
         app->border ? "ON" : "OFF");
+#ifndef __EMSCRIPTEN__              /* there the page sets the size */
     add(A_WINDOW, 0, C_WHITE, "WINDOW      < %uX >", app->window);
+#endif
 #endif
     add(A_STYLE, 0, C_WHITE, "TITLE       < %s >",
         app->title_style == TITLE_C64 ? "COMMODORE 64" : "PC SHELL");
@@ -347,10 +349,16 @@ static void build_options(HubApp *app, int selected)
     TEXT(C_MGREY, "KEYS: CURSORS, RETURN, \\ BACK, F5, F7");
     TEXT(C_MGREY, "OR A JOYSTICK IN PORT 2");
 #else
+#ifdef __EMSCRIPTEN__
+    TEXT(C_MGREY, "KEYS: ARROWS, ENTER, ESC, TAB");
+#else
     TEXT(C_MGREY, "KEYS: ARROWS, ENTER, ESC, TAB, F2");
+#endif
     TEXT(C_MGREY, "PAD: A PICK, B BACK, LB/RB TABS");
 #endif
+#ifndef __EMSCRIPTEN__              /* closing the tab does it */
     add(A_QUIT, 0, C_LRED, "QUIT GAME");
+#endif
     BACK();
     if (menu.row[selected].act == A_DIFFICULTY) {
         info(C_MGREY, "WHAT A NEW GAME STARTS WITH.");
