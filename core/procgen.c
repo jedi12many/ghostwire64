@@ -211,7 +211,7 @@ static void roll_loot(MissionDef *m)
         m->loot_drop_type = LOOT_GEAR;
         kind = below(GEAR_KINDS);
         tier = (uint8_t)((m->sec_level + 1) / 2);
-        r = below(10);                          /* 60% WORN, 30% JUNK */
+        r = below(10);                          /* 60% FAIR, 30% JUNK */
         cond = r < 6 ? 1 : r < 9 ? 2 : 0;
         m->loot_item_id = PG_GEAR(kind, tier, cond);
     } else {

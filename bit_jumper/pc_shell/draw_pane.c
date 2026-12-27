@@ -919,7 +919,7 @@ static void draw_dossier(const Shell *sh)
     ptext(8, 8, "DOSSIER", C_YELLOW);
     prect(8, 18, 192, 1, C_DGREY);
     if (slot == UI_SLOT_DECK) {
-        static const char *cond[3] = { "MINT", "WORN", "JUNK" };
+        static const char *cond[3] = { "MINT", "FAIR", "JUNK" };
         static const char *program[BJ_ATK_COUNT] = {
             "PULSE_SHOT.BIN", "PIERCE_BEAM.BIN", "ARC_WAVE.BIN"
         };

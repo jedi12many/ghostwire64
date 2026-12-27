@@ -12,7 +12,7 @@ static const char *objective_name[OBJ_COUNT] = {
     "DATA SIPHON", "SERVER SABOTAGE", "ASSET HEIST", "VIP EXTRACT"
 };
 static const char *gear_name[GEAR_KINDS] = { "weapon", "armor", "cyberdeck" };
-static const char *cond_name[3] = { "MINT", "WORN", "JUNK" };
+static const char *cond_name[3] = { "MINT", "FAIR", "JUNK" };
 static const char *rom_name[ROM_END] = {
     "", "BLACK_ICE.SID", "ZERO_COOL.SID", "GHOST_DUB.SID", "IFF_FLIP.EXE",
     "OPTIC_GLITCH.SYS", "SERVO_LOCK.BIN", "GROUND_SLAM.EXE", "CLOCK_SLIP.DAT",

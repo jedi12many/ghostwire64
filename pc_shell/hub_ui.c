@@ -80,7 +80,7 @@ typedef struct {
 
 static Menu menu;            /* rebuilt on every use                        */
 
-static const char *cond_name[3] = { "MINT", "WORN", "JUNK" };
+static const char *cond_name[3] = { "MINT", "FAIR", "JUNK" };
 static const char *corp_name[CORP_COUNT] = {
     "KUROGANE", "AETHER-SYNTH", "VANGUARD", "OMNI-BANK"
 };

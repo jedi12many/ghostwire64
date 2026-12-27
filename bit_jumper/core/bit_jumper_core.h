@@ -117,7 +117,7 @@
 #define BJ_CTX_PRE_SCOUT  0
 #define BJ_CTX_LIVE_HACK  1
 #define BJ_COND_MINT      0
-#define BJ_COND_WORN      1
+#define BJ_COND_WORN      1      /* shown as FAIR: "worn" sounds put on */
 #define BJ_COND_JUNK      2
 #define BJ_SKILL_CARRIER_STAB  0x01
 #define BJ_SKILL_RIG_JOCKEY    0x02  /* +40 thrust fuel                     */

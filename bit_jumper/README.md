@@ -94,7 +94,7 @@ discount or blind entry, and the Trace to add. The spec has the full tables.
 | Condition | Roll | Glitch |
 | :--- | --: | :--- |
 | MINT | 0 | none |
-| WORN | -1 | none |
+| FAIR | -1 | none |
 | JUNK | -3 | 1 in 8: a daemon jams for 40 ticks, or +8% Trace on resolution |
 
 Condition never lowers hardware stats.

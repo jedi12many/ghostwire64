@@ -18,7 +18,7 @@
 #define INFO_Y       104
 #define CMD_Y        112
 
-static const char *cond_name[3] = { "MINT", "WORN", "JUNK" };
+static const char *cond_name[3] = { "MINT", "FAIR", "JUNK" };
 
 /* --- small tools ---------------------------------------------------------- */
 

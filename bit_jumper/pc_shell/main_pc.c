@@ -336,7 +336,7 @@ static int cfg_row(int x, int y, const char *label, uint8_t *field, int lo,
 
 static void draw_hud(int x)
 {
-    static const char *cond[3] = { "MINT", "WORN", "JUNK" };
+    static const char *cond[3] = { "MINT", "FAIR", "JUNK" };
     static const char *program[BJ_ATK_COUNT] = { "PULSE", "PIERCE", "ARC" };
     static const struct {
         const char *label;

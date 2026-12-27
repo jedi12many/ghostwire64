@@ -1339,7 +1339,7 @@ static void print_balance(void)
             printf("\n");
         }
     }
-    printf("\nDay one (WORN starter kit, T1 deck, rookie driver)\n");
+    printf("\nDay one (FAIR starter kit, T1 deck, rookie driver)\n");
     for (sec = 1; sec <= 3; ++sec) {
         printf("SEC %u: two hires %d%%, three %d%%, four %d%%, "
                "four blind %d%%\n", sec, rookie_rate(2, sec, 1),

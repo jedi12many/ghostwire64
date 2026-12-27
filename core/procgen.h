@@ -38,7 +38,7 @@ enum LootType {
 enum GearKind { GEAR_WEAPON = 0, GEAR_ARMOR = 1, GEAR_DECK = 2, GEAR_KINDS = 3 };
 
 /* loot_item_id of LOOT_GEAR packs kind, tier 1..5 and condition (0 MINT,
- * 1 WORN, 2 JUNK). */
+ * 1 FAIR, 2 JUNK). */
 #define PG_GEAR(kind, tier, cond) \
     ((uint8_t)(((kind) << 5) | ((tier) << 2) | (cond)))
 #define PG_GEAR_KIND(id) ((uint8_t)((id) >> 5))

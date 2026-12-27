@@ -62,7 +62,7 @@ air-gapped room.
 | Now | Becomes |
 | :--- | :--- |
 | Deck CPU, program tier, van and driver perks add to the roll | Each +1 counts as 5% further, up to 25%, for the data only |
-| A worn or junk deck takes from the roll | Each -1 counts as 5% less |
+| A fair or junk deck takes from the roll | Each -1 counts as 5% less |
 | Driver who nods off loses the roll bonus | Loses the head start |
 | Natural 20 skims a quarter of the fee | Gone |
 | Natural 1 traces you and adds guards | Gone; crashing costs trace |

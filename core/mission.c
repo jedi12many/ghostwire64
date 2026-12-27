@@ -408,7 +408,7 @@ static void hide_stash(Mission *m, const Campaign *c)
         if (r < 50) {
             h->cash = (uint16_t)(pay / 5);
         } else if (r < 75) {
-            h->kind = HAUL_GEAR;          /* a worn gun or vest */
+            h->kind = HAUL_GEAR;          /* a fair gun or vest */
             h->item = PG_GEAR(roll_below(&rng, 2), tier, BJ_COND_WORN);
         } else {
             h->kind = HAUL_ITEM;

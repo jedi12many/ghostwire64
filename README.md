@@ -216,7 +216,7 @@ the floor of the screen to the roof, with a socket to walk into.
 * **Push or pull.** Esc jacks out and keeps what you have. A crash keeps it too,
   and adds trace.
 * **Head start.** The deck's CPU and program tier, the van and a driver's perks
-  are worth 5% a point, up to 25%; a worn or junk deck takes some back. It
+  are worth 5% a point, up to 25%; a fair or junk deck takes some back. It
   never carries you to the core.
 * **`AUTORUN.SH`** V1, V2 and V3 run to 25, 50 and 75%, never to the end.
 
@@ -351,7 +351,7 @@ nothing and a search that missed read the same.
 
 | Found | Opened by | What it holds |
 | :--- | :--- | :--- |
-| Locker (about two in three) | The best Locks standing, d20 + Locks, needing 11. One try | Cash, a worn gun or vest, or a grenade, kit or battery |
+| Locker (about two in three) | The best Locks standing, d20 + Locks, needing 11. One try | Cash, a fair gun or vest, or a grenade, kit or battery |
 | Safe | You: **Crack the safe**, 6 MU (3 if the site is mapped), at your quick-hack odds. One try; a miss leaves more trace | More cash, mint gear, software, and now and then, past the first room, gear a tier above the job |
 
 What comes out is yours when the job is won, or if you pull the crew out. If

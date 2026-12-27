@@ -58,7 +58,7 @@ static void draw_frame(const Shell *sh)
 
 static void draw_slot(const Shell *sh, int slot, int row)
 {
-    static const char *cond[3] = { "MINT", "WORN", "JUNK" };
+    static const char *cond[3] = { "MINT", "FAIR", "JUNK" };
     char buf[32];
     int sel = sh->ui.slot == slot;
     int fg = sel ? C_BLACK : C_WHITE;
