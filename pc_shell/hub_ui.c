@@ -1615,7 +1615,7 @@ static void build_rick(HubApp *app, int selected)
     }
     if (menu.row[selected].act == A_SLEEP) {
         info(C_WHITE, "NEW FACES, NEW JOBS.");
-        info(C_CYAN, "MERCS HERE ARE LEVEL %u-%u.", hub_recruit_low(c),
+        info(C_CYAN, "NEW HIRES ARE LEVEL %u-%u.", hub_recruit_low(c),
              hub_recruit_low(c) + 1);
     }
     info(C_MGREY, "NO FEE. CREW %d/%d AT %u%%", crew_count(c),

@@ -103,9 +103,10 @@ typedef struct {
     uint8_t taken;           /* signed today                                */
 } Recruit;
 
-/* A stranger is one or two levels below the netrunner, and level 1 or 2 until
- * the netrunner is level 4: too green is no help on the big jobs, and nobody
- * at the top is looking for work. This is the lower of the two levels. */
+/* A stranger, merc or driver, is one or two levels below the netrunner, and
+ * level 1 or 2 until the netrunner is level 4: too green is no help on the big
+ * jobs, and nobody at the top is looking for work. This is the lower of the
+ * two levels. */
 uint8_t hub_recruit_low(const Campaign *c);
 void hub_recruit(const Campaign *c, uint8_t i, Recruit *out);
 uint8_t hub_hire_recruit(Campaign *c, uint8_t i);

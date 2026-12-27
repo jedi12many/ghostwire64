@@ -436,13 +436,12 @@ static uint8_t driver_name(const Campaign *c, uint8_t i)
 
 uint8_t hub_driver(const Campaign *c, uint8_t i, Driver *out)
 {
-    uint8_t best = c->cred < 10 ? 2 : c->cred < 25 ? 3 : c->cred < 45 ? 4 : 5;
     uint8_t level, perk, name, k;
     uint16_t traits, hidden = 0, dice, bit;
 
     i %= HUB_DRIVERS;
     name = driver_name(c, i);
-    level = (uint8_t)(1 + roll(c, ROLL_DRIVER, i) % best);
+    level = (uint8_t)(hub_recruit_low(c) + roll(c, ROLL_DRIVER, i) % 2);
     perk = (uint8_t)(roll(c, ROLL_DRIVER, (uint8_t)(16 + i)) % 5);
 
     traits = (uint16_t)(1u << perk);

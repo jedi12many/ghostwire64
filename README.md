@@ -259,9 +259,9 @@ netrunner owns `BLACKOUT`; Patch sells the rest.
 The driver waits in the car with you, and only ever helps: none of their habits
 make a job harder than having no driver at all. They take a cut of each job,
 level from 1 to 5 like the crew, and Slick-Rick has three others looking for
-work each day. You see a perk when you hire; flaws show at levels 2 and 4, and
-more perks arrive at 3 and 5. Hire someone else and the old one goes into your
-phone.
+work each day, at the levels strangers on the crew come in at. You see a perk
+when you hire; flaws show at levels 2 and 4, and more perks arrive at 3 and 5.
+Hire someone else and the old one goes into your phone.
 
 | Perk | What it does |
 | :--- | :--- |
@@ -442,7 +442,7 @@ The design documents do not cover these, so they are stand-ins:
 | Driver cut | 4, 5, 6, 8, 10% by level |
 | Driver perks and flaws | The two tables under The driver |
 | Selling gear | Half price; handout kit is worth nothing |
-| Recruit levels | 1 or 2, then one or two below the netrunner from level 4 |
+| Recruit and driver levels | 1 or 2, then one or two below the netrunner from level 4 |
 | Districts | The second after Dead Man's Tape, the third after Vex's story, the fourth after Zera's |
 | Fixer cut on story jobs | The broker's usual cut |
 | Story sites | The ground in each room, and the trimmed guards, in `core/story_maps.c` |

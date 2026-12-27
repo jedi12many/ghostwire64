@@ -228,7 +228,7 @@ static void test_hiring(void)
      * Street Cred, and both levels turn up. */
     for (k = 1; k <= CAM_LEVEL_MAX; ++k) {
         static const uint8_t low[CAM_LEVEL_MAX + 1] = { 0, 1, 1, 1, 2, 3 };
-        int seen[2] = { 0, 0 };
+        int seen[2] = { 0, 0 }, drove[2] = { 0, 0 };
 
         fresh(&c);
         c.netrunner.level = (uint8_t)k;
@@ -240,9 +240,17 @@ static void test_hiring(void)
                 CHECK(r.level == low[k] || r.level == low[k] + 1);
                 ++seen[r.level != low[k]];
             }
+            for (i = 0; i < HUB_DRIVERS; ++i) {
+                Driver d;
+
+                hub_driver(&c, (uint8_t)i, &d);
+                CHECK(d.level == low[k] || d.level == low[k] + 1);
+                ++drove[d.level != low[k]];
+            }
             hub_next_day(&c);
         }
         CHECK(seen[0] > 300 && seen[1] > 300);
+        CHECK(drove[0] > 200 && drove[1] > 200);
     }
 
     fresh(&c);
