@@ -36,6 +36,21 @@ int main(void)
         }
         hub_next_day(&c);
     }
+    for (day = 0; day < 5; ++day) {        /* the warning, for all crews */
+        c.squad[day % CAM_SQUAD_MAX].level = (uint8_t)(day + 1);
+        c.squad[day % CAM_SQUAD_MAX].weapon =
+            PG_GEAR(GEAR_WEAPON, 5 - day, day % 3);
+        c.squad[day % CAM_SQUAD_MAX].armor =
+            PG_GEAR(GEAR_ARMOR, day + 1, BJ_COND_MINT);
+        c.deck.roms |= (uint16_t)(day > 1 ? 1u << ROM_OPTIC_GLITCH : 0);
+        c.items[ITEM_EMP] = day;
+        for (i = 0; i < 80; ++i) {
+            c.difficulty = i / 20;
+            printf("%u", hub_risk(&c, (uint8_t)(i % 10 + 1),
+                                  (uint8_t)(i / 10 % 2)));
+        }
+        printf("\n");
+    }
     hub_story_offer(&c, &o);
     printf("story %u %u %u\n", o.story, o.sec, o.seed);
     printf("gear %lu %lu\n",

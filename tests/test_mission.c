@@ -1211,6 +1211,74 @@ static int story_rate(uint8_t arc, uint8_t part, uint8_t level)
     return wins * 100 / TRIES;
 }
 
+/* The warning on a job must keep up with the fighting: what it calls too hard
+ * is seldom won, and what it says nothing about seldom lost. */
+static void test_risk(void)
+{
+    static Campaign c;
+    static Mission m;
+    int level, tier, n, sec, diff, day_one, i, wins, seen[3] = { 0, 0, 0 };
+    uint8_t risk = RISK_NONE;
+
+    for (day_one = 0; day_one < 2; ++day_one) {
+        for (i = 0; i < 4 * 3 * 10 * DIFF_COUNT; ++i) {
+            int g, s;
+
+            n = 1 + i % 4;
+            level = day_one ? 1 : 1 + 2 * (i / 4 % 3);
+            tier = level;
+            sec = 1 + i / 12 % 10;
+            diff = i / 120;
+            if (day_one && (i / 4 % 3 || sec > 3)) {
+                continue;
+            }
+            wins = 0;
+            for (g = 0; g < 100; ++g) {
+                if (day_one) {
+                    rookies(&c, (uint8_t)n, (uint16_t)(g * 7 + 1));
+                } else {
+                    crew(&c, (uint8_t)level, (uint8_t)tier, 1,
+                         (uint16_t)(g * 7 + 1));
+                    for (s = n; s < CAM_SQUAD_MAX; ++s) {
+                        c.squad[s].level = 0;
+                    }
+                }
+                c.difficulty = (uint8_t)diff;
+                take(&c, (uint8_t)(sec <= 3 ? 0 : sec <= 5 ? 1
+                                   : sec <= 7 ? 2 : 3),
+                     (uint8_t)sec, (uint16_t)(g * 31 + 5));
+                risk = hub_risk(&c, (uint8_t)sec, 0);
+                wins += run(&m, &c, 1);
+            }
+            ++seen[risk];
+            /* One merc alone is harder to call. */
+            if ((risk == RISK_TOO_HARD && wins > (n == 1 ? 55 : 45)) ||
+                (risk == RISK_NONE && wins < 60)) {
+                printf("risk %u, but %d%% won: %d of level %d, SEC %d, "
+                       "difficulty %d\n", risk, wins, n, level, sec, diff);
+                CHECK(!"the warning is out of step with the fighting");
+            }
+        }
+    }
+    CHECK(seen[RISK_NONE] && seen[RISK_RISKY] && seen[RISK_TOO_HARD]);
+
+    /* The one that matters most: a new crew offered SEC 3 on day one. */
+    rookies(&c, 4, 1);
+    CHECK(hub_risk(&c, 1, 0) == RISK_NONE && hub_risk(&c, 2, 0) == RISK_NONE);
+    CHECK(hub_risk(&c, 3, 0) == RISK_TOO_HARD);
+    rookies(&c, 0, 1);
+    CHECK(hub_risk(&c, 1, 0) == RISK_TOO_HARD);
+    /* No story mission is called too hard for an on-level crew. */
+    for (i = 0; i < CAM_ARCS; ++i) {
+        for (n = 0; n < STORY_ARCS[i].parts; ++n) {
+            sec = story_mission((uint8_t)(i + 1), (uint8_t)n)->sec;
+            crew(&c, (uint8_t)((sec + 1) / 2), (uint8_t)((sec + 1) / 2), 1, 1);
+            CHECK(hub_risk(&c, (uint8_t)sec, (uint8_t)(i + 1)) !=
+                  RISK_TOO_HARD);
+        }
+    }
+}
+
 /* The win rate with gear this many tiers under the crew's level. */
 static int rate_at(uint8_t sec, uint8_t drop, uint8_t diff)
 {
@@ -1997,6 +2065,7 @@ int main(int argc, char **argv)
     test_hiding();
     test_searching();
     test_hauls();
+    test_risk();
 
     /* Every kind of job runs to an end. */
     for (i = 0; i < 4000; ++i) {

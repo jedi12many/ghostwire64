@@ -307,6 +307,19 @@ static void money_info(const Campaign *c, const Offer *o)
     info(C_MGREY, "FIXER %u%% CREW %u%% DRV %u%%", fixer, crew, driver);
 }
 
+/* Say so when the crew is not up to a job. 1 if it did. */
+static int risk_info(const Campaign *c, uint8_t sec, uint8_t story)
+{
+    uint8_t risk = hub_risk(c, sec, story);
+
+    if (risk == RISK_TOO_HARD) {
+        info(C_LRED, "TOO HARD FOR THIS CREW!");
+    } else if (risk == RISK_RISKY) {
+        info(C_ORANGE, "RISKY FOR THIS CREW.");
+    }
+    return risk != RISK_NONE;
+}
+
 /* --- the screens ---------------------------------------------------------- */
 
 /* title.c draws this one; the rows are what the keys move through. */
@@ -551,7 +564,11 @@ static void build_fixer(HubApp *app, int selected)
         int slot = app->fixer * HUB_PER_FIXER + i;
 
         if (hub_offer(c, (uint8_t)slot, &o)) {
-            add(A_OFFER, slot, same_job(c, &o) ? C_LGREEN : C_WHITE,
+            uint8_t risk = crew_count(c) ? hub_risk(c, o.sec, 0) : RISK_NONE;
+
+            add(A_OFFER, slot, same_job(c, &o) ? C_LGREEN
+                : risk == RISK_TOO_HARD ? C_LRED
+                : risk == RISK_RISKY ? C_ORANGE : C_WHITE,
                 "%3u %-8s %8u", o.sec, short_corp[o.corp], hub_pay(c, o.sec));
         }
     }
@@ -571,6 +588,8 @@ static void build_fixer(HubApp *app, int selected)
         if (c->job.active) {
             info(C_LGREEN, same_job(c, &o) ? "THIS IS YOUR JOB."
                                            : "YOU ALREADY HAVE A JOB.");
+        } else if (crew_count(c)) {
+            risk_info(c, o.sec, o.story);
         }
     }
 }
@@ -631,6 +650,8 @@ static void build_brief(HubApp *app)
     }
     if (!crew_count(c)) {
         info(C_LRED, "NO CREW! SEE SLICK-RICK.");
+    } else {
+        risk_info(c, o->sec, o->story);
     }
 }
 
@@ -694,7 +715,10 @@ static void build_prep(HubApp *app)
     add(A_DROP, 0, C_LRED, app->confirm == A_DROP ? "PRESS AGAIN TO DROP IT"
                                                   : "DROP THIS JOB");
     BACK();
-    if (done) {
+    if (crew_count(c) && risk_info(c, c->job.sec, c->job.story)) {
+        info(C_MGREY, "HIRE AT [C], SHOP AT [M],");
+        info(C_MGREY, "OR DROP THE JOB.");
+    } else if (done) {
         info(C_MGREY, "CHECK THE INTEL, KIT UP AT");
         info(C_MGREY, "[M] AND [C], THEN ROLL OUT.");
     } else {

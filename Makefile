@@ -25,7 +25,7 @@ SIM65_TIGHT = cl65 -t sim65c02 -O -Cl -Icore -I$(BJ)
 
 PROCGEN  = core/procgen.c
 CAMPAIGN = core/campaign.c $(BJ)/bit_jumper_core.c
-HUB      = core/hub.c core/story.c
+HUB      = core/hub.c core/story.c core/risk.c
 MISSION  = core/mission.c core/field.c core/story_maps.c
 # The rules as the mission comparison builds them: see trace_deck_stub.c.
 TRACE_MISSION = $(PROCGEN) core/campaign.c core/hub.c $(MISSION) \
@@ -115,6 +115,7 @@ check6502: | build
 	$(CC65) -o build/campaign.c64.o core/campaign.c
 	$(CC65) -o build/hub.c64.o core/hub.c
 	$(CC65) -o build/story.c64.o core/story.c
+	$(CC65) -o build/risk.c64.o core/risk.c
 	$(CC65) -o build/talk.c64.o core/talk.c
 	$(CC) $(CFLAGS) $(PROCGEN) tests/trace_procgen.c -o build/trace_procgen.exe
 	"$(CURDIR)/build/trace_procgen.exe" > build/procgen_pc.txt

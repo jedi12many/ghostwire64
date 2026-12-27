@@ -61,7 +61,10 @@ a face, a way of talking and a story of their own:
 
 Each story is three missions, with ordinary work between them if you like. With
 all three told, level 5 opens the finale, **Ghostwire Override**, on Vex's line.
-Ring someone too early and they brush you off. A story job is starred, on the
+Ring someone too early and they brush you off.
+A job in orange is risky for the crew you have, about even odds, and one in red is
+too hard: the contract and Mission Prep say so too. More hands, levels, gear,
+grenades and quick-hacks bring it down. A story job is starred, on the
 fixer who brokers it. The words are in
 [the fixer bible](ghostwire_64_fixer_story_arcs_finale_bible.md).
 
@@ -140,7 +143,7 @@ to it.
 2. **Read the intel, then kit up.** The report shows what the dash got you, who
    to bring and, further in, what to pack. Hire and equip under [C] and shop
    under [M], then come back with [J] and pick **Roll out**.
- The crew fights on its own, one turn at a time, moving from
+3. **Watch the job.** The crew fights on its own, one turn at a time, moving from
    cover to cover. Each room opens paused. Pick a target and upload a
    quick-hack to it, then run the clock.
 4. **Debrief.** The after-action ledger: the money, the spoils and the crew.
@@ -392,7 +395,9 @@ geared to the job's security level wins 99 to 100 times in 100, which is
 easier than the design's 75 to 85. With gear a tier behind, it wins far less
 often from SEC 3 up. Holding matched gear to the design's figure made HARD and
 above nearly unwinnable, so this is a middle setting. The knobs are at the top of
-`core/mission.c`.
+`core/mission.c`. The warning on jobs too hard for a
+crew (`core/risk.c`) comes from a table of the bot's results, and `test_mission`
+fails if a change to the fighting leaves it behind.
 
 ### Whole campaigns
 

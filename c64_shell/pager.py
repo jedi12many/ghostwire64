@@ -36,7 +36,7 @@ LAYOUT = "c64_shell/layout.txt"
 
 SOURCES = """
 core/campaign.c core/field.c core/hub.c core/mission.c core/procgen.c
-core/story.c core/story_maps.c core/talk.c
+core/risk.c core/story.c core/story_maps.c core/talk.c
 bit_jumper/core/bit_jumper_core.c bit_jumper/core/sid_audio.c
 pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c
 pc_shell/scene.c pc_shell/deaddrop.c pc_shell/hud.c pc_shell/portrait.c

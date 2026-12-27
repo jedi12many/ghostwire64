@@ -47,6 +47,10 @@ uint8_t hub_districts(const Campaign *c);
 uint8_t hub_offer(const Campaign *c, uint8_t i, Offer *out);
 /* Contract pay before the fixer and the squad take theirs. */
 uint16_t hub_pay(const Campaign *c, uint8_t sec);
+/* How this crew would do on a job of this security level; story is 0 for an
+ * ordinary one. Risky is a coin toss, too hard is won one time in 25. */
+enum Risk { RISK_NONE = 0, RISK_RISKY, RISK_TOO_HARD };
+uint8_t hub_risk(const Campaign *c, uint8_t sec, uint8_t story);
 uint8_t hub_accept(Campaign *c, const Offer *offer);
 void hub_drop_job(Campaign *c);
 void hub_next_day(Campaign *c);
