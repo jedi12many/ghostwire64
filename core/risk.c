@@ -3,14 +3,15 @@
 
 /* From three million jobs played by the test bot, in half points: a crew has a
  * point for each level, weapon tier and armor tier, and a little for the state
- * of its kit, the two quick-hacks, grenades and the deck. This many win half
- * the time on NORMAL, by crew size and SEC. When the fighting is rebalanced,
- * test_mission fails if these are left behind. */
+ * of its kit, the two quick-hacks, grenades and the deck. The cyberware that
+ * comes with the levels is in the table. This many win half the time on
+ * NORMAL, by crew size and SEC. When the fighting is rebalanced, test_mission
+ * fails if these are left behind. */
 static const int8_t risk_even[CAM_SQUAD_MAX][10] = {
-    {  10, 17, 27, 28, 35, 35, 40, 49,  49,  50 },
-    {   4, 13, 38, 39, 53, 53, 62, 69,  79,  84 },
-    {  -7,  6, 41, 42, 62, 62, 74, 86,  99, 105 },
-    { -31, -8, 37, 38, 60, 60, 74, 89, 106, 114 }
+    {  10, 16, 26, 27, 34, 33, 38, 45,  47,  48 },
+    {   4, 13, 36, 37, 51, 50, 59, 66,  76,  81 },
+    {  -7,  5, 39, 40, 58, 58, 70, 82,  93, 100 },
+    { -31, -9, 36, 36, 57, 57, 69, 84, 101, 109 }
 };
 static const int8_t risk_diff[DIFF_COUNT] = { -6, 0, 4, 8 };  /* a head */
 

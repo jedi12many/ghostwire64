@@ -21,8 +21,9 @@ enum PortraitKind {
 /* Whether a name has a face picked for it; others get one dealt. */
 int portrait_named(const char *name);
 
-/* x, y is the frame's top left. A frame of C_RED is someone who is down. */
+/* x, y is the frame's top left. A frame of C_RED is someone who is down.
+ * chrome is a merc's campaign_cyber(), which shows; 0 for anybody else. */
 void portrait_draw(int x, int y, const char *name, int kind, int scale,
-                   int frame);
+                   int frame, int chrome);
 
 #endif

@@ -90,6 +90,25 @@ enum Specialty {
     SPEC_COUNT
 };
 
+/* Cyberware. It is the merc's own: nobody sells it, swaps it or takes it out.
+ * The first piece comes at level 2 and the second at level 4. Which two is
+ * settled by who they are and by the game being played, so it is a surprise
+ * once and then goes with them, to the phone and back. */
+enum Cyberware {
+    CYB_EYES = 0,        /* a better shot                                    */
+    CYB_WIRE,            /* sometimes fires twice                            */
+    CYB_CHIP,            /* critical hits come easier                        */
+    CYB_PLATE,           /* soaks a little of every hit                      */
+    CYB_HEART,           /* the first knockout of a job does not take        */
+    CYB_BLADES,          /* cuts whoever comes at them hand to hand          */
+    CYB_BLOOD,           /* good as new by the next room                     */
+    CYB_PORT,            /* RAM for the netrunner                            */
+    CYB_COUNT
+};
+#define CYB_FIRST     2          /* the level each piece comes at           */
+#define CYB_SECOND    4
+#define CYB_PORT_MU   3
+
 /* Gear is one byte, packed as procgen's salvage: PG_GEAR(kind, tier,
  * condition). Zero means none. */
 #define CAM_STARTER_DECK    PG_GEAR(GEAR_DECK, 1, BJ_COND_WORN)
@@ -251,6 +270,8 @@ uint8_t campaign_specialty(const char *name);              /* SPEC_*       */
  * the name, and a point every other level. */
 uint8_t campaign_search(const char *name, uint8_t level);  /* finding it   */
 uint8_t campaign_locks(const char *name, uint8_t level);   /* and opening  */
+/* The cyberware a merc of this name has at this level: bit n is CYB_n. */
+uint8_t campaign_cyber(const Campaign *c, const char *name, uint8_t level);
 /* Whether anyone on the crew has it. */
 uint8_t campaign_has_specialty(const Campaign *c, uint8_t spec);
 /* Returns the seat, or CAM_NO_SEAT. New hires bring a starter kit. */

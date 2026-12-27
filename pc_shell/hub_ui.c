@@ -237,6 +237,32 @@ static void info(int color, const char *fmt, ...)
     } while (*rest);
 }
 
+/* What a merc has under the skin, for the blue panel: a line for each, by
+ * name or by what it does, or both names on one line. */
+enum { CYBER_NAMES, CYBER_WHAT, CYBER_LINE };
+
+static void info_cyber(uint8_t chrome, int how)
+{
+    char both[PANE_COLS + 1];
+    uint8_t i, n = 0;
+
+    for (i = 0; i < CYB_COUNT; ++i) {
+        if (!(chrome & (1u << i))) {
+            continue;
+        }
+        if (how == CYBER_LINE) {
+            n = (uint8_t)(n + snprintf(both + n, sizeof both - n, "%s%s",
+                                       n ? "+" : "", hub_cyber_name(i)));
+        } else {
+            info(C_CYAN, "%s", how == CYBER_WHAT ? hub_cyber_what(i)
+                                                 : hub_cyber_name(i));
+        }
+    }
+    if (n) {
+        info(C_CYAN, "%s", both);
+    }
+}
+
 /* A row's price, or "-" colouring when it is out of reach. */
 static int afford(const HubApp *app, uint32_t price)
 {
@@ -1526,6 +1552,7 @@ static void build_calls(HubApp *app, int selected)
             info(C_LGREEN, "SEARCH %u  LOCKS %u",
                  campaign_search(k->name, k->level),
                  campaign_locks(k->name, k->level));
+            info_cyber(campaign_cyber(c, k->name, k->level), CYBER_LINE);
         }
     }
     info(C_MGREY, "CREW %d/%d", crew_count(c), CAM_SQUAD_MAX);
@@ -1642,7 +1669,6 @@ static void build_rick(HubApp *app, int selected)
             r.name, r.level, r.taken ? "ON CREW"
             : hub_specialty_name(campaign_specialty(r.name)));
     }
-    BLANK();
     HEAD("  DRIVER LV PERKS");
     add(A_GO, SCR_DRIVER, C_LGREEN, "%-7.7s%2u YOURS", c->driver.name,
         c->driver.level);
@@ -1672,6 +1698,7 @@ static void build_rick(HubApp *app, int selected)
         info(C_LGREEN, "SEARCH %u  LOCKS %u",
              campaign_search(r.name, r.level),
              campaign_locks(r.name, r.level));
+        info_cyber(campaign_cyber(c, r.name, r.level), CYBER_LINE);
         return;
     }
     if (menu.row[selected].act == A_SLEEP) {
@@ -1717,6 +1744,7 @@ static void build_crew(HubApp *app, int selected)
              cond_name[PG_GEAR_COND(m->weapon)]);
         info(cond_color(m->armor), "%s %s", hub_gear_name(m->armor),
              cond_name[PG_GEAR_COND(m->armor)]);
+        info_cyber(campaign_cyber(c, m->name, m->level), CYBER_NAMES);
     } else if (menu.row[selected].act == A_DECK) {
         info(C_WHITE, "SWAP IN A DECK FROM THE STASH");
     }
@@ -1725,6 +1753,7 @@ static void build_crew(HubApp *app, int selected)
 static void build_merc(HubApp *app)
 {
     const SquadMember *m = &app->c.squad[app->seat];
+    uint8_t chrome = campaign_cyber(&app->c, m->name, m->level), i;
 
     set_title(m->name);
     /* Short lines: the face stands beside them. */
@@ -1740,6 +1769,15 @@ static void build_merc(HubApp *app)
     TEXT(C_LGREEN, "SEARCH %u  LOCKS %u",
          campaign_search(m->name, m->level),
          campaign_locks(m->name, m->level));
+    for (i = 0; i < CYB_COUNT; ++i) {
+        if (chrome & (1u << i)) {
+            TEXT(C_CYAN, "%s", hub_cyber_name(i));
+        }
+    }
+    if (m->level < CYB_SECOND) {
+        TEXT(C_MGREY, "CYBER AT LV %u",
+             m->level < CYB_FIRST ? CYB_FIRST : CYB_SECOND);
+    }
     UNDER_FACE();
     add(A_SWAP, GEAR_WEAPON, cond_color(m->weapon), "%s %s",
         hub_gear_name(m->weapon), cond_name[PG_GEAR_COND(m->weapon)]);
@@ -1750,10 +1788,15 @@ static void build_merc(HubApp *app)
         ? "PRESS AGAIN TO LET GO" : "LET THEM GO");
     BACK();
     info(C_WHITE, "%s", spec_what[campaign_specialty(m->name)]);
-    info(C_WHITE, "%s: %u",
-         hub_item_name((uint8_t)(ITEM_AP_ROUNDS + campaign_specialty(m->name))),
-         app->c.items[ITEM_AP_ROUNDS + campaign_specialty(m->name)]);
-    info(C_MGREY, "PRESS GEAR TO SWAP IT.");
+    info_cyber(chrome, CYBER_WHAT);
+    /* Three lines are all there is room for under the rows. */
+    if (menu.lines < 3) {
+        i = (uint8_t)(ITEM_AP_ROUNDS + campaign_specialty(m->name));
+        info(C_WHITE, "%s: %u", hub_item_name(i), app->c.items[i]);
+    }
+    if (menu.lines < 3) {
+        info(C_MGREY, "PRESS GEAR TO SWAP IT.");
+    }
 }
 
 static void build_pick(HubApp *app)
@@ -3029,7 +3072,7 @@ static void draw_plain(HubApp *app, int sel)
 
     if (app->screen == SCR_CREATE) {     /* the face the handle gets */
         portrait_draw((SCREEN_W - PORTRAIT_BOX(1)) / 2, 97, app->handle,
-                      FACE_RUNNER, 1, C_LBLUE);
+                      FACE_RUNNER, 1, C_LBLUE, 0);
     }
     for (i = 0; i < menu.lines; ++i) {
         char buf[COLS + 1];
@@ -3117,7 +3160,7 @@ static void draw_face(const HubApp *app, const Row *r)
 {
     const Campaign *c = &app->c;
     char name[CAM_NAME_LEN];
-    int kind = FACE_MERC, scale = 1, frame = C_LBLUE;
+    int kind = FACE_MERC, scale = 1, frame = C_LBLUE, level = 0;
     int y = PANE_Y + PANE_LIST_Y;
     Recruit recruit;
     Driver driver;
@@ -3125,7 +3168,7 @@ static void draw_face(const HubApp *app, const Row *r)
     if (app->screen == SCR_FIXER) {      /* on the left, the terms beside it */
         if (!app->scroll) {
             snprintf(name, sizeof name, "%s", fixer_face[app->fixer]);
-            portrait_draw(PANE_X, y, name, FACE_FIXER, 1, C_LBLUE);
+            portrait_draw(PANE_X, y, name, FACE_FIXER, 1, C_LBLUE, 0);
         }
         return;
     }
@@ -3133,6 +3176,7 @@ static void draw_face(const HubApp *app, const Row *r)
     switch (app->screen) {
     case SCR_MERC:
         snprintf(name, sizeof name, "%s", c->squad[app->seat].name);
+        level = c->squad[app->seat].level;
         frame = c->squad[app->seat].hp ? C_LBLUE : C_RED;
         scale = 2;
         break;
@@ -3153,17 +3197,20 @@ static void draw_face(const HubApp *app, const Row *r)
         if (r->act == A_RECRUIT) {
             hub_recruit(c, r->arg, &recruit);
             snprintf(name, sizeof name, "%s", recruit.name);
+            level = recruit.level;
         } else if (r->act == A_DRIVER) {
             hub_driver(c, r->arg, &driver);
             snprintf(name, sizeof name, "%s", driver.name);
             kind = FACE_DRIVER;
         } else if (r->act == A_CALL) {
             snprintf(name, sizeof name, "%s", c->contacts[r->arg].name);
+            level = c->contacts[r->arg].level;
         } else if (r->act == A_CALL_DRIVER) {
             snprintf(name, sizeof name, "%s", c->drivers[r->arg].name);
             kind = FACE_DRIVER;
         } else if (r->act == A_MERC) {
             snprintf(name, sizeof name, "%s", c->squad[r->arg].name);
+            level = c->squad[r->arg].level;
             frame = c->squad[r->arg].hp ? C_LBLUE : C_RED;
         } else if (r->act == A_GO && r->arg == SCR_DRIVER) {
             snprintf(name, sizeof name, "%s", c->driver.name);
@@ -3185,7 +3232,7 @@ static void draw_face(const HubApp *app, const Row *r)
         return;
     }
     portrait_draw(PANE_X + BJ_PANE_W - PORTRAIT_BOX(scale), y, name, kind,
-                  scale, frame);
+                  scale, frame, campaign_cyber(c, name, (uint8_t)level));
 }
 
 static void draw_pane_list(const HubApp *app, int sel)

@@ -1293,7 +1293,7 @@ static void test_bar_drivers(void)
         }
         for (i = 0; i < HUB_DRIVERS; ++i) {
             hub_driver(&app.c, (uint8_t)i, &d);
-            app.cursor[SCR_RICK] = (uint8_t)(8 + i);
+            app.cursor[SCR_RICK] = (uint8_t)(7 + i);
             CHECK(strstr(hub_ui_selected(&app), d.name));
             CHECK(strchr(hub_ui_selected(&app), '+'));
             ++rows;
@@ -1591,6 +1591,53 @@ static void test_random_play(void)
     remove(SAVE ".cfg");
 }
 
+/* Every pair of implants fits the pages that name them. */
+static void test_cyber_pages(void)
+{
+    Campaign *c = &app.c;
+    int i, k, world, level;
+    long named = 0;
+
+    for (i = 0; i < CYB_COUNT; ++i) {
+        CHECK(strlen(hub_cyber_name((uint8_t)i)) <= 12);
+        CHECK(strlen(hub_cyber_what((uint8_t)i)) <= 24);
+        CHECK(strrchr(hub_cyber_name((uint8_t)i), ' ') &&
+              strlen(strrchr(hub_cyber_name((uint8_t)i), ' ')) <= 8);
+        for (k = 0; k < i; ++k) {
+            CHECK(strlen(hub_cyber_name((uint8_t)i)) +
+                  strlen(hub_cyber_name((uint8_t)k)) + 1 <= 26);
+        }
+    }
+    remove(SAVE);
+    hub_ui_init(&app, SAVE, 21);
+    CHECK(choose("NEW GAME"));
+    CHECK(choose("JACK IN"));
+    app.seat = 0;
+    for (world = 0; world < 300; ++world) {
+        c->world = (uint16_t)(world * 211);
+        for (level = 1; level <= CAM_LEVEL_MAX; ++level) {
+            memset(c->squad, 0, sizeof c->squad);
+            memset(c->contacts, 0, sizeof c->contacts);
+            campaign_hire(c, "KESTREL", (uint8_t)level);
+            app.screen = SCR_MERC;
+            app.cursor[SCR_MERC] = 0;
+            CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+            app.screen = SCR_CREW;
+            app.cursor[SCR_CREW] = 2;
+            CHECK(strstr(hub_ui_selected(&app), "KESTREL"));
+            CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+            campaign_fire(c, 0);
+            app.screen = SCR_CALLS;
+            app.cursor[SCR_CALLS] = 1;
+            CHECK(strstr(hub_ui_selected(&app), "KESTREL"));
+            CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+            named += campaign_cyber(c, "KESTREL", (uint8_t)level) != 0;
+            hub_ui_draw(&app);
+        }
+    }
+    CHECK(named == 300 * (CAM_LEVEL_MAX - 1));
+}
+
 int main(void)
 {
     test_board();
@@ -1606,6 +1653,7 @@ int main(void)
     test_bar_drivers();
     test_recovery();
     test_best_win();
+    test_cyber_pages();
     test_options();
     test_pad();
     test_random_play();

@@ -848,8 +848,69 @@ static void fixer_extras(int which)
     }
 }
 
+/* Cyberware at work is lit, which tells it from a face that only has metal in
+ * it. What stands up behind the shoulder goes on first... */
+static void chrome_behind(int chrome)
+{
+    int i;
+
+    if (chrome & (1 << CYB_BLADES)) {
+        for (i = 0; i < 20; ++i) {
+            box(28 - i / 7, 10 + i, 2, 1, C_WHITE);
+            put(30 - i / 7, 11 + i, C_CYAN);
+        }
+    }
+    if (chrome & (1 << CYB_PORT)) {
+        box(3, 9, 1, 18, C_LGREY);
+        box(2, 7, 3, 2, C_LGREEN);
+    }
+}
+
+/* ...and the rest over the face. */
+static void chrome_front(const Look *l, int chrome)
+{
+    int hw = half_at(l, 17), y;
+
+    if (chrome & (1 << CYB_PLATE)) {
+        box(16 - hw, 16, 5, 5, C_DGREY);
+        box(17 - hw, 17, 3, 3, C_MGREY);
+        box(17 - hw, 18, 3, 1, C_CYAN);
+    }
+    if (chrome & (1 << CYB_WIRE)) {
+        for (y = 18; y < 27; ++y) {
+            put(y < 23 ? 14 + hw : 19, y, C_CYAN);
+        }
+        box(19, 22, hw > 5 ? hw - 5 : 1, 1, C_CYAN);
+    }
+    if (chrome & (1 << CYB_BLOOD)) {
+        for (y = 22; y < 28; ++y) {
+            put(13 + (y & 1), y, C_LGREEN);
+        }
+    }
+    if (chrome & (1 << CYB_HEART)) {
+        box(14, 28, 5, 4, C_LGREY);
+        box(15, 29, 3, 2, C_LRED);
+        put(16, 29, C_WHITE);
+    }
+    if (chrome & (1 << CYB_EYES)) {
+        box(11, 14, 4, 2, C_CYAN);
+        box(17, 14, 4, 2, C_CYAN);
+        put(12, 14, C_WHITE);
+        put(18, 14, C_WHITE);
+    }
+}
+
+/* Over the hair, too. */
+static void chrome_top(int chrome)
+{
+    if (chrome & (1 << CYB_CHIP)) {
+        box(19, 9, 4, 3, C_LGREY);
+        box(20, 10, 2, 1, C_LRED);
+    }
+}
+
 void portrait_draw(int x, int y, const char *name, int kind, int scale,
-                   int frame)
+                   int frame, int chrome)
 {
     static Look worn;
     const Look *l = &worn;
@@ -883,6 +944,7 @@ void portrait_draw(int x, int y, const char *name, int kind, int scale,
     } else if (kind == FACE_RUNNER) {
         runner(l, skin, shade);
     } else {
+        chrome_behind(chrome);
         hair_behind(l, hair, hi);
         if (kind == FACE_MERC) {
             trade_clothes(l, spec, skin);
@@ -894,10 +956,12 @@ void portrait_draw(int x, int y, const char *name, int kind, int scale,
         face(l, hair, skin, shade);
         mouth(l, hair, skin, shade);
         marks(l);
+        chrome_front(l, chrome);
         hair_front(l, hair, hi, shade);
         if (kind == FACE_MERC) {
             trade_gear(l, spec);
         }
+        chrome_top(chrome);
         headgear(l);
     }
     if (kind != FACE_FIXER) {

@@ -29,6 +29,12 @@ int main(void)
         printf("job %d d20 %d trace %d nuyen %lu\n", job, bj_result.raw_d20,
                c.trace, (unsigned long)c.nuyen);
     }
+    for (i = 0; i < 40; ++i) {
+        c.world = (uint16_t)(i * 1637u);
+        printf("cyber %u %u %u\n", campaign_cyber(&c, "KESTREL", 2),
+               campaign_cyber(&c, "TANK", 3), campaign_cyber(&c, "MOTH", 5));
+    }
+    c.world = 64 ^ 0x5D1Cu;
     len = campaign_save(&c, buf, sizeof buf);
     printf("save %u:", len);
     for (i = 0; i < len; ++i) {

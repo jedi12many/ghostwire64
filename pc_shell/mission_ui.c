@@ -424,6 +424,25 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         u->foe_hp[e->b] = 0;
         effect(u, FX_RING, who_target(e->b), who_target(e->b), C_CYAN);
         break;
+    case EV_CYBER:
+        if (e->b == CYB_HEART) {
+            say(u, "%s: SECOND HEART KICKS IN!", seat_name(c, e->a, who));
+            *seen_seat(u, e->a) = e->v;
+            effect(u, FX_RING, who_seat(e->a), who_seat(e->a), C_LRED);
+            flash(u, C_LRED);
+        } else if (e->b == CYB_BLADES) {
+            say(u, "%s: ARM BLADES! %s -%u", seat_name(c, e->a, who),
+                u->names[e->v], MIS_BLADE_DMG);
+            take_off(&u->foe_hp[e->v], MIS_BLADE_DMG);
+            effect(u, FX_SLASH, who_seat(e->a), who_target(e->v), C_CYAN);
+            hurt(u, who_target(e->v), MIS_BLADE_DMG);
+        } else {
+            say(u, e->b == CYB_WIRE ? "%s: REFLEX WIRE!" : "%s: KILL CHIP!",
+                seat_name(c, e->a, who));
+            effect(u, FX_RING, who_seat(e->a), who_seat(e->a), C_CYAN);
+        }
+        sid_audio_sfx(SID_SFX_DASH);
+        break;
     case EV_HIDE:
         say(u, "%s IS HURT: TAKING COVER.", seat_name(c, e->a, who));
         break;

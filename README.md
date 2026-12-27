@@ -87,8 +87,8 @@ trade. The netrunner's follows the handle. They show where one person is the
 subject: a merc's, the driver's and your own page (0 opens yours, with the deck
 loadout and deck swap), the dossier on a job, the highlighted name in the bar,
 phone and crew lists, and a **Level up** page in the ledger. The squad list and
-the mission cam keep their icons and dots. The parts are in
-`pc_shell/portrait.c`.
+the mission cam keep their icons and dots. A merc's cyberware shows on their
+face, lit. The parts are in `pc_shell/portrait.c`.
 
 ## The window and a pad
 
@@ -167,6 +167,26 @@ whoever has the trade, and is gone after the job.
 | Heavy | A hit on a guard spills 3 onto a second | `FRAG PACK`: two frags of their own |
 | Medic | Runs to one downed merc and gets them back up, at half | `TRAUMA KIT`: a second time |
 | Face | Halves damage to a story captive; +20% pay on VIP extractions | `ARMOR CLOAK`: 3 armor for the captive |
+
+### Cyberware
+
+Mercs get cyberware of their own as they level: one piece at level 2 and a
+second at level 4. Which two is random and settled for the whole game, so TANK
+can turn out differently every time you play. You cannot buy it, choose it or
+move it. It goes with the merc, to your phone and back. The bar shows what a
+stranger already has, their page says what it does, and the ledger's **Level
+up** page shows what just came in.
+
+| Cyberware | What it does |
+| :--- | :--- |
+| Target Eyes | +2 to hit |
+| Reflex Wire | One turn in five, a second shot |
+| Kill Chip | Critical hits on 17 to 20, not only on 20 |
+| Skin Plate | Soaks 1 more from every hit |
+| Second Heart | The first knockout of a job leaves them up with a quarter of their HP |
+| Arm Blades | 9 damage, through any armor, to whoever attacks them hand to hand |
+| Nano Blood | Back to full HP between rooms, not just a quarter more |
+| Relay Port | +3 MU for your deck while they are on the crew |
 
 ### The fight
 
@@ -422,17 +442,18 @@ phone before hiring strangers. It never waits for anyone who is laid up.
 | Difficulty | Finished | Jobs won | Days to finish | Story missions it loses most |
 | :--- | :--- | :--- | :--- | :--- |
 | Easy | 100% | 99% | 26 | None |
-| Normal | 100% | 97% | 29 | Iron Manifest 3% |
-| Hard | 100% | 90% | 34 | Iron Manifest 28%, the finale 20%, Pier Zero Burn 13% |
-| Cyberpsychosis | 100% | 68% | 67 | Iron Manifest 62%, Pier Zero Burn 59%, the finale 50% |
+| Normal | 100% | 97% | 28 | Iron Manifest 2% |
+| Hard | 100% | 92% | 31 | Iron Manifest 19%, Pier Zero Burn 10%, the finale 7% |
+| Cyberpsychosis | 100% | 76% | 49 | Iron Manifest 55%, Pier Zero Burn 47%, the finale 33% |
 
 The bot's dash reaches the core one time in seven and gets past halfway most of
 the others; a real player's numbers will differ. The campaign is easier than the
 five-act one was (the bot won 74% of jobs on Hard then). Hidden loot made it
 easier again, most on Cyberpsychosis (from 60 days to 50), and strangers kept
 below your own level took that back (59 days). A week laid up, where it was two
-jobs, makes it 67 for a crew that never waits; one that always does wins more
-of its jobs and takes far longer. Going broke costs nothing beyond what you have:
+jobs, made it 67 for a crew that never waits; one that always does wins more
+of its jobs and takes far longer. The crew's cyberware brings it down to 49.
+Going broke costs nothing beyond what you have:
 the medics take it and you can still work.
 
 Some rooms in the story sites have fewer guards or turrets than the fixer bible
@@ -448,6 +469,7 @@ The design documents do not cover these, so they are stand-ins:
 | Driver cut | 4, 5, 6, 8, 10% by level |
 | Driver perks and flaws | The two tables under The driver |
 | Selling gear | Half price; handout kit is worth nothing |
+| Cyberware | The table under Cyberware; the numbers are in `core/mission.c` and `core/campaign.h` |
 | Recruit and driver levels | 1 or 2, then one or two below the netrunner from level 4 |
 | Districts | The second after Dead Man's Tape, the third after Vex's story, the fourth after Zera's |
 | Fixer cut on story jobs | The broker's usual cut |

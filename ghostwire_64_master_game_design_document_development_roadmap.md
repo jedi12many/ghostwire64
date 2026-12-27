@@ -77,6 +77,17 @@ Condition applies uniformly across **Cyberdecks, Weapons, and Armor** without re
   * *Hybrid Mentor Squad (`2x Vets + 2x Rookies = 44%` cut):* Optimal mid-to-late game profit/survivability balance.
   * *All-Legend Strike Team (`4x LVL 5 Vets = 75%` capped cut):* Built for `HARD` / `CYBERPSYCHOSIS` high-tier contracts.
 
+### 4.4 Merc Cyberware
+Every merc gets random cyberware of their own as they level: one piece at `LVL 2`, a second at `LVL 4`. It is not gear: the netrunner cannot buy, choose, swap or remove it, and it stays with the merc for the whole campaign.
+* **Target Eyes:** `+2` to hit.
+* **Reflex Wire:** `1-in-5` turns, fires twice.
+* **Kill Chip:** Critical hits on `17–20`.
+* **Skin Plate:** Soaks `1` more from every hit.
+* **Second Heart:** The first knockout of a job leaves them up at `25%` HP.
+* **Arm Blades:** `9` DMG, ignoring armor, to anyone who attacks them hand to hand.
+* **Nano Blood:** Full HP between rooms.
+* **Relay Port:** `+3 MU` for the netrunner's deck.
+
 ---
 
 ## 5. The Driver & Vehicle Hacking Rigs

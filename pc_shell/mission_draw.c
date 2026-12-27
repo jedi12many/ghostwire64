@@ -1086,14 +1086,16 @@ static void ledger_crew(const MissionUi *u, const Campaign *c)
 
 /* One face of up to six, in two columns. */
 static void level_up(int n, const char *name, int kind, int level,
-                     const char *what)
+                     const char *what, int chrome, int fresh)
 {
     int x = (n & 1) * 104, y = 9 + (n / 2) * 34;
 
-    portrait_draw(PANE_X + x, PANE_Y + y, name, kind, 1, C_LGREEN);
+    portrait_draw(PANE_X + x, PANE_Y + y, name, kind, 1, C_LGREEN,
+                  chrome);
     textf(x / 8 + 5, y + 2, C_WHITE, "%s", name);
     textf(x / 8 + 5, y + 11, C_LGREEN, "LEVEL %u", level);
-    textf(x / 8 + 5, y + 20, C_MGREY, "%s", what);
+    textf(x / 8 + 5, y + 20, fresh ? C_CYAN : C_MGREY,
+          fresh ? "+%s" : "%s", what);
 }
 
 static void ledger_levels(const MissionUi *u, const Campaign *c)
@@ -1103,18 +1105,30 @@ static void ledger_levels(const MissionUi *u, const Campaign *c)
 
     if (t->levelled & 1) {
         level_up(n++, c->netrunner.handle, FACE_RUNNER, c->netrunner.level,
-                 "RUNNER");
+                 "RUNNER", 0, 0);
     }
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         const SquadMember *s = &t->was[i];
 
         if (s->level && (t->levelled & (2 << i))) {
-            level_up(n++, s->name, FACE_MERC, s->level,
-                     hub_specialty_name(campaign_specialty(s->name)));
+            uint8_t chrome = campaign_cyber(c, s->name, s->level), k;
+
+            uint8_t fresh = chrome ^
+                campaign_cyber(c, s->name, (uint8_t)(s->level - 1));
+
+            /* Their trade, or the cyberware that came with this level: room
+             * for the last word of its name. */
+            for (k = 0; k < CYB_COUNT && !(fresh & (1u << k)); ++k) {
+            }
+            level_up(n++, s->name, FACE_MERC, s->level, fresh
+                     ? strrchr(hub_cyber_name(k), ' ') + 1
+                     : hub_specialty_name(campaign_specialty(s->name)),
+                     chrome, fresh);
         }
     }
     if (t->driver_up) {
-        level_up(n, c->driver.name, FACE_DRIVER, c->driver.level, "DRIVER");
+        level_up(n, c->driver.name, FACE_DRIVER, c->driver.level, "DRIVER",
+                 0, 0);
     }
 }
 
@@ -1160,9 +1174,9 @@ static void portrait(int which, int color)
 }
 
 /* One of ours, in the dossier. */
-static void face(const char *name, int kind, int frame)
+static void face(const char *name, int kind, int frame, int chrome)
 {
-    portrait_draw(PANE_X + 1, PANE_Y + 10, name, kind, 2, frame);
+    portrait_draw(PANE_X + 1, PANE_Y + 10, name, kind, 2, frame, chrome);
 }
 
 /* The lower lines, moved down onto the C64's rows of cells. */
@@ -1185,7 +1199,7 @@ static void draw_dossier(const MissionUi *u, const Campaign *c)
     if (slot == UI_SLOT_DECK) {
         uint16_t roms = c->deck.roms;
 
-        face(c->netrunner.handle, FACE_RUNNER, C_LBLUE);
+        face(c->netrunner.handle, FACE_RUNNER, C_LBLUE, 0);
         textf(9, 16, C_WHITE, "%s", c->netrunner.handle);
         textf(9, 24, C_CYAN, "NETRUNNER L%u", c->netrunner.level);
         textf(9, 32, C_WHITE, "DECK T%u %s", campaign_deck_tier(c),
@@ -1206,7 +1220,7 @@ static void draw_dossier(const MissionUi *u, const Campaign *c)
         textf(0, 136, roms & (1u << ROM_SERVO_LOCK) ? C_WHITE : C_DGREY,
               "SERVO_LOCK    MACHINES");
     } else if (slot == UI_SLOT_DRV) {
-        face(c->driver.name, FACE_DRIVER, C_LBLUE);
+        face(c->driver.name, FACE_DRIVER, C_LBLUE, 0);
         textf(9, 16, C_WHITE, "%s", c->driver.name);
         textf(9, 24, C_CYAN, "THE DRIVER");
         textf(9, 32, C_WHITE, "LEVEL %u/5", c->driver.level);
@@ -1220,6 +1234,7 @@ static void draw_dossier(const MissionUi *u, const Campaign *c)
         }
     } else if (slot >= 1 && slot <= CAM_SQUAD_MAX) {
         const SquadMember *s = &c->squad[slot - 1];
+        uint8_t chrome;
         int max;
 
         if (!s->level) {
@@ -1228,7 +1243,15 @@ static void draw_dossier(const MissionUi *u, const Campaign *c)
             return;
         }
         max = campaign_max_hp(s->level);
-        face(s->name, FACE_MERC, u->seat_hp[slot - 1] ? C_LBLUE : C_RED);
+        chrome = campaign_cyber(c, s->name, s->level);
+        face(s->name, FACE_MERC, u->seat_hp[slot - 1] ? C_LBLUE : C_RED,
+             chrome);
+        for (i = 0, y = 56; i < CYB_COUNT; ++i) {
+            if (chrome & (1u << i)) {
+                textf(9, y, C_CYAN, "%s", hub_cyber_name((uint8_t)i));
+                y += 8;
+            }
+        }
         textf(9, 16, C_WHITE, "%s", s->name);
         textf(9, 24, C_CYAN, "%s", slot <= 2 ? "HOLDS COVER" : "FLANKS");
         textf(9, 32, C_WHITE, "LEVEL %u/5", s->level);

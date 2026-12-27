@@ -20,8 +20,9 @@ GFXDIR  = bit_jumper/pc_shell
 CC65    = cl65 -t c64 -O -W error -Icore -I$(BJ) -c
 SIM65   = cl65 -t sim6502 -O -Icore -I$(BJ)
 # The mission comparison has outgrown the 64K a plain 6502 build takes: the
-# smaller 65C02 code, and static locals as on the C64, still fit.
-SIM65_TIGHT = cl65 -t sim65c02 -O -Cl -Icore -I$(BJ)
+# smaller 65C02 code, static locals as on the C64, and no saves (those are in
+# the campaign comparison), still fit.
+SIM65_TIGHT = cl65 -t sim65c02 -O -Cl -DGW_NO_SAVES -Icore -I$(BJ)
 
 PROCGEN  = core/procgen.c
 CAMPAIGN = core/campaign.c $(BJ)/bit_jumper_core.c

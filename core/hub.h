@@ -118,6 +118,8 @@ uint8_t hub_hire_driver(Campaign *c, uint8_t i);
 uint8_t hub_call(Campaign *c, uint8_t i);
 uint8_t hub_call_driver(Campaign *c, uint8_t i);
 const char *hub_trait_name(uint16_t trait);      /* one DRV_* bit            */
+const char *hub_cyber_name(uint8_t which);       /* enum Cyberware           */
+const char *hub_cyber_what(uint8_t which);       /* 26 columns at most       */
 /* A van or mod's price, after the driver's cousin. */
 uint16_t hub_garage_price(const Campaign *c, uint16_t price);
 

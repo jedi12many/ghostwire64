@@ -1,7 +1,8 @@
 /*
  * What the fixers say on the phone and after a job, from
- * ghostwire_64_fixer_story_arcs_finale_bible.md. Only the screens want it, so
- * it stays out of story.c and out of builds that draw nothing.
+ * ghostwire_64_fixer_story_arcs_finale_bible.md, and what the cyberware is
+ * called. Only the screens want these, so they stay out of story.c and hub.c,
+ * and out of builds that draw nothing.
  */
 #include "hub.h"
 
@@ -133,3 +134,26 @@ const char *const FIXER_TALK[HUB_FIXERS][TALK_COUNT][TALK_WAYS][2] = {
           "DO NOT REPEAT." } }
     }
 };
+
+/* Cyberware, and what it does. The level up page has room for the last word of
+ * a name, so there are always two. */
+static const char *cyber_names[CYB_COUNT] = {
+    "TARGET EYES", "REFLEX WIRE", "KILL CHIP", "SKIN PLATE",
+    "SECOND HEART", "ARM BLADES", "NANO BLOOD", "RELAY PORT"
+};
+static const char *cyber_what[CYB_COUNT] = {
+    "HITS MORE OFTEN: +2 AIM", "1 TURN IN 5: FIRES TWICE",
+    "CRITICAL HIT ON 17 TO 20", "SOAKS 1 MORE FROM A HIT",
+    "SHRUGS OFF 1 KNOCKOUT", "CUTS BACK, HAND TO HAND",
+    "HEALS UP BETWEEN ROOMS", "+3 MU FOR YOUR HACKS"
+};
+
+const char *hub_cyber_name(uint8_t which)
+{
+    return cyber_names[which % CYB_COUNT];
+}
+
+const char *hub_cyber_what(uint8_t which)
+{
+    return cyber_what[which % CYB_COUNT];
+}

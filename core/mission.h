@@ -69,6 +69,7 @@ enum MisRule {
  * makes them this much harder to hit. */
 #define MIS_HURT_PCT     35
 #define MIS_HUNKER_BONUS 3
+#define MIS_BLADE_DMG    9     /* arm blades, through any armor           */
 #define MIS_STASH_PCT    40    /* of rooms hide something                  */
 #define MIS_SAFE_PCT     35    /* of those hide it in a safe               */
 #define MIS_SEARCH_DC    15
@@ -150,7 +151,10 @@ enum MisEventType {
     EV_OPENED,           /* haul b is out: seat a, or MIS_NONE: the deck  */
     EV_STUCK,            /* seat a, or MIS_NONE, failed to open it        */
     EV_HIDE,             /* seat a is badly hurt and takes cover          */
-    EV_PATCH             /* the medic sees to seat b, up to v HP          */
+    EV_PATCH,            /* the medic sees to seat b, up to v HP          */
+    EV_CYBER             /* seat a's enum Cyberware b does its work: v is
+                          * the HP a second heart leaves them with, or the
+                          * foe arm blades cut for MIS_BLADE_DMG          */
 };
 
 typedef struct {
@@ -222,6 +226,8 @@ typedef struct {
     uint8_t revives;     /* the medic's, left                               */
     uint8_t hiding;      /* bit n: seat n is badly hurt and keeping down    */
     uint8_t frags;       /* in the heavy's pack                             */
+    uint8_t cyber[CAM_SQUAD_MAX];        /* bit n: CYB_n, for this job      */
+    uint8_t hearts;      /* bit n: seat n's second heart is still to beat   */
     uint8_t vip_hp;
     uint8_t vip_max;     /* 0 = nobody to rescue here                       */
     uint8_t console;     /* this room needs the console                     */

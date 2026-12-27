@@ -203,6 +203,29 @@ uint8_t campaign_locks(const char *name, uint8_t level)
     return (uint8_t)(knack(name, 3, 3) + level / 2);
 }
 
+uint8_t campaign_cyber(const Campaign *c, const char *name, uint8_t level)
+{
+    uint16_t h = c->world;
+    uint8_t first, second;
+
+    if (level < CYB_FIRST) {
+        return 0;
+    }
+    while (*name) {
+        /* The low seven bits, so that PETSCII gives the same cyberware. */
+        h = (uint16_t)(h * 33u + (*name++ & 0x7F));
+    }
+    h = (uint16_t)((h ^ (h >> 7)) * 25173u + 13849u);
+    h = (uint16_t)((h ^ (h >> 7)) * 25173u + 13849u);
+    first = (uint8_t)((h >> 8) % CYB_COUNT);
+    if (level < CYB_SECOND) {
+        return (uint8_t)(1u << first);
+    }
+    h = (uint16_t)((h ^ (h >> 7)) * 25173u + 13849u);
+    second = (uint8_t)((first + 1 + (h >> 8) % (CYB_COUNT - 1)) % CYB_COUNT);
+    return (uint8_t)((1u << first) | (1u << second));
+}
+
 uint8_t campaign_has_specialty(const Campaign *c, uint8_t spec)
 {
     uint8_t i;
@@ -571,7 +594,14 @@ uint8_t campaign_deck_prog(const Campaign *c)
 uint8_t campaign_ram(const Campaign *c)
 {
     uint8_t ram = deck_ram[campaign_deck_tier(c)];
+    uint8_t i;
 
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        if (campaign_cyber(c, c->squad[i].name, c->squad[i].level) &
+            (1u << CYB_PORT)) {
+            ram = (uint8_t)(ram + CYB_PORT_MU);
+        }
+    }
     if (campaign_driver_has(c, DRV_PARKING)) {
         ram = (uint8_t)(ram + 4);
     }
@@ -816,6 +846,8 @@ uint8_t campaign_story_part_won(Campaign *c, uint8_t parts_in_arc)
 }
 
 /* --- saves ---------------------------------------------------------------- */
+
+#ifndef GW_NO_SAVES       /* the mission comparison has no room to spare */
 
 /*
  * A save is: "GW64", version, payload length, CRC-16, payload. The payload is
@@ -1192,3 +1224,5 @@ uint8_t campaign_load(Campaign *c, const uint8_t *buf, uint16_t len)
     memcpy(c, &io_campaign, sizeof *c);
     return CAM_LOAD_OK;
 }
+
+#endif /* GW_NO_SAVES */

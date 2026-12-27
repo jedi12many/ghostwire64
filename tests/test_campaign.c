@@ -718,10 +718,85 @@ static void test_saves(void)
     remove(path);
 }
 
+static int pieces(uint8_t chrome)
+{
+    int n = 0;
+
+    for (; chrome; chrome &= (uint8_t)(chrome - 1)) {
+        ++n;
+    }
+    return n;
+}
+
+/* Cyberware: none, then one piece, then two; the merc's for good, another
+ * draw in another game, and no piece much rarer than the rest. */
+static void test_cyber(void)
+{
+    static const char *const name[4] = { "KESTREL", "TANK", "MOTH", "IVY" };
+    static Campaign c, back;
+    static uint8_t buf[CAM_SAVE_MAX];
+    long seen[CYB_COUNT] = { 0 };
+    int i, k, same = 0, unlike = 0;
+    uint8_t one, two, ram;
+    uint16_t len;
+
+    for (i = 0; i < 4000; ++i) {
+        campaign_new(&c, "ZERO", BJ_SKILL_CARRIER_STAB, DIFF_NORMAL,
+                     (uint16_t)(i * 13));
+        for (k = 0; k < 4; ++k) {
+            one = campaign_cyber(&c, name[k], 2);
+            two = campaign_cyber(&c, name[k], 4);
+            if (campaign_cyber(&c, name[k], 1) || pieces(one) != 1 ||
+                pieces(two) != 2 || (two & one) != one ||
+                campaign_cyber(&c, name[k], 3) != one ||
+                campaign_cyber(&c, name[k], 5) != two) {
+                CHECK(0, "%s's cyberware, game %d", name[k], i);
+            }
+            for (one = 0; one < CYB_COUNT; ++one) {
+                seen[one] += (two >> one) & 1;
+            }
+        }
+        same += campaign_cyber(&c, "TANK", 2) == campaign_cyber(&c, "IVY", 2);
+        two = campaign_cyber(&c, "TANK", 4);
+        c.world ^= 0x0101;
+        unlike += two != campaign_cyber(&c, "TANK", 4);
+    }
+    for (i = 0; i < CYB_COUNT; ++i) {
+        /* 16000 mercs with two each, over eight kinds: 4000 apiece */
+        CHECK(seen[i] > 3400 && seen[i] < 4600, "piece %d: %ld", i, seen[i]);
+    }
+    CHECK(same < 800, "two mercs alike in %d of 4000", same);
+    CHECK(unlike > 3500, "another game changes %d of 4000", unlike);
+    CHECK(same > 200, "nor kept apart: %d of 4000", same);
+
+    /* It goes with them to the phone and back, and through a save. */
+    campaign_new(&c, "ZERO", BJ_SKILL_CARRIER_STAB, DIFF_NORMAL, 21);
+    campaign_hire(&c, "TANK", 4);
+    two = campaign_cyber(&c, "TANK", 4);
+    CHECK(campaign_fire(&c, 0) && campaign_call(&c, 0) == 0, "and back");
+    CHECK(campaign_cyber(&c, c.squad[0].name, c.squad[0].level) == two,
+          "the same cyberware");
+    len = campaign_save(&c, buf, sizeof buf);
+    CHECK(campaign_load(&back, buf, len) == CAM_LOAD_OK &&
+          campaign_cyber(&back, "TANK", 4) == two, "after a load");
+
+    /* A relay port is RAM for the netrunner while its owner is on the crew. */
+    for (i = 0; !(campaign_cyber(&c, "TANK", 2) & (1u << CYB_PORT)); ++i) {
+        ++c.world;
+    }
+    c.squad[0].level = 1;
+    ram = campaign_ram(&c);
+    c.squad[0].level = 2;
+    CHECK(campaign_ram(&c) == ram + CYB_PORT_MU, "a relay port");
+    c.squad[0].level = 0;
+    CHECK(campaign_ram(&c) == ram, "gone with them");
+}
+
 int main(void)
 {
     test_new_game();
     test_squad();
+    test_cyber();
     test_rig();
     test_driver();
     test_dash();

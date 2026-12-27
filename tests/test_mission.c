@@ -1603,6 +1603,9 @@ static void test_rushers(void)
             bare(&m, &c, arch[a], FIELD_CELL(9, 2));
             for (turn = 0; turn < 6 && m.phase == MIS_COMBAT; ++turn) {
                 mission_turn(&m, &c, DO_WATCH, 0);
+                if (m.phase != MIS_COMBAT) {
+                    break;              /* somebody has gone to search */
+                }
                 for (i = 0; i < m.events; ++i) {
                     if (m.event[i].a == 0 && (m.event[i].type == EV_FOE_HIT ||
                                               m.event[i].type == EV_FOE_MISS)) {
@@ -2036,6 +2039,132 @@ static void test_hauls(void)
     CHECK(t.haul[0].sold && t.found == cash);
 }
 
+/* A crew with nothing under the skin but this. */
+static void fit(Mission *m, uint8_t which)
+{
+    memset(m->cyber, 0, sizeof m->cyber);
+    m->cyber[0] = (uint8_t)(1u << which);
+    m->hearts = which == CYB_HEART;
+}
+
+/* Seat 0 alone against a guard: shots, hits, damage dealt and taken. */
+typedef struct { long shots, hits, dealt, hurt, struck, works; } Duel;
+
+static void duel(Duel *d, int which, uint8_t arch)
+{
+    static Campaign c;
+    static Mission m;
+    int i, e;
+
+    memset(d, 0, sizeof *d);
+    for (i = 0; i < 3000; ++i) {
+        crew(&c, 3, 3, 0, (uint16_t)(i * 7 + 1));
+        take(&c, CORP_KUROGANE, 5, (uint16_t)(i * 31 + 5));
+        c.squad[1].level = c.squad[2].level = c.squad[3].level = 0;
+        bare(&m, &c, arch, FIELD_CELL(5, 2));
+        fit(&m, (uint8_t)which);
+        if (which < 0) {
+            m.cyber[0] = 0;
+        }
+        mission_turn(&m, &c, DO_WATCH, 0);
+        for (e = 0; e < m.events; ++e) {
+            const MisEvent *v = &m.event[e];
+
+            d->shots += v->type == EV_SHOT || v->type == EV_MISS;
+            d->hits += v->type == EV_SHOT;
+            d->dealt += v->type == EV_SHOT ? v->v : 0;
+            d->struck += v->type == EV_FOE_HIT;
+            d->hurt += v->type == EV_FOE_HIT ? v->v : 0;
+            if (v->type == EV_CYBER) {
+                CHECK(v->a == 0 && v->b == which);
+                ++d->works;
+            }
+        }
+        if (which == CYB_BLADES) {          /* the cuts are on top */
+            long shot = 0, cuts = events_of(&m, EV_CYBER, 0);
+
+            for (e = 0; e < m.events; ++e) {
+                shot += m.event[e].type == EV_SHOT ? m.event[e].v : 0;
+            }
+            CHECK(m.foe[0].hp == 250 - shot - cuts * MIS_BLADE_DMG);
+            CHECK(cuts == (mission_melee(arch) ? events(&m, EV_FOE_HIT) +
+                                                 events(&m, EV_FOE_MISS) : 0));
+        }
+    }
+}
+
+/* Each piece of cyberware does what its line says. */
+static void test_cyberware(void)
+{
+    static Campaign c;
+    static Mission m;
+    Duel plain, d;
+    int i, n;
+
+    duel(&plain, -1, 0);
+    CHECK(plain.shots && plain.struck && !plain.works);
+
+    duel(&d, CYB_EYES, 0);
+    CHECK(d.hits * 100 / d.shots >= plain.hits * 100 / plain.shots + 5);
+    duel(&d, CYB_WIRE, 0);                  /* one turn in five */
+    CHECK(d.works > d.shots / 10 && d.shots == plain.shots + d.works);
+    duel(&d, CYB_CHIP, 0);                  /* 17, 18 and 19: 3 in 20 */
+    CHECK(d.works * 100 / d.shots >= 12 && d.works * 100 / d.shots <= 18);
+    CHECK(d.dealt > plain.dealt);
+    duel(&d, CYB_PLATE, 0);
+    CHECK(d.struck && d.hurt * 100 / d.struck < plain.hurt * 100 / plain.struck);
+    duel(&d, CYB_BLADES, 13);               /* a ghost-blade, up close */
+    CHECK(d.works > 1000);
+    duel(&d, CYB_BLADES, 0);                /* and nobody up close */
+    CHECK(!d.works);
+
+    /* A second heart: once a job, and they fight on. */
+    crew(&c, 3, 3, 0, 5);
+    take(&c, CORP_KUROGANE, 5, 7);
+    c.squad[1].level = c.squad[2].level = c.squad[3].level = 0;
+    bare(&m, &c, 0, FIELD_CELL(5, 2));
+    fit(&m, CYB_HEART);
+    m.foe[0].atk = 60;
+    m.foe[0].dmg = 90;
+    mission_turn(&m, &c, DO_WATCH, 0);
+    for (i = 0; i < 5 && !events(&m, EV_CYBER); ++i) {     /* a natural 1 */
+        mission_turn(&m, &c, DO_WATCH, 0);
+    }
+    CHECK(events_of(&m, EV_CYBER, 0) == 1 && !events(&m, EV_SEAT_DOWN));
+    CHECK(c.squad[0].hp == campaign_max_hp(3) / 4 && m.phase == MIS_COMBAT);
+    for (i = 0; i < 9 && m.phase == MIS_COMBAT; ++i) {
+        mission_turn(&m, &c, DO_WATCH, 0);
+        CHECK(!events(&m, EV_CYBER));
+    }
+    CHECK(m.phase == MIS_LOST);
+
+    /* Nano blood: whole again by the next room, where others get a quarter. */
+    crew(&c, 3, 3, 0, 5);
+    take(&c, CORP_KUROGANE, 5, 7);
+    mission_start(&m, &c);
+    mission_scout(&m, &c, 0);
+    fit(&m, CYB_BLOOD);
+    m.phase = MIS_CLEARED;
+    c.squad[0].hp = c.squad[1].hp = 3;
+    c.squad[2].hp = 0;
+    m.cyber[2] = 1u << CYB_BLOOD;
+    mission_next_room(&m, &c);
+    CHECK(c.squad[0].hp == campaign_max_hp(3));
+    CHECK(c.squad[1].hp == 3 + campaign_max_hp(3) / 4 && !c.squad[2].hp);
+
+    /* What the crew takes in is what the campaign says they have. */
+    for (n = 1; n <= CAM_LEVEL_MAX; ++n) {
+        crew(&c, (uint8_t)n, 1, 0, (uint16_t)(n * 77));
+        take(&c, CORP_KUROGANE, 1, 7);
+        mission_start(&m, &c);
+        for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+            CHECK(m.cyber[i] == campaign_cyber(&c, c.squad[i].name,
+                                               (uint8_t)n));
+            CHECK(((m.hearts >> i) & 1) == ((m.cyber[i] >> CYB_HEART) & 1));
+        }
+    }
+}
+
 int main(int argc, char **argv)
 {
     static Campaign c;
@@ -2065,6 +2194,7 @@ int main(int argc, char **argv)
     test_hiding();
     test_searching();
     test_hauls();
+    test_cyberware();
     test_risk();
 
     /* Every kind of job runs to an end. */

@@ -82,6 +82,7 @@ _portrait__mission_draw _tiny__mission_draw _hud_top _hud_tabs
 CLONE_MAX = 60                  # anything this small is worth copying
 RETURN_STRINGS = set("""
 _hub_payload_name _hub_payload_what _hub_fixer_name _hub_trait_name
+_hub_cyber_name _hub_cyber_what
 _hub_gear_name _hub_item_name _hub_mod_name _hub_chassis_name
 _hub_specialty_name _hub_rom_name _mission_room_name_at _mission_room_name
 _planted__hub_ui _calls_for__hub_ui _driver_traits__hub_ui
@@ -90,7 +91,8 @@ _seat_name__mission_ui _no_hack__mission_ui _fail_text__draw_pane
 """.split())
 # Looked at by hand: the constant fetched just before is not what is passed.
 CHECKED = {("_runner__portrait", "_body__portrait"),
-           ("_runner__portrait", "_mouth__portrait")}
+           ("_runner__portrait", "_mouth__portrait"),
+           ("_campaign_ram", "_campaign_cyber")}
 
 
 def run(*cmd):

@@ -46,6 +46,11 @@ static const uint8_t hack_turns[DO_COUNT] = { 0, 2, 1, 1, 0, 0, 0, 0, 0 };
 #define TECH_DMG        3      /* a techie's extra on a machine            */
 #define SPILL_DMG       3      /* a heavy's fire catches a second guard    */
 #define CLOAK_ARMOR     3
+#define EYES_AIM        2      /* cyberware: target eyes, on the d20...    */
+#define WIRE_ODDS       5      /* ...reflex wire, one turn in this many... */
+#define CHIP_CRIT      17      /* ...a kill chip's criticals, and up...    */
+#define PLATE_ARMOR     1      /* ...skin plate...                         */
+#define HEART_HP        4      /* ...and a second heart: 1/4 of max HP    */
 #define VOLLEY_DMG      8      /* a turned turret, each turn               */
 #define VOLLEY_CRIT     4
 #define IFF_TURNS       3      /* then it burns out                        */
@@ -133,6 +138,11 @@ static void say(Mission *m, uint8_t type, uint8_t a, uint8_t b, uint8_t v)
     e->a = a;
     e->b = b;
     e->v = v;
+}
+
+static uint8_t has_cyber(const Mission *m, uint8_t seat, uint8_t which)
+{
+    return (m->cyber[seat] >> which) & 1u;
 }
 
 static void add_trace(Campaign *c, uint8_t amount)
@@ -587,6 +597,11 @@ void mission_start(Mission *m, Campaign *c)
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         if (c->squad[i].level) {
             c->squad[i].hp = campaign_max_hp(c->squad[i].level);
+            m->cyber[i] = campaign_cyber(c, c->squad[i].name,
+                                         c->squad[i].level);
+            if (has_cyber(m, i, CYB_HEART)) {
+                m->hearts |= (uint8_t)(1u << i);
+            }
         }
     }
     m->phase = MIS_SCOUT;
@@ -1038,6 +1053,12 @@ static void hurt_seat(Mission *m, Campaign *c, uint8_t seat, uint8_t dmg)
     uint8_t *hp = seat == MIS_VIP ? &m->vip_hp : &c->squad[seat].hp;
 
     *hp = *hp > dmg ? (uint8_t)(*hp - dmg) : 0;
+    if (!*hp && seat != MIS_VIP && (m->hearts & (1u << seat))) {
+        m->hearts ^= (uint8_t)(1u << seat);
+        *hp = (uint8_t)(campaign_max_hp(c->squad[seat].level) / HEART_HP);
+        say(m, EV_CYBER, seat, CYB_HEART, *hp);
+        return;
+    }
     if (!*hp) {
         say(m, EV_SEAT_DOWN, 0, seat, 0);
     }
@@ -1272,36 +1293,17 @@ static void patch_up(Mission *m, Campaign *c)
     }
 }
 
-static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
+/* One shot at whoever they can see. */
+static void merc_shoot(Mission *m, Campaign *c, uint8_t seat)
 {
     const SquadMember *s = &c->squad[seat];
     Foe *f = 0;
-    uint8_t target, roll, dmg, armor, pierce, spec, ap, i;
+    uint8_t target, roll, dmg, armor, pierce, spec, ap, crit, i;
     uint8_t there, cover = FIELD_NONE;
     int8_t total, dc;
 
-    if (lie_low(m, c, seat)) {
-        return;
-    }
-    merc_move(m, c, seat);
-    target = first_foe(m);
-    if (target == MIS_NONE && (!m->turret_hp || m->turret_ours)) {
-        return;
-    }
-    if (throw_emp(m, c, seat) || throw_frag(m, c, seat)) {
-        return;
-    }
     spec = campaign_specialty(s->name);
     ap = spec == SPEC_BREACHER && (m->kit & (1u << SPEC_BREACHER));
-    if (spec == SPEC_HEAVY && m->frags && guards_up(m) >= 2) {
-        --m->frags;
-        frag_burst(m, seat);
-        return;
-    }
-    if (PG_GEAR_COND(s->weapon) == BJ_COND_JUNK && !below(m, 8)) {
-        say(m, EV_JAM, seat, 0, 0);
-        return;
-    }
 
     /* Nothing in sight: they spend the turn getting somewhere better. */
     target = aim_at(m, seat);
@@ -1314,8 +1316,12 @@ static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
                                : m->at[MIS_BODY_FOE + target];
 
     roll = d20(m);
+    crit = roll >= (has_cyber(m, seat, CYB_CHIP) ? CHIP_CRIT : 20);
     total = (int8_t)(roll + campaign_attack(s->level) +
                      campaign_roll_mod(s->weapon));
+    if (has_cyber(m, seat, CYB_EYES)) {
+        total = (int8_t)(total + EYES_AIM);
+    }
     if (high_over(m, m->at[seat], there)) {
         total = (int8_t)(total + HIGH_BONUS);
     }
@@ -1340,7 +1346,7 @@ static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
             dc = (int8_t)(dc + FOE_COVER);
         }
     }
-    if (roll == 1 || (roll != 20 && total < dc)) {
+    if (roll == 1 || (!crit && total < dc)) {
         say(m, EV_MISS, seat, target, 0);
         /* the cover is what saved them */
         if (cover != FIELD_NONE && total >= dc - FOE_COVER) {
@@ -1350,7 +1356,10 @@ static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
     }
 
     dmg = campaign_damage(s);
-    if (roll == 20) {
+    if (crit) {
+        if (roll < 20) {
+            say(m, EV_CYBER, seat, CYB_CHIP, 0);
+        }
         dmg = (uint8_t)(dmg + CRIT_BONUS);
     }
     if (!f) {
@@ -1391,6 +1400,40 @@ static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
                 break;
             }
         }
+    }
+}
+
+static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
+{
+    const SquadMember *s = &c->squad[seat];
+
+    if (lie_low(m, c, seat)) {
+        return;
+    }
+    merc_move(m, c, seat);
+    if (first_foe(m) == MIS_NONE && (!m->turret_hp || m->turret_ours)) {
+        return;
+    }
+    if (throw_emp(m, c, seat) || throw_frag(m, c, seat)) {
+        return;
+    }
+    if (campaign_specialty(s->name) == SPEC_HEAVY && m->frags &&
+        guards_up(m) >= 2) {
+        --m->frags;
+        frag_burst(m, seat);
+        return;
+    }
+    if (PG_GEAR_COND(s->weapon) == BJ_COND_JUNK && !below(m, 8)) {
+        say(m, EV_JAM, seat, 0, 0);
+        return;
+    }
+    merc_shoot(m, c, seat);
+    if (has_cyber(m, seat, CYB_WIRE) && !below(m, WIRE_ODDS) &&
+        (aim_at(m, seat) != MIS_NONE ||
+         (m->turret_hp && !m->turret_ours &&
+          field_sees(m->ground, m->at[seat], MIS_TURRET_CELL)))) {
+        say(m, EV_CYBER, seat, CYB_WIRE, 0);
+        merc_shoot(m, c, seat);
     }
 }
 
@@ -1437,6 +1480,25 @@ static int8_t seat_defense(const Campaign *c, uint8_t seat)
                       campaign_roll_mod(c->squad[seat].armor));
     }
     return c->trace >= HOT_TRACE ? (int8_t)(dc - 2) : dc;
+}
+
+static uint8_t seat_armor(const Mission *m, const Campaign *c, uint8_t seat)
+{
+    if (seat == MIS_VIP) {
+        return 0;
+    }
+    return (uint8_t)(campaign_armor(&c->squad[seat]) +
+                     (has_cyber(m, seat, CYB_PLATE) ? PLATE_ARMOR : 0));
+}
+
+/* Whoever came at them hand to hand, hit or miss, gets cut for it. */
+static void cut_back(Mission *m, const Campaign *c, uint8_t seat, uint8_t i)
+{
+    if (seat != MIS_VIP && seat_up(c, seat) &&
+        has_cyber(m, seat, CYB_BLADES)) {
+        say(m, EV_CYBER, seat, CYB_BLADES, i);
+        hurt_foe(m, i, MIS_BLADE_DMG);
+    }
 }
 
 /* A face talks the captive into keeping their head down. */
@@ -1530,10 +1592,13 @@ static void foe_turn(Mission *m, Campaign *c, uint8_t i)
         if (cover != FIELD_NONE && total >= dc - COVER_BONUS) {
             chip(m, cover);
         }
+        if (close) {
+            cut_back(m, c, seat, i);
+        }
         return;
     }
-    armor = seat == MIS_VIP ? 0 : campaign_armor(&c->squad[seat]);
-    tier = armor;
+    armor = seat_armor(m, c, seat);
+    tier = seat == MIS_VIP ? 0 : campaign_armor(&c->squad[seat]);
     dmg = f->dmg;
     if (close) {
         dmg = (uint8_t)(dmg + RUSH_DMG);
@@ -1545,6 +1610,9 @@ static void foe_turn(Mission *m, Campaign *c, uint8_t i)
     dmg = shielded(m, c, seat, dmg);
     say(m, EV_FOE_HIT, i, seat, dmg);
     hurt_seat(m, c, seat, dmg);
+    if (close) {
+        cut_back(m, c, seat, i);
+    }
 }
 
 static void turret_turn(Mission *m, Campaign *c)
@@ -1577,7 +1645,7 @@ static void turret_turn(Mission *m, Campaign *c)
         }
         return;
     }
-    armor = seat == MIS_VIP ? 0 : campaign_armor(&c->squad[seat]);
+    armor = seat_armor(m, c, seat);
     if (m->def.corp_id == CORP_VANGUARD && armor) {
         --armor;                              /* darts find the seams */
     }
@@ -2036,7 +2104,7 @@ void mission_next_room(Mission *m, Campaign *c)
                 uint8_t max = campaign_max_hp(s->level);
                 uint8_t up = (uint8_t)(s->hp + max / BREATHER);
 
-                s->hp = up > max ? max : up;
+                s->hp = up > max || has_cyber(m, i, CYB_BLOOD) ? max : up;
             }
         }
     }
