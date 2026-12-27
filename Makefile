@@ -32,11 +32,11 @@ MISSION  = core/mission.c core/field.c core/story_maps.c
 TRACE_MISSION = $(PROCGEN) core/campaign.c core/hub.c $(MISSION) \
                 tests/trace_deck_stub.c tests/trace_story_stub.c \
                 tests/trace_mission.c
-SCREENS  = pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c pc_shell/scene.c pc_shell/deaddrop.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
+SCREENS  = pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c pc_shell/scene.c pc_shell/deaddrop.c pc_shell/garage.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
            pc_shell/savefile.c $(GFXDIR)/gfx.c $(GFXDIR)/draw_pane.c \
            $(GFXDIR)/draw_ui.c $(BJ)/sid_audio.c $(MISSION) core/talk.c
 SOUND    = $(GFXDIR)/sid_synth.c
-HEADERS  = pc_shell/hud.h pc_shell/scene.h pc_shell/portrait.h pc_shell/crt.h core/procgen.h core/campaign.h core/hub.h core/mission.h core/field.h \
+HEADERS  = pc_shell/hud.h pc_shell/garage.h pc_shell/scene.h pc_shell/portrait.h pc_shell/crt.h core/procgen.h core/campaign.h core/hub.h core/mission.h core/field.h \
            $(BJ)/bit_jumper_core.h $(BJ)/ui_state.h $(GFXDIR)/shell.h \
            pc_shell/mission_ui.h pc_shell/ui_keys.h \
            pc_shell/savefile.h pc_shell/hub_ui.h pc_shell/title.h $(GFXDIR)/gfx.h \

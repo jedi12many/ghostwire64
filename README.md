@@ -73,6 +73,11 @@ grenades and quick-hacks bring it down. A story job is starred, on the
 fixer who brokers it. The words are in
 [the fixer bible](ghostwire_64_fixer_story_arcs_finale_bible.md).
 
+**Sparky's Garage** shows what you drive, with its mods fitted: the dish on the
+roof, the racks, the mesh and the Loot-Mule beside it. Move to a mod or the next
+vehicle to see it before you buy. The four vehicles and their mods are tables in
+`pc_shell/garage.c`.
+
 An open slot in the squad list takes you to Slick-Rick's. You can run four mercs
 from the start: they make their own way to the job, and the van is only yours
 and the driver's. Tab and Shift+Tab go

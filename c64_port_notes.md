@@ -97,7 +97,10 @@ Things that have gone wrong before:
 - The program can start with the REU already filled. Whatever tests the REU must
   put back what it writes over.
 - Memory is nearly full. If a build overflows, look for variables that can share
-  a place (`SHARE` and `SCRATCH` in `pager.py`).
+  a place (`SHARE` and `SCRATCH` in `pager.py`). Code that runs once a picture can
+  keep its variables on the stack instead, as `garage.c` does.
+- Every function called from another page costs a few bytes of that memory for its
+  stub, so a table and one function beat many small functions.
 
 ## Graphics
 

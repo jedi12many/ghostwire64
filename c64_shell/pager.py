@@ -39,8 +39,8 @@ core/campaign.c core/field.c core/hub.c core/mission.c core/procgen.c
 core/risk.c core/story.c core/story_maps.c core/talk.c
 bit_jumper/core/bit_jumper_core.c bit_jumper/core/sid_audio.c
 pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c
-pc_shell/scene.c pc_shell/deaddrop.c pc_shell/hud.c pc_shell/portrait.c
-pc_shell/title.c bit_jumper/pc_shell/draw_pane.c
+pc_shell/scene.c pc_shell/deaddrop.c pc_shell/garage.c pc_shell/hud.c
+pc_shell/portrait.c pc_shell/title.c bit_jumper/pc_shell/draw_pane.c
 c64_shell/main64.c c64_shell/disk64.c c64_shell/draw64.c
 """.split()
 INCLUDES = ["core", "bit_jumper/core", "pc_shell", "bit_jumper/pc_shell",
@@ -58,8 +58,9 @@ SCRATCH = {"_disk_buf__disk64", "_io_campaign__campaign",
            "M0001__payload_size__campaign", "M0001__hub_ui_init"}
 SCRATCH_AT, SCRATCH_SIZE = 0xC000, 0x1000
 # Variables that lie in another, larger one, as the two are never needed at once:
-# a run starts the dash from nothing, and no portrait is drawn during one.
-SHARE = {"_bj": "_art__portrait"}
+# a run starts the dash from nothing, and no portrait is drawn during one. The
+# title has none either, and its rain starts afresh when you come back to it.
+SHARE = {"_bj": "_art__portrait", "M0001__rain__title": "_art__portrait"}
 RESIDENT = set("""
 _main
 _sid_audio_tick _sid_audio_sfx

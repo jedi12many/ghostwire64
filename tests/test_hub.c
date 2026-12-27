@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "sid_audio.h"
+#include "garage.h"
 #include "gfx.h"
 #include "hub.h"
 #include "hub_ui.h"
@@ -1307,6 +1308,70 @@ static void test_bar_drivers(void)
     CHECK(rows == 900 && pair > 50);
 }
 
+/* The garage: the whole list shows under the picture whatever you drive, the
+ * picture stays in its place, and the cursor tries things on the car. */
+static void test_garage(void)
+{
+    static uint8_t was[SCREEN_H][SCREEN_W];
+    int chassis, mods, cousin, row, x, y, diff;
+
+    remove(SAVE);
+    hub_ui_init(&app, SAVE, 21);
+    CHECK(choose("NEW GAME"));
+    CHECK(choose("JACK IN"));
+    app.screen = SCR_GARAGE;
+    app.c.nuyen = 65000;
+    for (chassis = 1; chassis <= 4; ++chassis) {
+        for (mods = 0; mods <= VAN_ALL_MODS; ++mods) {
+            for (cousin = 0; cousin < 2; ++cousin) {
+                app.c.vehicle.chassis = (uint8_t)chassis;
+                app.c.vehicle.mods = (uint8_t)mods;
+                app.c.driver.traits = cousin ? DRV_COUSIN : DRV_PARKING;
+                for (row = 0; row < 9; ++row) {
+                    app.cursor[SCR_GARAGE] = (uint8_t)row;
+                    CHECK(hub_ui_all_visible(&app) && !hub_ui_clipped(&app));
+                }
+            }
+        }
+    }
+    /* Nothing is drawn outside the frame it is given. */
+    for (chassis = 1; chassis <= 4; ++chassis) {
+        memset(gfx_fb, 77, sizeof gfx_fb);
+        for (row = 0; row < 300; row += 7) {
+            garage_draw(40, 60, (uint8_t)chassis, VAN_ALL_MODS,
+                        (unsigned)row, 1);
+        }
+        for (y = 0, diff = 0; y < SCREEN_H; ++y) {
+            for (x = 0; x < SCREEN_W; ++x) {
+                int in = x >= 40 && x < 40 + GARAGE_W && y >= 60 &&
+                         y < 60 + GARAGE_TALL;
+
+                diff += (gfx_fb[y][x] != 77) != in;
+            }
+        }
+        CHECK(!diff);
+    }
+    /* A dish, tried on and then bought. */
+    app.c.vehicle.chassis = 1;
+    app.c.vehicle.mods = 0;
+    app.cursor[SCR_GARAGE] = 0;
+    hub_ui_draw(&app);
+    memcpy(was, gfx_fb, sizeof was);
+    CHECK(choose_quietly("SIGINT DISH"));
+    hub_ui_draw(&app);
+    CHECK(memcmp(was[24], gfx_fb[24], GARAGE_TALL * SCREEN_W));
+    CHECK(!app.c.vehicle.mods);
+    memcpy(was, gfx_fb, sizeof was);
+    key(UI_OK);
+    CHECK(app.c.vehicle.mods == VAN_SIGINT_DISH);
+    app.cursor[SCR_GARAGE] = 0;
+    hub_ui_draw(&app);
+    for (y = 24, diff = 0; y < 24 + GARAGE_TALL; ++y) {
+        diff += memcmp(was[y] + 8, gfx_fb[y] + 8, GARAGE_W) != 0;
+    }
+    CHECK(!diff);
+}
+
 /* Every screen inside the frame fits its pane; the tabs and the squad list
  * get you around. */
 static void test_frame(void)
@@ -1648,6 +1713,7 @@ int main(void)
     test_screens();
     test_mission_screens();
     test_faces();
+    test_garage();
     test_frame();
     test_bar_waits();
     test_bar_drivers();

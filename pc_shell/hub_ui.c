@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "deaddrop.h"
+#include "garage.h"
 #include "gfx.h"
 #include "hud.h"
 #include "portrait.h"
@@ -126,7 +127,7 @@ static const char *track_name[SID_TRACK_ALL] = {
     "SFX ONLY", "HANDSHAKE_9600", "COBALT_WALK.SID"
 };
 static const char *mod_what[4] = {
-    "+10% HEAD START", "+6 MU REMOTE RAM, -10% TRACE",
+    "+10% HEAD START", "+6 MU RAM, -10% TRACE",
     "-25% TRACE, +5% START", "RECOVERS HALF A LOST VAULT"
 };
 static const char *item_what[ITEM_COUNT] = {
@@ -1274,8 +1275,8 @@ static void build_garage(HubApp *app, int selected)
         "%-16s " YEN "%6u", "BUY REPAIR KIT",
         hub_item_price(ITEM_REPAIR_KIT));
     add(A_GO, SCR_REPAIR, C_WHITE, "REPAIR SOMETHING");
-    BLANK();
-    HEAD("  VAN MODS");
+    HEAD(campaign_driver_has(c, DRV_COUSIN) ? "  MODS: COUSIN, 1/4 OFF"
+                                            : "  VAN MODS");
     for (i = 0; i < 4; ++i) {
         if (c->vehicle.mods & mods[i]) {
             ++used;
@@ -1287,7 +1288,6 @@ static void build_garage(HubApp *app, int selected)
                 hub_mod_name(mods[i]), price);
         }
     }
-    BLANK();
     if (c->vehicle.chassis < 4) {
         uint8_t next = (uint8_t)(c->vehicle.chassis + 1);
 
@@ -1304,9 +1304,6 @@ static void build_garage(HubApp *app, int selected)
         info(C_WHITE, "%s", mod_what[menu.row[selected].arg]);
     } else if (menu.row[selected].act == A_CHASSIS) {
         info(C_WHITE, "ONE MORE MOD SLOT");
-    }
-    if (campaign_driver_has(c, DRV_COUSIN)) {
-        info(C_LGREEN, "%s'S COUSIN: 1/4 OFF", c->driver.name);
     }
     info(C_MGREY, "%s %d/%u MODS",
          hub_chassis_name(c->vehicle.chassis), used,
@@ -2773,7 +2770,8 @@ static int row_height(const HubApp *app, int i)
 static int list_top(const HubApp *app)
 {
     return app->screen == SCR_PHONE ? PANE_LIST_Y + DEADDROP_TALL + BAR_GAP
-                                    : PANE_LIST_Y;
+         : app->screen == SCR_GARAGE ? PANE_LIST_Y + GARAGE_TALL + BAR_GAP
+                                     : PANE_LIST_Y;
 }
 
 /* Pane-local y under the list: the details sit below it. */
@@ -3282,9 +3280,21 @@ static void draw_pane_list(const HubApp *app, int sel)
     draw_face(app, &menu.row[sel]);      /* last, over the rule */
 }
 
+/* Your wheels, or the ones or the mod under the cursor, to see it on. */
+static void draw_garage(const HubApp *app, int fresh)
+{
+    const Row *r = &menu.row[app->cursor[SCR_GARAGE]];
+    const Vehicle *v = &app->c.vehicle;
+
+    garage_draw(PANE_X, PANE_Y + PANE_LIST_Y,
+                (uint8_t)(v->chassis + (r->act == A_CHASSIS)),
+                (uint8_t)(r->act == A_MOD ? v->mods | 1 << r->arg : v->mods),
+                app->tick, fresh);
+}
+
 void hub_ui_draw(HubApp *app)
 {
-    int sel;
+    int sel, fresh;
 
     if (app->screen == SCR_MISSION) {
         mission_ui_draw(&app->mission, &app->c);
@@ -3298,15 +3308,15 @@ void hub_ui_draw(HubApp *app)
     gfx_mix(&app->has_save, sizeof app->has_save);
     gfx_mix(&app->debug, sizeof app->debug);
     if (app->screen == SCR_TITLE) {
-        int fresh = gfx_panel(PN_SCREEN);
-
+        fresh = gfx_panel(PN_SCREEN);
         if (fresh) {
             build(app);
         }
         title_draw(app, app->cursor[SCR_TITLE], fresh);
         return;
     }
-    if (gfx_panel(framed(app->screen) ? PN_PANE : PN_SCREEN)) {
+    fresh = gfx_panel(framed(app->screen) ? PN_PANE : PN_SCREEN);
+    if (fresh) {
         build(app);
         sel = app->cursor[app->screen];
         keep_in_view(app);
@@ -3321,6 +3331,10 @@ void hub_ui_draw(HubApp *app)
     if (app->screen == SCR_PHONE) {
         gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);
         deaddrop_draw(PANE_X, PANE_Y + PANE_LIST_Y, app->tick);
+    }
+    if (app->screen == SCR_GARAGE) {
+        gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);
+        draw_garage(app, fresh);
     }
     gfx_noclip();
 }

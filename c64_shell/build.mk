@@ -44,7 +44,7 @@ PROFILE  = -std=c99 -DGW_C64 -Icore -Ibit_jumper/core -Ipc_shell \
            -Ibit_jumper/pc_shell -Ic64_shell
 PLAYED   = $(wildcard core/*.c) pc_shell/hub_ui.c pc_shell/mission_ui.c \
            pc_shell/mission_draw.c pc_shell/scene.c pc_shell/deaddrop.c \
-           pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
+           pc_shell/garage.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
            bit_jumper/core/bit_jumper_core.c bit_jumper/core/sid_audio.c \
            bit_jumper/pc_shell/draw_pane.c c64_shell/draw64.c
 c64-layout: | $(C64)
