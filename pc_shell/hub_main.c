@@ -60,6 +60,22 @@ static void audio_frame(void)
     sid_audio_tick(0);
 }
 
+#ifdef __EMSCRIPTEN__
+static double drawn;           /* when the last picture was                */
+
+/* The browser asks for as much sound as it wants, and how much that is differs
+ * from one to the next: a buffer of our own size would leave holes. This runs
+ * between pictures, never during one. A page out of sight goes quiet. */
+static void web_audio(void *out, unsigned int count)
+{
+    if (emscripten_get_now() - drawn > 500.0) {
+        memset(out, 0, count * sizeof(int16_t));
+    } else {
+        sid_synth_render(&synth, out, (int)count, audio_frame);
+    }
+}
+#endif
+
 /* The theme (or what Options put in its place) plays on the title screens and
  * around the Dead Drop. On a job there is only the deck's own tune, while a
  * hack is on. */
@@ -413,7 +429,9 @@ static void present(void)
 /* One sixtieth of a second, or a few of them if the last came late. */
 static void run(int ticks)
 {
+#ifndef __EMSCRIPTEN__
     static int16_t audio[AUDIO_FRAMES];
+#endif
     static uint8_t playing = BJ_SID_SFX_ONLY;
 
     if (IsKeyPressed(KEY_F2)) {
@@ -429,10 +447,12 @@ static void run(int ticks)
         playing = wanted_track();
         sid_audio_set_track(playing);
     }
+#ifndef __EMSCRIPTEN__
     while (sound && IsAudioStreamProcessed(stream)) {
         sid_synth_render(&synth, audio, AUDIO_FRAMES, audio_frame);
         UpdateAudioStream(stream, audio, AUDIO_FRAMES);
     }
+#endif
     present();
 }
 
@@ -446,7 +466,7 @@ static void on_frame(void)
     int ticks;
 
     owed += last ? (now - last) * 60.0 / 1000.0 : 1.0;
-    last = now;
+    last = drawn = now;
     ticks = (int)(owed + 0.1);         /* a hair early is on time */
     if (ticks < 1) {
         return;                        /* keys pressed wait for the next */
@@ -515,6 +535,9 @@ int main(int argc, char **argv)
         sid_synth_init(&synth, SID_SYNTH_RATE);
         SetAudioStreamBufferSizeDefault(AUDIO_FRAMES);
         stream = LoadAudioStream(SID_SYNTH_RATE, 16, 1);
+#ifdef __EMSCRIPTEN__
+        SetAudioStreamCallback(stream, web_audio);
+#endif
         PlayAudioStream(stream);
     }
 
