@@ -46,15 +46,7 @@ static const uint8_t icons[IC_COUNT][8] = {
 
 void hud_icon(int x, int y, int which, int scale, int color)
 {
-    int i, j;
-
-    for (j = 0; j < 8; ++j) {
-        for (i = 0; i < 8; ++i) {
-            if (icons[which][j] & (0x80 >> i)) {
-                gfx_rect(x + i * scale, y + j * scale, scale, scale, color);
-            }
-        }
-    }
+    gfx_glyph(x, y, icons[which], scale, color);
 }
 
 void hud_box(int x, int y, int w, int h, int color)
@@ -67,8 +59,16 @@ void hud_box(int x, int y, int w, int h, int color)
 
 void hud_portrait(int x, int y, int which, int color)
 {
+    int i, j;
+
     hud_box(x, y, 36, 36, C_LBLUE);
-    hud_icon(x + 2, y + 2, which, 4, color);
+    for (j = 0; j < 8; ++j) {
+        for (i = 0; i < 8; ++i) {
+            if (icons[which][j] & (0x80 >> i)) {
+                gfx_rect(x + 2 + i * 4, y + 2 + j * 4, 4, 4, color);
+            }
+        }
+    }
 }
 
 void hud_bar(int x, int y, int w, int h, int value, int max, int color)

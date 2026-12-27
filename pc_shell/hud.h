@@ -18,7 +18,7 @@
 #define HUD_TABS      4
 #define HUD_NO_SLOT   (-1)
 
-/* 8 x 8, drawn at any scale. */
+/* 8 x 8, drawn at scale 1 or 2. */
 enum HudIcon {
     IC_DECK, IC_RUNNER, IC_VAN, IC_TURRET, IC_MECH, IC_SKULL, IC_CONSOLE,
     IC_VAULT, IC_GUARD, IC_BOT, IC_JOBS, IC_SHOP, IC_WRENCH, IC_CHIP,

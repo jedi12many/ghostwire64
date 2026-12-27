@@ -10,6 +10,9 @@
 
 #include "gfx.h"
 #include "sid_audio.h"
+#ifdef GW_C64
+#include "shell64.h"
+#endif
 
 #define BUILD_VERSION "0.3.1"
 
@@ -97,7 +100,7 @@ static void horizon(void)
     }
 }
 
-static void skyline(uint32_t tick)
+static void skyline(void)
 {
     static const struct {
         int x, w, h;
@@ -122,11 +125,73 @@ static void skyline(uint32_t tick)
             }
         }
     }
-    /* The beacon on the Spire. */
+}
+
+/* The beacon on the Spire. */
+static void beacon(uint32_t tick)
+{
     gfx_rect(159, SCREEN_H - 136 - 6, 2, 6,
              (tick / 38) % 2 ? C_RED : C_LRED);
 }
 
+#ifdef GW_C64
+/* The same rain, moved on from the last picture rather than worked out, and
+ * not in front of the menu. */
+static void rain(uint32_t tick)
+{
+    static uint16_t at[40];                  /* 256ths of a line            */
+    static uint32_t last;
+    static uint16_t past;                    /* tick / 4 % SCREEN_W         */
+    const uint16_t round = (SCREEN_H + 15) * 256u;
+    uint16_t speed = 384, base, x, step;
+    uint8_t i, dt = (uint8_t)(tick - last), y, len = 4, third = 0;
+
+    if (!at[1] || tick < last || tick - last > 15) {
+        for (i = 0, base = 0; i < 40; ++i) {
+            at[i] = base;
+            base = base >= round - 61 * 256u ? base - (round - 61 * 256u)
+                                             : base + 61 * 256u;
+        }
+        dt = 0;
+        past = (uint16_t)(tick / 4 % SCREEN_W);
+    } else {
+        past = (uint16_t)(past + (uint8_t)((uint8_t)tick / 4 -
+                                           (uint8_t)last / 4) % 64u);
+        if (past >= SCREEN_W) {
+            past -= SCREEN_W;
+        }
+    }
+    last = tick;
+    base = 13 + SCREEN_W - past;
+    for (i = 0; i < 40; ++i) {
+        step = speed * dt;
+        at[i] = at[i] >= round - step ? at[i] - (round - step)
+                                      : at[i] + step;
+        x = base >= SCREEN_W ? base - SCREEN_W : base;
+        y = (uint8_t)(at[i] >> 8);
+        if (y >= 15) {
+            y -= 15;
+            if (x < 20 || x >= 300 || y >= 160 || y + len <= 81) {
+                gfx_rect((int)x, y, 1, 4, third ? C_BLUE : C_DGREY);
+                if (len > 4) {
+                    gfx_rect((int)x - 1, y + 4, 1, len - 4,
+                             third ? C_BLUE : C_DGREY);
+                }
+            }
+        }
+        base = x + 97;
+        if ((speed += 53) >= 704) {
+            speed -= 320;
+        }
+        if (++len == 9) {
+            len = 4;
+        }
+        if (++third == 3) {
+            third = 0;
+        }
+    }
+}
+#else
 static void rain(uint32_t tick)
 {
     uint32_t i;
@@ -145,6 +210,7 @@ static void rain(uint32_t tick)
         }
     }
 }
+#endif
 
 /* The square-wave carrier along the bottom. */
 static void carrier(uint32_t tick)
@@ -196,19 +262,10 @@ static void pc_status(const HubApp *app, int selected, char *a, char *b,
     }
 }
 
-static void draw_pc(const HubApp *app, int selected)
+/* What is always the same: the headline and the logo, over its shadow. */
+static void headline(uint8_t shade)
 {
     static const uint8_t white = C_WHITE, cyan = C_CYAN, yellow = C_YELLOW;
-    static const uint8_t glow[4] = { C_BLUE, C_LBLUE, C_BLUE, C_BROWN };
-    char line_a[40], line_b[40], slot[24];
-    uint8_t shade = glow[app->tick / 48 % 4];
-    int i;
-
-    gfx_rect(0, 0, SCREEN_W, SCREEN_H, C_BLACK);
-    horizon();
-    skyline(app->tick);
-    rain(app->tick);
-    carrier(app->tick);
 
     gfx_text(4, 4, "NEW COBALT CITY // 2084", C_CYAN);
     text_right(316, 4, "BUILD " BUILD_VERSION " C99", C_LGREEN);
@@ -218,13 +275,18 @@ static void draw_pc(const HubApp *app, int selected)
     frame(12, 19, 296, 13, 1, C_LRED);
     text_centered(22, "UPLINK ESTABLISHED // CARRIER 64-KHZ", C_YELLOW);
 
-    /* The logo, with a slowly pulsing shadow. */
     gfx_text_big(6, 40, "GHOSTWIRE//64", 3, &shade, 1);
     gfx_text_big(4, 38, "GHOSTWIRE", 3, &white, 1);
     gfx_text_big(4 + 9 * 24, 38, "//", 3, &cyan, 1);
     gfx_text_big(4 + 11 * 24, 38, "64", 3, &yellow, 1);
 
     text_strip(69, "TACTICAL SQUAD & SUBNET INFILTRATION", C_CYAN);
+}
+
+static void menu_box(const HubApp *app, int selected)
+{
+    char line_a[40], line_b[40], slot[24];
+    int i;
 
     gfx_rect(20, 81, 280, 79, C_BLACK);
     frame(20, 81, 280, 79, 2, C_LBLUE);
@@ -267,6 +329,46 @@ static void draw_pc(const HubApp *app, int selected)
     text_strip(190, "[UP/DOWN] SELECT  [ENTER] EXEC", C_LGREY);
 }
 
+#ifdef GW_C64
+/* The city and the logo are drawn once and kept, and so is the menu until it
+ * changes. Then only what moves is left, and the rain falls behind the
+ * lettering by keeping out of its cells. */
+static void draw_pc(const HubApp *app, int selected, int fresh)
+{
+    if (fresh) {
+        if (!gfx_recall(KEEP_CITY)) {
+            horizon();
+            skyline();
+            headline(C_BLUE);
+            gfx_keep(KEEP_CITY);
+        }
+        menu_box(app, selected);
+        gfx_keep(KEEP_TITLE);
+    } else {
+        gfx_recall(KEEP_TITLE);
+    }
+    carrier(app->tick);
+    gfx_polite = 1;
+    beacon(app->tick);
+    rain(app->tick);
+    gfx_polite = 0;
+}
+#else
+static void draw_pc(const HubApp *app, int selected, int fresh)
+{
+    static const uint8_t glow[4] = { C_BLUE, C_LBLUE, C_BLUE, C_BROWN };
+
+    (void)fresh;
+    horizon();
+    skyline();
+    beacon(app->tick);
+    rain(app->tick);
+    carrier(app->tick);
+    headline(glow[app->tick / 48 % 4]);      /* a slowly pulsing shadow */
+    menu_box(app, selected);
+}
+#endif
+
 /* --- version B: the C64 itself -------------------------------------------- */
 
 /* PETSCII blocks: # full, _ lower half, [ left half. */
@@ -283,7 +385,7 @@ static void blocks(int x, int y, const char *s, int color)
     }
 }
 
-static void draw_c64(const HubApp *app, int selected)
+static void draw_c64(const HubApp *app, int selected, int fresh)
 {
     static const uint8_t bars[7] = {
         C_BLUE, C_LBLUE, C_CYAN, C_WHITE, C_YELLOW, C_PURPLE, C_BLUE
@@ -297,6 +399,10 @@ static void draw_c64(const HubApp *app, int selected)
     const char *says = app->note[0] ? app->note : status[selected];
     int i;
 
+    if (!fresh) {             /* only the cursor blinks */
+        gfx_rect(260, 158, 6, 9, app->tick % 54 < 27 ? C_LBLUE : C_BLACK);
+        return;
+    }
     gfx_rect(0, 0, SCREEN_W, SCREEN_H, C_LBLUE);
     gfx_rect(8, 8, SCREEN_W - 16, SCREEN_H - 16, C_BLUE);
 
@@ -343,12 +449,12 @@ static void draw_c64(const HubApp *app, int selected)
 
 /* --- both ----------------------------------------------------------------- */
 
-void title_draw(const HubApp *app, int selected)
+void title_draw(const HubApp *app, int selected, int fresh)
 {
     if (app->title_style == TITLE_C64) {
-        draw_c64(app, selected);
+        draw_c64(app, selected, fresh);
     } else {
-        draw_pc(app, selected);
+        draw_pc(app, selected, fresh);
     }
 }
 

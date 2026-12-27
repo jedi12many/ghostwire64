@@ -10,7 +10,7 @@ hack the building while your hired squad fights through it.
 | `bit_jumper/` | The hacking minigame, playable (Phase 1). See its README. |
 | `core/` | `procgen` (contracts), `campaign` (crew, rig, van, saves), `hub` (contracts, shops, hiring), `story` and `talk` (the fixers' stories and phone lines), `mission` (the job itself), `field` (the ground it is fought on) and `story_maps`. Portable C99. |
 | `pc_shell/` | The HUD frame and icons (`hud`), the Dead Drop screens, the mission screen and the save file. |
-| `c64_shell/` | The same game on a Commodore 64: screens, input, disk and cartridge, built with cc65 around `core/`. |
+| `c64_shell/` | What the same game needs to run on a Commodore 64: drawing, input, disk, and the tools that fit it into memory. |
 | `tests/`, `tools/` | Tests and a sample-contract printer. |
 
 ## The Dead Drop
@@ -441,76 +441,67 @@ Weave's bonus against melee, New Game+ or an endless mode after the finale, and
 each corporation's signature loot. Patch also sells some chips that stories and
 vaults award.
 
+## On the Commodore 64
 
+The same rules and the same screens, compiled for the C64 with a RAM expansion.
+It is made for a **C64 Ultimate** with its turbo on. It needs a **REU of 512K or
+more**; without one it says so and stops.
 
-**It is behind the Windows version and does not compile at the moment.** What
-it is missing, and the plan for porting, are in
-[c64_port_notes.md](c64_port_notes.md). What follows describes it as it was.
-
-The same `core/` rules with C64 screens in `c64_shell/`. You need
-[cc65](https://cc65.github.io/) and VICE (for `c1541`, and to run it) on your
-PATH.
+To build it you need [cc65](https://cc65.github.io/), Python, and VICE (for
+`c1541`, and to run it) on your PATH.
 
 ```powershell
 make c64
 ```
 
-That leaves a disk, `build/c64/ghostwire.d64`, and a Magic Desk cartridge,
-`build/c64/ghostwire.crt`. To run them in VICE, with the numeric keypad as the
-joystick:
+That leaves in `build/c64/`:
+
+| File | What it is |
+| :--- | :--- |
+| `ghostwire.d81` | Everything, on a 1581 disk image. Start it with `LOAD"*",8,1` |
+| `ghostwire.prg`, `ghostwire.reu` | The program and the REU's contents, for a machine that can load a REU image itself |
+
+**Building again makes a new disk image and wipes any save on the old one.** Copy
+`ghostwire.d81` somewhere else to play from.
+
+VICE has no Ultimate. The nearest thing to its turbo is a 20 MHz SuperCPU:
 
 ```powershell
-make c64-cart
+make c64-fast
 ```
+
+An ordinary C64 with a REU works too, but it is slow:
 
 ```powershell
 make c64-run
 ```
 
-**Use the cartridge if you can.** The game is bigger than memory, so it swaps
-screens in as you go. From the cartridge that is instant. From a stock 1541 it
-took 37 seconds to jack into a hack and about 70 to go between the hub and a
-job, measured in VICE with true drive emulation. A fast loader is not written.
-
-The cartridge holds no save: keep a disk in drive 8 to save to. Without one the
-game plays and tells you the save failed.
+In both, the numeric keypad is the joystick.
 
 | Control | Joystick in port 2 | Keyboard |
 | :--- | :--- | :--- |
 | Move and pick | Stick, fire | Cursor keys, RETURN |
-| Change a setting | Left, right | Cursor left, right |
-| Back out, pause the job | | Left arrow or RUN/STOP |
-| Job, Shop, Crew, Phone | | J, M, C, P |
-| Game speed on a job | | + and - |
-| Jump and thrust, slam, slip, dash | Up, down, left, right | W, S, A, D |
-| Fire the blaster | Fire | SPACE |
-| AUTORUN.SH, at the start of a hack | | A |
+| Back out | | Left arrow or RUN/STOP |
+| Previous and next tab | | F5 and F7 |
+| Jump and thrust, slam, slip, dash | Up, down, left, right | W, S, A, D or the cursor keys |
+| Fire the blaster | Fire | SPACE, F or RETURN |
 
-In a hack the keyboard reads one key at a time, so jumping while firing needs
-the stick.
+The letter keys are the same as on the PC.
 
 How it differs from the PC:
 
-- Screens are character cells: dots, names and short effects on the mission cam,
-  with no faces or dossier. The cam does not show movement or ground, though the rules
-  under it use both.
-- The dash runs at about 45 game ticks a second on a PAL machine (the PC runs
-  60), so it plays a little slower.
-- Options are not remembered after you switch off.
-- A save is not meant to move between PC and C64: the two store text in
-  different character codes.
+- Each 8x8 block of the picture holds two colors, so some details lose theirs.
+- There are no window, scanline or CRT options.
+- Saves go to the disk the game came from. They are not meant to move between PC
+  and C64: the two store text in different character codes.
 
-It has been run only in VICE (`x64sc`, PAL), not on a real C64, an Ultimate64 or
-an NTSC machine.
+It has been run only in VICE, not on a real C64 or Ultimate. How it works, how
+fast it runs and what is left are in [c64_port_notes.md](c64_port_notes.md).
 
-**Memory.** The program and everything every screen needs stay resident; the
-title, the hub, the job and Bit Jumper are four overlays that take turns in one
-slot (`c64_shell/ghostwire.cfg`). The KERNAL ROM is switched out so variables can
-live under it. An overlay must never point into another one, and the linker will
-not say if it does, so after moving code or data between files run:
+After adding or moving much code, work out again which parts load together:
 
 ```powershell
-make c64-check
+make c64-layout
 ```
 
 ## Tests

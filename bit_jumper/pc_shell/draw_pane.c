@@ -5,6 +5,9 @@
 #include "gfx.h"
 #include "shell.h"
 #include "sid_audio.h"
+#ifdef GW_C64
+#include "shell64.h"
+#endif
 
 /* The runner is the .BIN itself, on legs. Multicolour style: 12x21
  * double-wide pixels. g = the file, k = its lettering, w = white, c = cyan. */
@@ -36,8 +39,27 @@ static const char *runner_legs[3][8] = {
 /* Ticks the .BIN takes to walk into their core. */
 #define PLUG_TICKS 30
 
+/* The C64 gets its words on whole cells: quicker, and no two colours in one. */
+#ifdef GW_C64
+#define SNAP(v)  (((v) + 4) & ~7)
+#define FUEL_Y   128
+#define BUS_Y    144
+#define BUS_IN   1           /* the marks stay in its row                   */
+#define COOL_Y   151
+#define AUTORUN_UP 16        /* clear of the line about the next mark       */
+#else
+#define SNAP(v)  (v)
+#define FUEL_Y   130
+#define BUS_Y    141
+#define BUS_IN   0
+#define COOL_Y   150
+#define AUTORUN_UP 13
+#endif
+
 static void ptext(int x, int y, const char *s, int color)
 {
+    x = SNAP(x);
+    y = SNAP(y);
     gfx_text(PANE_X + x, PANE_Y + y, s, color);
 }
 
@@ -51,7 +73,11 @@ static void centred(int y, const char *s, int color)
     int w = (int)strlen(s) * 8;
     int x = (BJ_PANE_W - w) / 2;
 
+#ifdef GW_C64
+    prect(SNAP(x), SNAP(y), w, 8, C_BLACK);
+#else
     prect(x - 2, y - 2, w + 4, 12, C_BLACK);
+#endif
     ptext(x, y, s, color);
 }
 
@@ -65,16 +91,61 @@ static unsigned hash2(unsigned a, unsigned b)
 
 /* burst > 0 scatters the pixels: the wipe-out dissolve. Nothing from column
  * end on is drawn: that much of them is already inside the core. */
-static void draw_runner(int x, int top, int frame, int burst, int end)
+#ifdef GW_C64
+/* Two of the VIC's sprites: the file with its lettering, and the legs. They
+ * share black and white. */
+static void draw_body(int x, int top, uint8_t frame)
 {
-    int row, col;
+    static uint8_t made = 0xFF;
+    uint8_t *to = body_bits, row, col, file = 0, legs = 0;
 
+    body_x = (uint8_t)(24 + PANE_X + x);
+    body_y = (uint8_t)(50 + PANE_Y + top);
+    body_on = 3;
+    if (frame == made) {
+        return;
+    }
+    made = frame;
     for (row = 0; row < BJ_SPRITE_H; ++row) {
         const char *line = row < 13 ? runner_top[row]
                                     : runner_legs[frame][row - 13];
 
         for (col = 0; col < 12; ++col) {
-            int color, px = x + col * 2, py = top + row;
+            file = (uint8_t)(file << 2);
+            legs = (uint8_t)(legs << 2);
+            switch (*line++) {
+            case 'k': file |= 1; break;
+            case 'g': file |= 2; break;
+            case 'w': file |= 3; break;
+            case 'c': legs |= 2; break;
+            default: break;
+            }
+            if ((col & 3) == 3) {
+                to[0] = file;
+                to[64] = legs;
+                ++to;
+            }
+        }
+    }
+}
+#endif
+
+static void draw_runner(int x, int top, int frame, int burst, int end)
+{
+    int row, col;
+
+#ifdef GW_C64
+    if (!burst && end == BJ_PANE_W && top >= 0) {
+        draw_body(x, top, (uint8_t)frame);
+        return;
+    }
+#endif
+    for (row = 0; row < BJ_SPRITE_H; ++row) {
+        const char *line = row < 13 ? runner_top[row]
+                                    : runner_legs[frame][row - 13];
+
+        for (col = 0; col < 12; ++col) {
+            int color, px = x + col * 2, py = top + row, w = 2;
 
             switch (line[col]) {
             case 'c': color = C_CYAN;  break;
@@ -95,27 +166,34 @@ static void draw_runner(int x, int top, int frame, int burst, int end)
                 }
                 px += ((int)((h >> 8) % 7u) - 3) * burst / 4;
                 py += ((int)((h >> 16) % 7u) - 3) * burst / 4;
+            } else {                 /* a run of one colour goes at once */
+                while (col < 11 && line[col + 1] == line[col] &&
+                       px + w < end) {
+                    w += 2;
+                    ++col;
+                }
             }
-            prect(px, py, 2, 1, color);
+            prect(px, py, w, 1, color);
         }
     }
 }
 
-static void draw_graticule(void)
+/* Dotted lines every 16 pixels; the upright ones move with the bus. This
+ * covers the pane, or that many rows of cells. */
+static void draw_graticule(int rows)
 {
-    int x, y;
-    int offset = bj.scroll_px % 16;
+    static uint8_t tile[32];
+    uint8_t at = (uint8_t)(-bj.scroll_px & 15);
+    uint8_t dot = (uint8_t)(0x80 >> (at & 7)), side = at & 8, i;
 
-    for (y = 10; y < BJ_PANE_H; y += 16) {
-        for (x = 0; x < BJ_PANE_W; x += 4) {
-            prect(x, y, 1, 1, C_DGREY);
-        }
+    memset(tile, 0, sizeof tile);
+    tile[side + 2] = tile[side + 6] = dot;
+    tile[side + 18] = tile[side + 22] = dot;
+    for (i = 0; i < 16; i += 8) {
+        tile[16 + i + 2] |= 0x88;            /* line 10 of the 16 */
     }
-    for (x = 16 - offset; x < BJ_PANE_W; x += 16) {
-        for (y = 2; y < BJ_PANE_H; y += 4) {
-            prect(x, y, 1, 1, C_DGREY);
-        }
-    }
+    gfx_tile(PANE_X / 8, PANE_Y / 8, BJ_PANE_W / 8, rows, tile,
+             C_DGREY);
 }
 
 /* Surface height at a pane column, or -1 past the end of the bus. */
@@ -132,20 +210,23 @@ static int trace_y(int x)
 /* During a clock surge the trace flashes warning colours. */
 static void draw_trace(uint16_t clock)
 {
-    int x;
+    int x, left, w;
     int prev = trace_y(0);
     int hot = bj.surge_ticks && ((clock / 6) & 1);
     int core = hot ? C_LRED : C_WHITE;
     int glow = hot ? C_RED : bj.surge_ticks ? C_ORANGE : C_YELLOW;
 
-    for (x = 0; x < BJ_PANE_W; ++x) {
+    /* a cell at a time, the first one partly gone */
+    for (x = 0; x < BJ_PANE_W; x += left) {
         int y = trace_y(x);
 
+        left = BJ_CELL_W - (bj.scroll_px + x) % BJ_CELL_W;
         if (y < 0) {
             break;
         }
-        prect(x, y, 1, 1, core);
-        prect(x, y + 1, 1, 2, glow);
+        w = x + left > BJ_PANE_W ? BJ_PANE_W - x : left;
+        prect(x, y, w, 1, core);
+        prect(x, y + 1, w, 2, glow);
         if (prev >= 0 && y != prev) {
             /* A crisp 2px edge, on the plateau side of the step. */
             int edge = y > prev ? x - 2 : x;
@@ -363,9 +444,9 @@ static int core_x(void)
 {
     int x = bj.goal_cell * BJ_CELL_W + 4 - bj.scroll_px - BJ_FOOT_MID +
             BJ_ANCHOR_X + BJ_SPRITE_W - 2;
-    int near = BJ_ANCHOR_X + BJ_SPRITE_W - 4;
+    int nose = BJ_ANCHOR_X + BJ_SPRITE_W - 4;
 
-    return x < near ? near : x;
+    return x < nose ? nose : x;
 }
 
 /* Their system core: a wall from the floor of the pane to the roof of it,
@@ -396,20 +477,26 @@ static void draw_core(int x, uint16_t clock, int taken)
     }
     /* the eye of it, beating; green once it is ours */
     for (dy = -18; dy <= 18; ++dy) {
-        for (dx = -18; dx <= 18; ++dx) {
-            int d = dx * dx + dy * dy;
-            int beat = (int)((clock / 6) % 4) * 12;
-            int color;
+        int beat = 30 + (int)((clock / 6) % 4) * 12;
+        int start = -18, was = -1;
+        int d = dy * dy + 18 * 18;           /* from the middle, squared */
 
-            if (d > 324 || x + 34 + dx >= BJ_PANE_W) {
-                continue;
+        for (dx = -18; dx <= 19; ++dx) {     /* in runs of one colour */
+            int color = dx == 19 || d > 324 || x + 34 + dx >= BJ_PANE_W ? -1
+                      : d > 256 ? (taken ? C_LGREEN : C_LRED)
+                      : d > 144 ? C_BLACK
+                      : d > 100 ? (taken ? C_GREEN : C_ORANGE)
+                      : d > beat ? (taken ? C_GREEN : C_RED)
+                      : taken ? C_WHITE : C_YELLOW;
+
+            if (color != was) {
+                if (was >= 0) {
+                    prect(x + 34 + start, 92 + dy, dx - start, 1, was);
+                }
+                start = dx;
+                was = color;
             }
-            color = d > 256 ? (taken ? C_LGREEN : C_LRED)
-                  : d > 144 ? C_BLACK
-                  : d > 100 ? (taken ? C_GREEN : C_ORANGE)
-                  : d > 30 + beat ? (taken ? C_GREEN : C_RED)
-                  : taken ? C_WHITE : C_YELLOW;
-            prect(x + 34 + dx, 92 + dy, 1, 1, color);
+            d += dx + dx + 1;
         }
     }
     prect(x - 1, BJ_Y_HIGH - 22, 9, 24,
@@ -473,10 +560,10 @@ static void draw_daemons(uint16_t clock)
         } else {
             color = bj.daemon_cool[i] ? C_MGREY : C_LGREEN;
         }
-        ptext(x, 141, name[i], color);
+        ptext(x, BUS_Y, name[i], color);
         if ((bj.daemon_mask & (1u << i)) && bj.daemon_cool[i]) {
-            prect(x + 2, 150, 20, 1, C_DGREY);
-            prect(x + 2, 150, 20 - 20 * bj.daemon_cool[i] / full[i], 1,
+            prect(x + 2, COOL_Y, 20, 1, C_DGREY);
+            prect(x + 2, COOL_Y, 20 - 20 * bj.daemon_cool[i] / full[i], 1,
                   C_GREEN);
         }
     }
@@ -485,22 +572,60 @@ static void draw_daemons(uint16_t clock)
 /* The quarter marks on the bus bar, and what the next one is worth. */
 static void draw_marks(int pct)
 {
+    int i;
+
+    for (i = 1; i < BJ_MARKS; ++i) {
+        prect(28 + 62 * i / BJ_MARKS, BUS_Y - 1 + BUS_IN, 1, 9 - BUS_IN,
+              pct >= i * BJ_MARK_PCT ? C_WHITE : C_MGREY);
+    }
+}
+
+/* What the next mark is worth. */
+static void draw_next(int pct)
+{
     static const char *next[BJ_MARKS] = {
         "NEXT 25% WHO TO BRING", "NEXT 50% TWIST, HALF RAM",
         "NEXT 75% THE VAULT", "NEXT CORE: A PAYLOAD"
     };
-    int i;
 
-    for (i = 1; i < BJ_MARKS; ++i) {
-        prect(28 + 62 * i / BJ_MARKS, 140, 1, 9,
-              pct >= i * BJ_MARK_PCT ? C_WHITE : C_MGREY);
-    }
     if (pct / BJ_MARK_PCT < BJ_MARKS && !bj_result.completed) {
         centred(120, next[pct / BJ_MARK_PCT], C_CYAN);
     }
 }
 
-static void draw_status(const Shell *sh)
+static void draw_fuel(int fill, int low)
+{
+    char buf[16];
+
+    ptext(2, FUEL_Y, "ECC", bj.shield ? C_LGREEN : C_DGREY);
+    ptext(32, FUEL_Y, "THRUST", low ? C_LRED : C_CYAN);
+    prect(83, FUEL_Y + 1, 62, 7, C_DGREY);
+    prect(84, FUEL_Y + 2, 60, 5, C_BLACK);
+    prect(84, FUEL_Y + 2, fill, 5,
+          low ? C_LRED : bj.thrusting ? C_YELLOW : C_CYAN);
+    snprintf(buf, sizeof buf, "%u/%u", (unsigned)bj_result.pulses_crossed,
+             (unsigned)bj_result.total_pulses);
+    ptext(BJ_PANE_W - 2 - (int)strlen(buf) * 8, FUEL_Y, buf, C_LGREY);
+}
+
+static void draw_bus(int pct, uint16_t clock)
+{
+    char buf[8];
+
+    ptext(2, BUS_Y, "BUS", C_GREEN);
+    prect(28, BUS_Y + 1, 62, 5, C_DGREY);
+    prect(28, BUS_Y + 1, 62 * pct / 100, 5, C_LGREEN);
+    if (bj.cfg.dash) {
+        draw_marks(pct);
+    }
+    snprintf(buf, sizeof buf, "%3d%%", pct);
+    ptext(93, BUS_Y, buf, C_LGREY);
+    draw_daemons(clock);
+}
+
+/* Calm: nothing else gets into the readouts at the bottom, so they only have
+ * to be drawn when they change. */
+static void draw_status(const Shell *sh, int calm)
 {
     char buf[40];
     int pct, fill, low;
@@ -519,17 +644,19 @@ static void draw_status(const Shell *sh)
         ptext(112, 11, "SLIP", C_CYAN);
     }
 
-    ptext(2, 130, "ECC", bj.shield ? C_LGREEN : C_DGREY);
     low = bj.fuel < bj.fuel_max / 4;
-    ptext(32, 130, "THRUST", low ? C_LRED : C_CYAN);
     fill = 60 * bj.fuel / bj.fuel_max;
-    prect(83, 131, 62, 7, C_DGREY);
-    prect(84, 132, 60, 5, C_BLACK);
-    prect(84, 132, fill, 5,
-          low ? C_LRED : bj.thrusting ? C_YELLOW : C_CYAN);
-    snprintf(buf, sizeof buf, "%u/%u", (unsigned)bj_result.pulses_crossed,
-             (unsigned)bj_result.total_pulses);
-    ptext(BJ_PANE_W - 2 - (int)strlen(buf) * 8, 130, buf, C_LGREY);
+    if (calm) {
+        gfx_mix(&fill, sizeof fill);
+        gfx_mix(&low, sizeof low);
+        gfx_mix(&bj.shield, sizeof bj.shield);
+        gfx_mix(&bj.thrusting, sizeof bj.thrusting);
+        gfx_mix(&bj_result.pulses_crossed, sizeof bj_result.pulses_crossed);
+        calm = 1 + !gfx_panel(PN_FUEL);
+    }
+    if (calm < 2) {
+        draw_fuel(fill, low);
+    }
 
     if (bj.cfg.dash) {
         pct = bit_jumper_reach();
@@ -541,15 +668,23 @@ static void draw_status(const Shell *sh)
     if (pct > 100) {
         pct = 100;
     }
-    ptext(2, 141, "BUS", C_GREEN);
-    prect(28, 142, 62, 5, C_DGREY);
-    prect(28, 142, 62 * pct / 100, 5, C_LGREEN);
     if (bj.cfg.dash) {
-        draw_marks(pct);
+        draw_next(pct);
     }
-    snprintf(buf, sizeof buf, "%3d%%", pct);
-    ptext(93, 141, buf, C_LGREY);
-    draw_daemons(sh->clock);
+    if (calm) {
+        uint8_t blink = (uint8_t)((sh->clock / 4) & 1);
+
+        if (!bj.slamming && !bj.slip_ticks && !bj.dash_ticks) {
+            blink = 2;
+        }
+        gfx_mix(&blink, sizeof blink);
+        gfx_mix(&pct, sizeof pct);
+        gfx_mix(bj.daemon_cool, sizeof bj.daemon_cool);
+        if (!gfx_panel(PN_BUS)) {
+            return;
+        }
+    }
+    draw_bus(pct, sh->clock);
 }
 
 /* A JUNK glitch: tearing across the pane. */
@@ -652,17 +787,29 @@ static void draw_hack(const Shell *sh)
 {
     char buf[40];
     int i, x, top, frame, core, at = BJ_ANCHOR_X, end = BJ_PANE_W;
-    int burst = 0;
+    int burst = 0, calm;
     int plug = sh->phase == PHASE_RESULT && bj_result.reached_bin &&
                !bj_result.used_autorun;
     int wiped = bj_result.completed && !bj_result.reached_bin &&
                 bj_result.fail_reason != BJ_FAIL_JACKED_OUT;
 
-    draw_graticule();
+    calm = sh->phase != PHASE_RESULT && !bj.glitch_ticks &&
+           core_x() >= BJ_PANE_W;
+    if (!calm) {
+        gfx_forget(PN_FUEL);
+        gfx_forget(PN_BUS);
+    }
+#ifdef GW_C64
+    draw_graticule(calm ? FUEL_Y / 8 : BJ_PANE_H / 8);
+#else
+    draw_graticule(BJ_PANE_H / 8);
+#endif
     ptext(2, BJ_Y_HIGH - 11, "+5V", C_MGREY);
     ptext(2, BJ_Y_LOW + 6, "0V", C_MGREY);
     draw_trace(sh->clock);
-    draw_warning(sh->clock);
+    if (bj.warn_ticks) {
+        draw_warning(sh->clock);
+    }
 
     for (i = bj.scroll_px / BJ_CELL_W;
          i < bj.cell_count && i * BJ_CELL_W - bj.scroll_px < BJ_PANE_W; ++i) {
@@ -672,10 +819,16 @@ static void draw_hack(const Shell *sh)
         }
     }
     core = core_x();
-    draw_core(core, sh->clock, plug && sh->phase_ticks >= PLUG_TICKS);
+    if (core < BJ_PANE_W) {
+        draw_core(core, sh->clock, plug && sh->phase_ticks >= PLUG_TICKS);
+    }
 
-    draw_strike(sh);
-    draw_shockwave(sh);
+    if (sh->strike_ticks) {
+        draw_strike(sh);
+    }
+    if (sh->shock_ticks) {
+        draw_shockwave(sh);
+    }
     for (i = 0; i < BJ_MAX_ICE; ++i) {
         if (bj.ice[i].active) {
             draw_ice(&bj.ice[i], sh->clock);
@@ -707,7 +860,7 @@ static void draw_hack(const Shell *sh)
         top += (BJ_Y_HIGH - BJ_SPRITE_H - top) * lined / (PLUG_TICKS / 2);
         frame = (sh->phase_ticks / 4) & 1;
         end = core + 7;
-    } else {
+    } else if (bj.thrusting || bj.slamming || bj.dash_ticks) {
         draw_motion(top, sh->clock);
     }
     /* Flickers while nothing can touch it. */
@@ -720,7 +873,7 @@ static void draw_hack(const Shell *sh)
 
     /* The HUD flickers while a glitch is on. */
     if (!bj.glitch_ticks || ((sh->clock / 3) & 1)) {
-        draw_status(sh);
+        draw_status(sh, calm);
         draw_sysop_meter(sh);
     }
     if (bj.glitch_ticks) {
@@ -743,7 +896,7 @@ static void draw_hack(const Shell *sh)
                 snprintf(buf, sizeof buf, "A: AUTORUN.SH v%d.0",
                          bj.cfg.autorun_tier);
             }
-            centred(117, buf, C_CYAN);
+            centred(FUEL_Y - AUTORUN_UP, buf, C_CYAN);
         }
     } else if (sh->phase == PHASE_RUN && sh->track_ticks) {
         centred(22, sid_audio_track_name(sh->cfg.sid_track_id), C_LBLUE);
@@ -853,7 +1006,9 @@ static void draw_cam(const Shell *sh)
 void draw_pane(const Shell *sh)
 {
     gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);
-    prect(0, 0, BJ_PANE_W, BJ_PANE_H, C_BLACK);
+    if (sh->ui.mode != UI_MODE_HACK) {       /* that has its own backdrop */
+        prect(0, 0, BJ_PANE_W, BJ_PANE_H, C_BLACK);
+    }
     switch (sh->ui.mode) {
     case UI_MODE_HACK:    draw_hack(sh);    break;
     case UI_MODE_DOSSIER: draw_dossier(sh); break;

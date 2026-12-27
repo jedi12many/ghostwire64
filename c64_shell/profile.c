@@ -1,0 +1,352 @@
+/* Plays the C64 build unattended, on the PC, and writes down which function
+ * runs after which, so that pager.py can keep together what is used together.
+ * Built with gcc -finstrument-functions; see "make c64-layout".
+ *
+ * The output is 16 bit numbers: addresses as offsets into a table at the end.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "hub_ui.h"
+#include "bit_jumper_core.h"
+#include "gfx.h"
+#include "shell64.h"
+
+#define SAVE "build/c64/profile.sav"
+#define QUIET __attribute__((no_instrument_function))
+#define MAX_EVENTS 60000000u
+
+static void *where[4096];
+static unsigned count;
+static unsigned short *event, stack[256];
+static unsigned events, depth;
+static int on;
+static HubApp app;
+
+static QUIET unsigned short number(void *f)
+{
+    static unsigned short hash[16384];
+    unsigned h = (unsigned)((size_t)f >> 2) * 2654435761u >> 18;
+
+    while (hash[h]) {
+        if (where[hash[h]] == f) {
+            return hash[h];
+        }
+        h = (h + 1) & 16383;
+    }
+    where[++count] = f;
+    return hash[h] = (unsigned short)count;
+}
+
+static QUIET void now(unsigned short n)
+{
+    if (on && events < MAX_EVENTS && (!events || event[events - 1] != n)) {
+        event[events++] = n;
+    }
+}
+
+QUIET void __cyg_profile_func_enter(void *f, void *from)
+{
+    (void)from;
+    stack[++depth] = number(f);
+    now(stack[depth]);
+}
+
+QUIET void __cyg_profile_func_exit(void *f, void *from)
+{
+    (void)f;
+    (void)from;
+    --depth;
+    now(stack[depth]);
+}
+
+/* In place of the assembly, which stays in memory and so does not count.
+ * Nothing is drawn, but draw64.c still finds out what would have to be. */
+const uint8_t gfx_font[65][8] = { { 0x5A } };
+const uint8_t chunk_count = 20;
+uint8_t gfx_sum[4], gfx_polite, gfx_now;
+uint8_t body_on, body_x, body_y, body_bits[128];
+
+uint8_t blk_col, blk_row, blk_cols, blk_rows;
+unsigned blk_page;
+
+QUIET void gfx_mix(const void *what, unsigned len)
+{
+    const uint8_t *p = what;
+
+    while (len--) {
+        gfx_sum[0] = (uint8_t)(gfx_sum[0] + *p++);
+        gfx_sum[1] = (uint8_t)(gfx_sum[1] * 3 ^ gfx_sum[0]);
+        gfx_sum[2] = (uint8_t)(gfx_sum[2] + gfx_sum[1]);
+    }
+}
+QUIET void gfx_block(uint8_t way) { (void)way; }
+QUIET void gfx_fill(const uint8_t *t, uint8_t c) { (void)t; (void)c; }
+QUIET void gfx_clip(int x, int y, int w, int h)
+{
+    (void)x; (void)y; (void)w; (void)h;
+}
+QUIET void gfx_noclip(void) { }
+QUIET void gfx_px(int x, int y, int c) { (void)x; (void)y; (void)c; }
+QUIET void gfx_rect(int x, int y, int w, int h, int c)
+{
+    (void)x; (void)y; (void)w; (void)h; (void)c;
+}
+QUIET void gfx_text(int x, int y, const char *s, int c)
+{
+    (void)x; (void)y; (void)s; (void)c;
+}
+QUIET void gfx_cells(int x, int y, const char *s, int f, int b)
+{
+    (void)x; (void)y; (void)s; (void)f; (void)b;
+}
+QUIET void gfx_glyph(int x, int y, const uint8_t *b, int s, int c)
+{
+    (void)x; (void)y; (void)b; (void)s; (void)c;
+}
+QUIET void gfx_cell_put(int x, int y, const uint8_t *b, uint8_t c)
+{
+    (void)x; (void)y; (void)b; (void)c;
+}
+
+/* These stand in for main64.c's, and count as them. */
+static uint8_t pad_bit(uint8_t code)
+{
+    return code;
+}
+
+static void press(uint8_t code)
+{
+    pad_bit(code);
+}
+
+static void read_held(void)
+{
+    pad_bit(64);
+}
+
+static void read_keys(void)
+{
+    if (app.tick % 8 == 0) {
+        press(0);
+    }
+    read_held();
+}
+
+static uint8_t wanted_track(void)
+{
+    return app.screen == SCR_MISSION && mission_ui_hacking(&app.mission);
+}
+
+/* Once round main64.c's loop. */
+static QUIET void picture(void)
+{
+    wanted_track();
+    hub_ui_border(&app);
+    hub_ui_draw(&app);
+    read_keys();
+}
+
+/* A picture for every few ticks, as the C64 manages. */
+static QUIET void frames(int n)
+{
+    int i;
+
+    for (i = 0; i < n && app.screen < SCR_COUNT; ++i) {
+        hub_ui_tick(&app);
+        if (i % 6 == 5) {
+            picture();
+        }
+    }
+}
+
+static QUIET void key(int k)
+{
+    hub_ui_key(&app, k, 0);
+    frames(12);
+}
+
+static QUIET int choose(const char *text)
+{
+    int i;
+
+    for (i = 0; i < 40; ++i) {
+        const char *row;
+
+        on = 0;
+        row = hub_ui_selected(&app);
+        on = 1;
+        if (strstr(row, text)) {
+            key(UI_OK);
+            return 1;
+        }
+        key(UI_DOWN);
+    }
+    fprintf(stderr, "no row %s on screen %d\n", text, app.screen);
+    return 0;
+}
+
+static QUIET void type(char ch)
+{
+    hub_ui_key(&app, UI_CHAR, ch);
+    frames(12);
+}
+
+static QUIET void dash(void)
+{
+    int i;
+
+    frames(30);
+    for (i = 0; i < 4000 && app.mission.view == MV_HACK &&
+                app.screen == SCR_MISSION; ++i) {
+        app.pad_held = i % 40 < 14 ? BJ_IN_UP : i % 7 == 0 ? BJ_IN_FIRE : 0;
+        app.pad_tapped = i % 40 == 0 ? BJ_IN_UP : 0;
+        frames(1);
+        if (i % 6 == 0) {
+            picture();
+        }
+    }
+}
+
+static uint8_t been[PLACE_COUNT];
+
+/* Somewhere new to fight in, so that every kind of room gets its turn. */
+static QUIET void move_house(void)
+{
+    MissionDef *d = &app.mission.m.def;
+    int i, was = on;
+
+    on = 0;
+    if (!app.mission.m.story) {
+        for (i = 0; i < 4000; ++i) {
+            d->seed = (uint16_t)rand();
+            d->corp_id = (uint8_t)(rand() % CORP_COUNT);
+            d->objective_type = (uint8_t)(rand() & 1 ? OBJ_ASSET_HEIST
+                                                     : OBJ_SERVER_SABOTAGE);
+            if (!been[mission_place_at(&app.mission.m, app.mission.m.room)]) {
+                break;
+            }
+        }
+        ++been[mission_place_at(&app.mission.m, app.mission.m.room)];
+    }
+    on = was;
+}
+
+static QUIET void fight(void)
+{
+    int i;
+
+    for (i = 0; i < 400 && app.mission.view != MV_TALLY; ++i) {
+        if (app.mission.view == MV_HACK) {
+            dash();
+        } else if (app.mission.m.phase == MIS_COMBAT) {
+            if (app.mission.paused) {
+                type('p');
+            }
+            if (i % 6 == 3) {
+                move_house();
+            }
+            if (i % 5 == 0) {
+                type("tht2cv"[i / 5 % 6]);
+            }
+            frames(60);
+        } else {
+            key(UI_OK);
+        }
+    }
+    for (i = 0; i < 8 && app.screen == SCR_MISSION; ++i) {
+        frames(60);
+        key(UI_OK);
+    }
+}
+
+static QUIET void job(int plan)
+{
+    static const char *const fixer[3] = { "VEX", "ZERA", "MR" };
+    int i;
+
+    type('c');
+    choose("SLICK-RICK");
+    for (i = 0; i < 4; ++i) {
+        key(UI_OK);
+        key(UI_DOWN);
+    }
+    type('p');
+    choose(fixer[plan % 2]);
+    for (i = 0; i < plan % 3; ++i) {
+        key(UI_DOWN);
+    }
+    key(UI_OK);
+    choose("TAKE THE JOB");
+    choose("PLANT");
+    dash();
+    for (i = 0; i < 6 && app.screen != SCR_PREP; ++i) {
+        key(UI_OK);
+    }
+    app.c.job.intel |= INTEL_DONE;
+    choose("ROLL OUT");
+    fight();
+}
+
+QUIET int main(int argc, char **argv)
+{
+    static const char tabs[] = "jmcp012345";
+    static const int keys[] = { UI_DOWN, UI_DOWN, UI_DOWN, UI_UP, UI_LEFT,
+                                UI_RIGHT, UI_OK, UI_OK, UI_BACK };
+    FILE *f;
+    int i;
+
+    if (argc != 2) {
+        return 2;
+    }
+    event = malloc(MAX_EVENTS * sizeof *event);
+    remove(SAVE);
+    on = 1;
+    hub_ui_init(&app, SAVE, 64);
+    frames(120);
+    choose("NEW GAME");
+    choose("JACK IN");
+    app.debug = 1;
+    for (i = 0; i < 12; ++i) {
+        hub_ui_key(&app, UI_DEBUG_CASH, 0);
+        hub_ui_key(&app, UI_DEBUG_CRED, 0);
+    }
+    srand(1);
+    for (i = 0; i < 260; ++i) {              /* window shopping */
+        if (rand() % 9 == 0) {
+            type(tabs[rand() % 10]);
+        } else {
+            key(keys[rand() % 9]);
+        }
+        if (app.screen == SCR_MISSION) {
+            fight();
+        }
+        app.quit = 0;
+        if (app.screen == SCR_TITLE) {
+            choose("LOAD GAME");
+        }
+    }
+    hub_ui_init(&app, SAVE, 77);
+    choose("LOAD GAME");
+    for (i = 0; i < 6; ++i) {
+        hub_drop_job(&app.c);
+        app.screen = SCR_PHONE;
+        job(i);
+    }
+    on = 0;
+    f = fopen(argv[1], "wb");
+    where[0] = (void *)hub_ui_init;          /* finds the load address */
+    fwrite(&count, 4, 1, f);
+    fwrite(where, sizeof where[0], count + 1, f);
+    fwrite(event, 2, events, f);
+    fclose(f);
+    for (i = 0; i < PLACE_COUNT; ++i) {
+        fprintf(stderr, "place %d: %d times\n", i, been[i]);
+    }
+    fprintf(stderr, "%u events, %u functions%s\n", events, count,
+            events == MAX_EVENTS ? ", cut short" : "");
+    remove(SAVE);
+    remove(SAVE ".cfg");
+    return 0;
+}

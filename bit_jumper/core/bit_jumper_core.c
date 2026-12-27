@@ -1,6 +1,8 @@
 /* BIT JUMPER core. See bit_jumper_core.h for the portability rules. */
 #include "bit_jumper_core.h"
 
+#include <string.h>
+
 #define Y_HIGH_FP    ((int16_t)(BJ_Y_HIGH * 256))
 #define Y_LOW_FP     ((int16_t)(BJ_Y_LOW * 256))
 #define Y_CEIL_FP    ((int16_t)(BJ_SPRITE_H * 256))  /* sprite top = pane top */
@@ -260,6 +262,7 @@ void bit_jumper_init(const BitJumperConfig *cfg)
     uint8_t tier;
     uint8_t room;
 
+    memset(&bj, 0, sizeof bj);     /* the C64 shell lends this memory out */
     bj.cfg.context = cfg->context ? BJ_CTX_LIVE_HACK : BJ_CTX_PRE_SCOUT;
     bj.cfg.sec_level = clamp_u8(cfg->sec_level, 1, 10);
     bj.cfg.deck_tier = clamp_u8(cfg->deck_tier, 1, 5);

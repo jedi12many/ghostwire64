@@ -1,6 +1,8 @@
 /* The places a fight happens in. See scene.h. */
 #include "scene.h"
 
+#include <string.h>
+
 #include "gfx.h"
 #include "mission.h"
 #include "shell.h"
@@ -127,7 +129,19 @@ static void flame(int x, int y, unsigned clock, int wide)
 
 /* --- the floor and walls of each ------------------------------------------ */
 
-static void alley(unsigned clock)
+/* On the floor, unless something stands there. */
+static void floor_px(const uint8_t *ground, int x, int y, int color)
+{
+    int c = (x - 8) >> 4, r = (y - 14) >> 4;
+
+    if (ground && c >= 0 && c < FIELD_COLS && r >= 0 && r < FIELD_ROWS &&
+        ground[FIELD_CELL(c, r)] != CELL_FLOOR) {
+        return;
+    }
+    px(x, y, color);
+}
+
+static void alley(void)
 {
     int i;
 
@@ -139,21 +153,34 @@ static void alley(unsigned clock)
 
         box(x, y, 18, 5, C_BLUE);
         box(x + 3, y - 1, 12, 7, C_BLUE);
-        px(x + 4 + (int)((clock / 9 + (unsigned)i * 3) % 10), y + 2,
-           C_PURPLE);
-        px(x + 3 + (int)((clock / 13 + (unsigned)i) % 11), y + 3, C_CYAN);
     }
     box(118, 9, 44, 10, C_BLACK);                      /* the sign */
-    if ((clock % 190) > 14) {
-        word(120, 10, "RAMEN", C_PURPLE);
-    } else if (clock & 4) {
-        word(120, 10, "RA EN", C_PURPLE);
+    word(120, 10, "RAMEN", C_PURPLE);
+}
+
+static void alley_moves(unsigned clock, const uint8_t *ground)
+{
+    int i;
+
+    for (i = 0; i < 3; ++i) {                          /* neon in puddles */
+        int x = 30 + i * 62, y = 56 - (i & 1) * 26;
+
+        floor_px(ground, x + 4 + (int)((clock / 9 + (unsigned)i * 3) % 10),
+                 y + 2, C_PURPLE);
+        floor_px(ground, x + 3 + (int)((clock / 13 + (unsigned)i) % 11),
+                 y + 3, C_CYAN);
+    }
+    if ((clock % 190) <= 14) {
+        box(118, 9, 44, 10, C_BLACK);
+        if (clock & 4) {
+            word(120, 10, "RA EN", C_PURPLE);
+        }
     }
     for (i = 0; i < 9; ++i) {                          /* vent steam */
         int rise = (int)((clock / 3 + (unsigned)i * 7) % 26);
 
-        px(100 + (int)(grain((unsigned)i) % 7) - 3 + (rise / 8),
-           BOT - 8 - rise, rise < 14 ? C_LGREY : C_MGREY);
+        floor_px(ground, 100 + (int)(grain((unsigned)i) % 7) - 3 + (rise / 8),
+                 BOT - 8 - rise, rise < 14 ? C_LGREY : C_MGREY);
     }
 }
 
@@ -175,7 +202,7 @@ static void garage(void)
     }
 }
 
-static void yard(unsigned clock)
+static void yard(void)
 {
     int i;
 
@@ -186,16 +213,32 @@ static void yard(unsigned clock)
     box(0, TOP + 2, W, 1, C_MGREY);
     box(0, BOT - 7, W, 7, C_BLUE);                     /* the water */
     box(0, BOT - 8, W, 1, C_MGREY);
-    for (i = 0; i < 26; ++i) {
-        int x = (int)((grain((unsigned)i) % W + clock / 8) % W);
-
-        box(x, BOT - 6 + i % 5, 4, 1, C_LBLUE);
-    }
     box(110, 30, 90, 1, C_BROWN);                      /* crane shadow */
     box(150, 16, 1, 30, C_BROWN);
 }
 
-static void lobby(unsigned clock)
+static void yard_moves(unsigned clock)
+{
+    int i;
+
+    for (i = 0; i < 26; ++i) {                         /* waves */
+        int x = (int)((grain((unsigned)i) % W + clock / 8) % W);
+
+        box(x, BOT - 6 + i % 5, 4, 1, C_LBLUE);
+    }
+}
+
+static void lobby_moves(unsigned clock)
+{
+    int i;
+
+    for (i = 0; i < 5; ++i) {                          /* a chandelier */
+        px(98 + i * 7, TOP + 2,
+           ((clock / 11 + (unsigned)i * 3) % 7) ? C_YELLOW : C_WHITE);
+    }
+}
+
+static void lobby(void)
 {
     int x, y, i;
 
@@ -208,13 +251,15 @@ static void lobby(unsigned clock)
     for (i = 0; i < 6; ++i) {                          /* glass frontage */
         box(0, TOP + 7 + i * 13, 4, 10, C_LBLUE);
     }
-    for (i = 0; i < 5; ++i) {                          /* a chandelier */
-        px(98 + i * 7, TOP + 2,
-           ((clock / 11 + (unsigned)i * 3) % 7) ? C_YELLOW : C_WHITE);
-    }
 }
 
-static void hall(unsigned clock)
+/* One of the lights in the hall is on its way out. */
+static int flicker(unsigned clock)
+{
+    return clock % 97 < 9 || (clock % 211 < 30 && (clock & 3));
+}
+
+static void hall(int dark)
 {
     int i;
 
@@ -223,8 +268,7 @@ static void hall(unsigned clock)
     box(4, 60, W - 8, 1, C_PURPLE);
     for (i = 0; i < 4; ++i) {                          /* ceiling lights */
         int x = 22 + i * 52;
-        int out = i == 2 && (clock % 97 < 9 || (clock % 211 < 30 &&
-                                               (clock & 3)));
+        int out = i == 2 && dark;
 
         if (!out) {
             scatter(34, 61u + (unsigned)i, x, 32, 26, 44, C_MGREY);
@@ -234,11 +278,15 @@ static void hall(unsigned clock)
     walls(C_DGREY, C_BLACK);
 }
 
-static void stairs(unsigned clock)
+static void stairs(void)
 {
     walls(C_DGREY, C_BLACK);
     box(8, TOP + 1, 28, 9, C_BLUE);
     word(10, TOP + 2, "12F", C_WHITE);
+}
+
+static void stairs_moves(unsigned clock)
+{
     if (clock % 80 < 40) {                             /* the alarm lamp */
         box(46, TOP + 1, 6, 3, C_RED);
     }
@@ -273,7 +321,8 @@ static void lab(void)
     }
 }
 
-static void suite(unsigned clock, const SceneDamage *d)
+/* night changes which windows are lit. */
+static void suite(unsigned night, const SceneDamage *d)
 {
     int i, x, y;
 
@@ -295,8 +344,8 @@ static void suite(unsigned clock, const SceneDamage *d)
         box(i * 13, TOP + 16 - tall, wide, tall, C_BLACK);
         for (x = 1; x < wide - 1; x += 3) {
             for (y = TOP + 18 - tall; y < TOP + 14; y += 3) {
-                if (grain((unsigned)(i * 31 + x * 7 + y) +
-                          clock / 120u) % 3u == 0) {
+                if (grain((unsigned)(i * 31 + x * 7 + y) + night) % 3u ==
+                    0) {
                     px(i * 13 + x, y, C_YELLOW);
                 }
             }
@@ -331,17 +380,21 @@ static void servers(void)
     }
 }
 
-static void roof(unsigned clock)
+static void roof(void)
 {
     scatter(46, 151, 0, TOP, W, SCENE_TALL, C_DGREY);
     bricks(0, TOP, W, 5, C_MGREY, C_DGREY);            /* the parapet */
     bricks(0, BOT - 6, W, 6, C_MGREY, C_DGREY);
     box(72, TOP, 2, 12, C_LGREY);                      /* the mast */
     box(68, TOP + 4, 10, 1, C_LGREY);
+}
+
+static void roof_moves(unsigned clock)
+{
     disc(73, TOP + 2, 1, (clock % 70 < 20) ? C_LRED : C_DGREY);
 }
 
-static void vault(unsigned clock)
+static void vault(int armed)
 {
     int x, i;
 
@@ -357,7 +410,7 @@ static void vault(unsigned clock)
 
         disc(212 + way[i][0], 54 + way[i][1], 2, C_LGREY);
     }
-    if (clock % 50 < 38) {                             /* the tripwires */
+    if (armed) {                                       /* the tripwires */
         for (x = 74; x < 110; x += 2) {
             px(x, 46, C_RED);
             px(x, 62, C_RED);
@@ -385,9 +438,8 @@ static void raised(uint8_t place, int x, int y)
     box(x, y + 15, 16, 1, C_BLACK);
 }
 
-static void tall(uint8_t place, int x, int y, int col, unsigned clock)
+static void tall(uint8_t place, int x, int y, int col, int turned)
 {
-    static const uint8_t led[4] = { C_CYAN, C_GREEN, C_YELLOW, C_LRED };
     int i;
 
     switch (place) {
@@ -424,32 +476,19 @@ static void tall(uint8_t place, int x, int y, int col, unsigned clock)
         box(x + 2, y + 1, 12, 14, C_BLUE);
         frame(x + 2, y + 1, 12, 14, C_CYAN);
         box(x + 6, y + 5, 4, 7, C_DGREY);
-        for (i = 0; i < 3; ++i) {
-            int rise = (int)((clock / 4 + (unsigned)(col * 7 + i * 5)) % 11);
-
-            px(x + 4 + i * 3, y + 13 - rise, C_WHITE);
-        }
         break;
     case PLACE_SERVERS:                                /* a rack */
         box(x + 1, y, 14, 16, C_DGREY);
         frame(x + 1, y, 14, 16, C_MGREY);
         for (i = 3; i < 14; i += 3) {
-            unsigned g = grain((unsigned)(col * 37 + y + i) + clock / 14u);
-
             box(x + 3, y + i, 10, 1, C_BLACK);
-            if (g % 3u) {
-                px(x + 4, y + i, led[g % 4u]);
-            }
-            if (g % 5u > 2u) {
-                px(x + 8, y + i, led[(g >> 3) % 4u]);
-            }
         }
         break;
     case PLACE_ROOF:                                   /* air handling */
         box(x + 1, y + 1, 14, 14, C_MGREY);
         frame(x + 1, y + 1, 14, 14, C_LGREY);
         disc(x + 8, y + 8, 5, C_DGREY);
-        if (clock / 4 & 1) {
+        if (turned) {
             box(x + 4, y + 8, 9, 1, C_LGREY);
             box(x + 8, y + 4, 1, 9, C_LGREY);
         } else {
@@ -484,7 +523,7 @@ static void crate(int x, int y, int face, int edge)
     }
 }
 
-static void low(uint8_t place, int x, int y, int col, unsigned clock)
+static void low(uint8_t place, int x, int y, int col)
 {
     switch (place) {
     case PLACE_ALLEY:
@@ -523,8 +562,6 @@ static void low(uint8_t place, int x, int y, int col, unsigned clock)
     case PLACE_OFFICE:                                 /* a desk */
         box(x + 1, y + 3, 14, 10, C_BROWN);
         box(x + 5, y + 4, 7, 5, C_BLACK);
-        box(x + 6, y + 5, 5, 3,
-            ((clock / 17 + (unsigned)(x + y)) % 9) ? C_CYAN : C_WHITE);
         break;
     case PLACE_LAB:                                    /* a bench */
         box(x + 1, y + 2, 14, 12, C_MGREY);
@@ -581,8 +618,41 @@ static void damaged(int x, int y, int hits)
     }
 }
 
+/* The lights on a rack, the bubbles in a tank, the screen on a desk. */
+static void thing_moves(uint8_t place, uint8_t here, int x, int y, int col,
+                        unsigned clock)
+{
+    static const uint8_t led[4] = { C_CYAN, C_GREEN, C_YELLOW, C_LRED };
+    int i;
+
+    if (here != CELL_WALL) {
+        if (place == PLACE_OFFICE) {
+            box(x + 6, y + 5, 5, 3,
+                ((clock / 17 + (unsigned)(x + y)) % 9) ? C_CYAN : C_WHITE);
+            damaged(x, y, here - CELL_COVER + 1);
+        }
+    } else if (place == PLACE_LAB) {
+        for (i = 0; i < 3; ++i) {
+            int rise = (int)((clock / 4 + (unsigned)(col * 7 + i * 5)) % 11);
+
+            px(x + 4 + i * 3, y + 13 - rise, C_WHITE);
+        }
+    } else if (place == PLACE_SERVERS) {
+        for (i = 3; i < 14; i += 3) {
+            unsigned g = grain((unsigned)(col * 37 + y + i) + clock / 14u);
+
+            if (g % 3u) {
+                px(x + 4, y + i, led[g % 4u]);
+            }
+            if (g % 5u > 2u) {
+                px(x + 8, y + i, led[(g >> 3) % 4u]);
+            }
+        }
+    }
+}
+
 /* A car from above fills two cells, one above the other. */
-static void car(int x, int y, int col, int hits, unsigned clock)
+static void car(int x, int y, int col, int hits)
 {
     static const uint8_t paint[4] = { C_PURPLE, C_CYAN, C_ORANGE, C_BLUE };
     int body = hits <= 1 ? C_DGREY : paint[(col + y / 40) & 3];
@@ -600,19 +670,53 @@ static void car(int x, int y, int col, int hits, unsigned clock)
     box(x + 10, y + 1, 2, 1, C_YELLOW);
     box(x + 4, y + 30, 2, 1, C_RED);
     box(x + 10, y + 30, 2, 1, C_RED);
-    if (hits <= 1) {
-        flame(x + 8, y + 18, clock, 4);
+}
+
+/* How whole the car is whose front is at c, r, or 0 if there is none. */
+static int car_at(uint8_t place, const uint8_t *ground, int c, int r)
+{
+    int front, back;
+
+    if (place != PLACE_GARAGE || (r != 0 && r != 3)) {
+        return 0;
+    }
+    front = ground[FIELD_CELL(c, r)];
+    back = ground[FIELD_CELL(c, r + 1)];
+    if (front < CELL_COVER || back < CELL_COVER) {
+        return 0;
+    }
+    return (back < front ? back : front) - CELL_COVER + 1;
+}
+
+/* What moves on one of them. */
+static void busy(uint8_t place, const uint8_t *ground, int c, int r,
+                 unsigned clock)
+{
+    uint8_t here = ground[FIELD_CELL(c, r)];
+    int x = 8 + c * 16, y = 14 + r * 16;
+
+    if (place == PLACE_GARAGE) {
+        if (car_at(place, ground, c, r) == 1) {
+            flame(x + 8, y + 18, clock, 4);
+        }
+    } else if (here == CELL_WALL || here >= CELL_COVER) {
+        thing_moves(place, here, x, y, c, clock);
     }
 }
 
-static void things(uint8_t place, const uint8_t *ground, unsigned clock)
+/* Those that reach into the box from x0, y0 to x1, y1. */
+static void things(uint8_t place, const uint8_t *ground, int turned,
+                   int x0, int y0, int x1, int y1)
 {
     int c, r;
 
     for (r = 0; r < FIELD_ROWS; ++r) {
         for (c = 0; c < FIELD_COLS; ++c) {
-            if (ground[FIELD_CELL(c, r)] == CELL_HIGH) {
-                raised(place, 8 + c * 16, 14 + r * 16);
+            int x = 8 + c * 16, y = 14 + r * 16;
+
+            if (ground[FIELD_CELL(c, r)] == CELL_HIGH && x <= x1 &&
+                x + 15 >= x0 && y <= y1 && y + 15 >= y0) {
+                raised(place, x, y);
             }
         }
     }
@@ -620,23 +724,21 @@ static void things(uint8_t place, const uint8_t *ground, unsigned clock)
         for (c = 0; c < FIELD_COLS; ++c) {
             uint8_t here = ground[FIELD_CELL(c, r)];
             int x = 8 + c * 16, y = 14 + r * 16;
-            int hits = here - CELL_COVER + 1;
+            int whole;
 
+            if ((here != CELL_WALL && here < CELL_COVER) || x > x1 ||
+                x + 15 < x0 || y > y1 || y + 31 < y0) {
+                continue;
+            }
             if (here == CELL_WALL) {
-                tall(place, x, y, c, clock);
-            } else if (here >= CELL_COVER) {
-                if (place == PLACE_GARAGE && (r == 0 || r == 3) &&
-                    ground[FIELD_CELL(c, r + 1)] >= CELL_COVER) {
-                    int under = ground[FIELD_CELL(c, r + 1)] - CELL_COVER + 1;
-
-                    car(x, y, c, under < hits ? under : hits, clock);
-                } else if (place == PLACE_GARAGE && (r == 1 || r == 4) &&
-                           ground[FIELD_CELL(c, r - 1)] >= CELL_COVER) {
-                    continue;                  /* drawn with its front */
-                } else {
-                    low(place, x, y, c, clock);
-                    damaged(x, y, hits);
-                }
+                tall(place, x, y, c, turned);
+            } else if ((whole = car_at(place, ground, c, r)) != 0) {
+                car(x, y, c, whole);
+            } else if (r && car_at(place, ground, c, r - 1)) {
+                continue;                      /* drawn with its front */
+            } else {
+                low(place, x, y, c);
+                damaged(x, y, here - CELL_COVER + 1);
             }
         }
     }
@@ -644,66 +746,88 @@ static void things(uint8_t place, const uint8_t *ground, unsigned clock)
 
 /* --- together ------------------------------------------------------------- */
 
-static void left_behind(const SceneDamage *d)
+static void mark(const SceneDamage *d, int i)
 {
-    int i;
+    int x = d->x[i], y = d->y[i];
 
-    for (i = 0; i < d->n; ++i) {
-        int x = d->x[i], y = d->y[i];
-
-        switch (d->kind[i]) {
-        case MARK_HOLE:
-            box(x, y, 2, 2, C_BLACK);
-            px(x - 1, y, C_MGREY);
-            px(x + 2, y + 1, C_MGREY);
-            break;
-        case MARK_SCORCH:
-            scatter(60, 200u + (unsigned)i, x - 11, y - 7, 23, 15, C_BLACK);
-            scatter(18, 300u + (unsigned)i, x - 9, y - 6, 19, 13, C_DGREY);
-            break;
-        case MARK_BLOOD:
-            box(x - 4, y + 1, 9, 3, C_RED);
-            box(x - 2, y, 5, 5, C_RED);
-            px(x + 6, y + 3, C_RED);
-            break;
-        case MARK_OIL:
-            box(x - 5, y + 1, 11, 3, C_DGREY);
-            px(x - 7, y + 4, C_DGREY);
-            break;
-        case MARK_CASING:
-            px(x, y, C_YELLOW);
-            px(x + 1, y, C_BROWN);
-            break;
-        case MARK_RUBBLE:
-            scatter(22, 400u + (unsigned)i, x - 7, y - 5, 15, 11, C_BROWN);
-            scatter(12, 500u + (unsigned)i, x - 6, y - 4, 13, 9, C_MGREY);
-            break;
-        default:
-            break;
-        }
+    switch (d->kind[i]) {
+    case MARK_HOLE:
+        box(x, y, 2, 2, C_BLACK);
+        px(x - 1, y, C_MGREY);
+        px(x + 2, y + 1, C_MGREY);
+        break;
+    case MARK_SCORCH:
+        scatter(60, 200u + (unsigned)i, x - 11, y - 7, 23, 15, C_BLACK);
+        scatter(18, 300u + (unsigned)i, x - 9, y - 6, 19, 13, C_DGREY);
+        break;
+    case MARK_BLOOD:
+        box(x - 4, y + 1, 9, 3, C_RED);
+        box(x - 2, y, 5, 5, C_RED);
+        px(x + 6, y + 3, C_RED);
+        break;
+    case MARK_OIL:
+        box(x - 5, y + 1, 11, 3, C_DGREY);
+        px(x - 7, y + 4, C_DGREY);
+        break;
+    case MARK_CASING:
+        px(x, y, C_YELLOW);
+        px(x + 1, y, C_BROWN);
+        break;
+    case MARK_RUBBLE:
+        scatter(22, 400u + (unsigned)i, x - 7, y - 5, 15, 11, C_BROWN);
+        scatter(12, 500u + (unsigned)i, x - 6, y - 4, 13, 9, C_MGREY);
+        break;
+    default:
+        break;
     }
 }
 
-void scene_back(uint8_t place, const uint8_t *ground, unsigned clock,
-                const SceneDamage *d, int open)
+/* The bare room. Some have two looks that come and go: state is which. */
+static void floor_of(uint8_t place, unsigned state, const SceneDamage *d)
 {
     switch (place) {
-    case PLACE_ALLEY:   alley(clock); break;
+    case PLACE_ALLEY:   alley(); break;
     case PLACE_GARAGE:  garage(); break;
-    case PLACE_YARD:    yard(clock); break;
-    case PLACE_LOBBY:   lobby(clock); break;
-    case PLACE_HALL:    hall(clock); break;
-    case PLACE_STAIRS:  stairs(clock); break;
+    case PLACE_YARD:    yard(); break;
+    case PLACE_LOBBY:   lobby(); break;
+    case PLACE_HALL:    hall((int)state); break;
+    case PLACE_STAIRS:  stairs(); break;
     case PLACE_OFFICE:  office(); break;
     case PLACE_LAB:     lab(); break;
-    case PLACE_SUITE:   suite(clock, d); break;
+    case PLACE_SUITE:   suite(state, d); break;
     case PLACE_SERVERS: servers(); break;
-    case PLACE_ROOF:    roof(clock); break;
-    default:            vault(clock); break;
+    case PLACE_ROOF:    roof(); break;
+    default:            vault((int)state); break;
     }
-    left_behind(d);
-    things(place, ground, clock);
-    /* the way in, and the way on */
+}
+
+static unsigned state_of(uint8_t place, unsigned clock)
+{
+    switch (place) {
+    case PLACE_HALL:  return (unsigned)flicker(clock);
+    case PLACE_SUITE: return clock / 120u;
+    case PLACE_ROOF:  return clock / 4 & 1;
+    case PLACE_VAULT: return clock % 50 < 38;
+    default:          return 0;
+    }
+}
+
+/* ground keeps it off what stands about, if that is drawn already. */
+static void floor_moves(uint8_t place, unsigned clock, const uint8_t *ground)
+{
+    switch (place) {
+    case PLACE_ALLEY:  alley_moves(clock, ground); break;
+    case PLACE_YARD:   yard_moves(clock); break;
+    case PLACE_LOBBY:  lobby_moves(clock); break;
+    case PLACE_STAIRS: stairs_moves(clock); break;
+    case PLACE_ROOF:   roof_moves(clock); break;
+    default:           break;
+    }
+}
+
+/* The way in, and the way on. */
+static void doors(int open)
+{
     box(0, 43, 3, 22, C_BLACK);
     box(1, 43, 1, 22, C_YELLOW);
     if (open) {
@@ -712,16 +836,142 @@ void scene_back(uint8_t place, const uint8_t *ground, unsigned clock,
     }
 }
 
+static void busy_things(uint8_t place, const uint8_t *ground, unsigned clock)
+{
+    const uint8_t *at = ground;
+    int c, r;
+
+    if (place != PLACE_GARAGE && place != PLACE_LAB &&
+        place != PLACE_OFFICE && place != PLACE_SERVERS) {
+        return;
+    }
+    for (r = 0; r < FIELD_ROWS; ++r) {
+        for (c = 0; c < FIELD_COLS; ++c) {
+            uint8_t here = *at++;
+
+            if (here == CELL_WALL || here >= CELL_COVER) {
+                busy(place, ground, c, r, clock);
+            }
+        }
+    }
+}
+
+#ifdef GW_C64
+/* The room is kept twice in each of its looks: its floor with the marks on
+ * it, and that with what stands on it. A new mark goes onto both; when
+ * something is shot to pieces the second is made again from the first. */
+static uint8_t was_place, was_open, was_broken, was_n;
+static uint8_t was_ground[FIELD_CELLS];
+static uint8_t have_floor[2], have_room[2];
+static uint8_t next_floor[2], next_room[2];      /* the first mark not on it */
+
+static uint8_t after(uint8_t i)
+{
+    return i + 1 == SCENE_MARKS ? 0 : (uint8_t)(i + 1);
+}
+
+void scene_back(uint8_t place, const uint8_t *ground, unsigned clock,
+                const SceneDamage *d, int open)
+{
+    unsigned state = state_of(place, clock);
+    uint8_t v = (uint8_t)(state & 1), i;
+
+    if (place != was_place || d->broken != was_broken || d->n < was_n) {
+        have_floor[0] = have_floor[1] = have_room[0] = have_room[1] = 0;
+        was_place = place;
+        was_broken = d->broken;
+    }
+    was_n = d->n;
+    if (open != was_open || memcmp(ground, was_ground, FIELD_CELLS)) {
+        have_room[0] = have_room[1] = 0;
+        was_open = (uint8_t)open;
+        memcpy(was_ground, ground, FIELD_CELLS);
+    }
+    if (have_room[v]) {
+        gfx_recall(KEEP_ROOM + v);
+        if (next_room[v] != d->next) {
+            for (i = next_room[v]; i != d->next; i = after(i)) {
+                mark(d, i);
+                things(place, ground, v, d->x[i] - 12, d->y[i] - 8,
+                       d->x[i] + 12, d->y[i] + 9);
+            }
+            gfx_keep(KEEP_ROOM + v);
+        }
+    } else {
+        if (have_floor[v]) {
+            gfx_recall(KEEP_FLOOR + v);
+        } else {
+            gfx_rect(PANE_X, PANE_Y + 8, W, 96, C_BLACK);
+            floor_of(place, v, d);
+            next_floor[v] = 0;
+            if (d->n == SCENE_MARKS) {
+                mark(d, d->next);
+                next_floor[v] = after(d->next);
+            }
+        }
+        if (!have_floor[v] || next_floor[v] != d->next) {
+            for (i = next_floor[v]; i != d->next; i = after(i)) {
+                mark(d, i);
+            }
+            next_floor[v] = d->next;
+            gfx_keep(KEEP_FLOOR + v);
+            have_floor[v] = 1;
+        }
+        things(place, ground, v, 0, 0, W, BOT);
+        doors(open);
+        gfx_keep(KEEP_ROOM + v);
+        have_room[v] = 1;
+    }
+    next_room[v] = d->next;
+    floor_moves(place, clock, ground);
+    busy_things(place, ground, clock);
+}
+#else
+void scene_back(uint8_t place, const uint8_t *ground, unsigned clock,
+                const SceneDamage *d, int open)
+{
+    unsigned state = state_of(place, clock);
+    int i;
+
+    floor_of(place, state, d);
+    floor_moves(place, clock, 0);
+    for (i = 0; i < d->n; ++i) {
+        mark(d, i);
+    }
+    things(place, ground, (int)(state & 1), 0, 0, W, BOT);
+    busy_things(place, ground, clock);
+    doors(open);
+}
+#endif
+
+#define DROPS 34
+
 void scene_front(uint8_t place, unsigned clock)
 {
     int i;
 
     if (place == PLACE_ALLEY) {                        /* rain */
-        for (i = 0; i < 34; ++i) {
-            unsigned g = grain((unsigned)i + 400u);
-            int y = TOP + (int)((g / 7u + clock * 3u) % SCENE_TALL);
-            int x = (int)((g % W + W - clock % W) % W);
+        static uint8_t x0[DROPS], y0[DROPS];           /* at clock 0 */
+        int left = W - (int)(clock % W);
+        int down = (int)(clock % SCENE_TALL * 3u % SCENE_TALL);
 
+        if (!y0[0]) {
+            for (i = 0; i < DROPS; ++i) {
+                unsigned g = grain((unsigned)i + 400u);
+
+                x0[i] = (uint8_t)(g % W);
+                y0[i] = (uint8_t)(TOP + g / 7u % SCENE_TALL);
+            }
+        }
+        for (i = 0; i < DROPS; ++i) {
+            int x = x0[i] + left, y = y0[i] + down;
+
+            if (x >= W) {
+                x -= W;
+            }
+            if (y >= TOP + SCENE_TALL) {
+                y -= SCENE_TALL;
+            }
             px(x, y, C_LBLUE);
             px(x - 1, y + 2, C_LBLUE);
         }

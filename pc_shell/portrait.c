@@ -12,6 +12,7 @@
 /* The backdrop while the figure is drawn: none of the sixteen colours, so
  * the outline can tell it from anything worn. */
 #define SKY 16
+#define EDGE 17                 /* sky that touches the figure            */
 
 enum { HEAD_OVAL, HEAD_SQUARE, HEAD_SLIM, HEAD_BROAD };
 enum { SKIN_PALE, SKIN_FAIR, SKIN_TAN, SKIN_DEEP };
@@ -641,21 +642,22 @@ static void trade_gear(const Look *l, int spec)
 /* A black line round the figure, so it stands off the background. */
 static void outline(int back)
 {
-    static uint8_t mask[W][W];
     int x, y;
 
     for (y = 0; y < W; ++y) {
         for (x = 0; x < W; ++x) {
-            mask[y][x] = art[y][x] == SKY &&
-                ((x > 0 && art[y][x - 1] != SKY) ||
-                 (x < W - 1 && art[y][x + 1] != SKY) ||
-                 (y > 0 && art[y - 1][x] != SKY) ||
-                 (y < W - 1 && art[y + 1][x] != SKY));
+            if (art[y][x] == SKY &&
+                ((x > 0 && art[y][x - 1] < SKY) ||
+                 (x < W - 1 && art[y][x + 1] < SKY) ||
+                 (y > 0 && art[y - 1][x] < SKY) ||
+                 (y < W - 1 && art[y + 1][x] < SKY))) {
+                art[y][x] = EDGE;
+            }
         }
     }
     for (y = 0; y < W; ++y) {
         for (x = 0; x < W; ++x) {
-            if (mask[y][x]) {
+            if (art[y][x] == EDGE) {
                 art[y][x] = C_BLACK;
             } else if (art[y][x] == SKY) {
                 art[y][x] = (uint8_t)back;
@@ -731,10 +733,10 @@ static void runner(const Look *l, int skin, int shade)
 
 /* The fixers, as the story bible draws them: 0 Vex, 1 Mama Zera, 2 Mr. Zero.
  * The figure first; what hangs in the air goes on after the outline. */
-static const Look fixer_vex = {
+static Look fixer_vex = {
     "", HEAD_SQUARE, SKIN_TAN, HAIR_CROP, HC_BLACK, EYE_NARROW, MOUTH_SMIRK, 0
 };
-static const Look fixer_zera = {
+static Look fixer_zera = {
     "", HEAD_OVAL, SKIN_DEEP, HAIR_BALD, HC_BLACK, EYE_PLAIN, MOUTH_LIPS, 0
 };
 
@@ -849,9 +851,9 @@ static void fixer_extras(int which)
 void portrait_draw(int x, int y, const char *name, int kind, int scale,
                    int frame)
 {
-    const Look *l = look_for(name);
-    int skin = skin_of[l->skin][0], shade = skin_of[l->skin][1];
-    int hair = hair_of[l->color][0], hi = hair_of[l->color][1];
+    static Look worn;
+    const Look *l = &worn;
+    int skin, shade, hair, hi;
     int spec = campaign_specialty(name);
     /* A backdrop by trade, so the faces read apart at a glance. */
     static const uint8_t wall[SPEC_COUNT] = {
@@ -859,8 +861,12 @@ void portrait_draw(int x, int y, const char *name, int kind, int scale,
     };
     int back = kind == FACE_MERC ? wall[spec % SPEC_COUNT]
              : kind == FACE_DRIVER ? C_LBLUE : C_BLUE;
-    int i, j;
 
+    worn = *look_for(name);
+    skin = skin_of[l->skin][0];
+    shade = skin_of[l->skin][1];
+    hair = hair_of[l->color][0];
+    hi = hair_of[l->color][1];
     /* Never a backdrop the figure would melt into. */
     if (back == hair || back == skin) {
         back = back == C_DGREY ? C_MGREY : C_DGREY;
@@ -899,10 +905,5 @@ void portrait_draw(int x, int y, const char *name, int kind, int scale,
     }
 
     hud_box(x, y, PORTRAIT_BOX(scale), PORTRAIT_BOX(scale), frame);
-    for (j = 0; j < W; ++j) {
-        for (i = 0; i < W; ++i) {
-            gfx_rect(x + 1 + i * scale, y + 1 + j * scale, scale, scale,
-                     art[j][i]);
-        }
-    }
+    gfx_image(x + 1, y + 1, art[0], W, scale);
 }

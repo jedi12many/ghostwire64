@@ -111,6 +111,8 @@ void mission_ui_spot(const MissionUi *u, uint8_t who, int *x, int *y)
  * until it has been tried. */
 static void goal(const MissionUi *u, uint8_t who, int *x, int *y)
 {
+    uint8_t col, row = 0;
+
     if (who <= WHO_VIP && u->shown >= u->m.events &&
         !(who == WHO_SEAT + u->finder && mission_safe_waiting(&u->m)) &&
         (u->m.phase == MIS_CLEARED || u->m.phase == MIS_WON)) {
@@ -118,8 +120,14 @@ static void goal(const MissionUi *u, uint8_t who, int *x, int *y)
         *y = 30 + who * 12;
         return;
     }
-    *x = SCENE_CELL_X(u->at[who]);
-    *y = SCENE_CELL_Y(u->at[who]);
+    /* the middle of their cell, without dividing: this runs all the time */
+    col = u->at[who];
+    while (col >= FIELD_COLS) {
+        col -= FIELD_COLS;
+        ++row;
+    }
+    *x = SCENE_CELL_X(col);
+    *y = SCENE_CELL_Y(FIELD_CELL(0, row));
 }
 
 static int16_t nearer(int16_t from, int to, int by)
@@ -139,8 +147,12 @@ static void walk(MissionUi *u)
         int by = u->pace[i] ? u->pace[i] : 2;
 
         goal(u, i, &x, &y);
-        u->x[i] = nearer(u->x[i], x, by);
-        u->y[i] = nearer(u->y[i], y, by);
+        if (u->x[i] != x) {
+            u->x[i] = nearer(u->x[i], x, by);
+        }
+        if (u->y[i] != y) {
+            u->y[i] = nearer(u->y[i], y, by);
+        }
         if (u->reel[i]) {
             --u->reel[i];
         }
@@ -918,8 +930,9 @@ static void go_inside(MissionUi *u, Campaign *c)
 /* The result on screen has been read: act on it. */
 static void close_deck(MissionUi *u, Campaign *c)
 {
-    BitJumperResult r = bj_result;
+    BitJumperResult r;
 
+    r = bj_result;
     u->tapped = 0;
     if (u->pending == DO_COUNT) {
         mission_backdoor(c, &r);
@@ -1032,6 +1045,9 @@ static void deck_tick(MissionUi *u, Campaign *c)
 
 /* --- acting --------------------------------------------------------------- */
 
+/* Not const, so that on the C64 it stays put while the pane reads it. */
+static char go_on[] = "UP/FIRE: CONTINUE";
+
 void mission_ui_backdoor(MissionUi *u, Campaign *c, uint8_t quick)
 {
     memset(u, 0, sizeof *u);
@@ -1041,7 +1057,7 @@ void mission_ui_backdoor(MissionUi *u, Campaign *c, uint8_t quick)
     u->speed = 1;
     u->paused = 1;
     u->target = MIS_NONE;
-    u->sh.result_hint = "UP/FIRE: CONTINUE";
+    u->sh.result_hint = go_on;
     catch_up(u, c);
     open_deck(u, c, DO_COUNT);
     if (quick) {
@@ -1057,7 +1073,7 @@ void mission_ui_begin(MissionUi *u, Campaign *c)
     u->speed = 1;
     u->paused = 1;
     u->target = MIS_NONE;
-    u->sh.result_hint = "UP/FIRE: CONTINUE";
+    u->sh.result_hint = go_on;
     catch_up(u, c);
     go_inside(u, c);                         /* no waiting at the curb */
 }
@@ -1411,6 +1427,10 @@ void mission_ui_click(MissionUi *u, Campaign *c, int x, int y)
     }
 }
 
+/* The turn on the cam: what happened in it one thing at a time, then the
+ * next one. */
+static void play_turn(MissionUi *u, Campaign *c);
+
 void mission_ui_frame(MissionUi *u, Campaign *c, uint8_t held,
                       uint8_t tapped)
 {
@@ -1426,7 +1446,14 @@ void mission_ui_frame(MissionUi *u, Campaign *c, uint8_t held,
         }
     }
 
+#ifdef GW_C64
+    /* Nobody sees them move from the deck, so the C64 lets them wait. */
+    if (u->view != MV_HACK) {
+        walk(u);
+    }
+#else
     walk(u);
+#endif
 
     if (u->view == MV_HACK) {
         if (u->deaf) {
@@ -1448,33 +1475,47 @@ void mission_ui_frame(MissionUi *u, Campaign *c, uint8_t held,
         (u->paused && u->m.phase == MIS_COMBAT)) {
         return;
     }
-    if (u->shown < u->m.events) {
-        if (u->wait) {
+    /* most of the time there is only waiting to do */
+    if (u->shown < u->m.events ? u->wait != 0
+        : u->m.phase != MIS_COMBAT ||
+          u->frames + 1u < turn_frames[u->speed]) {
+        if (u->shown < u->m.events) {
             --u->wait;
-        } else {
-            const MisEvent *e = &u->m.event[u->shown];
-            int k, moves = 0, gap;
-
-            for (k = 0; k < u->m.events; ++k) {
-                moves += u->m.event[k].type == EV_MOVE;
-            }
-            /* a move counts for three of anything else */
-            gap = turn_frames[u->speed] / (u->m.events + 2 * moves + 1);
-            if (e->type == EV_MOVE) {
-                int x, y, far;
-
-                gap *= 3;
-                mission_ui_spot(u, e->a, &x, &y);
-                far = abs(SCENE_CELL_X(e->v) - x);
-                if (abs(SCENE_CELL_Y(e->v) - y) > far) {
-                    far = abs(SCENE_CELL_Y(e->v) - y);
-                }
-                /* there by the time the next thing happens */
-                u->pace[e->a] = (uint8_t)(far / (gap < 1 ? 1 : gap) + 1);
-            }
-            u->wait = gap < 2 ? 1 : (uint8_t)(gap - 1);
-            tell_next(u, c);
         }
+        if (u->m.phase == MIS_COMBAT &&
+            u->frames < turn_frames[u->speed]) {
+            ++u->frames;
+        }
+        return;
+    }
+    play_turn(u, c);
+}
+
+static void play_turn(MissionUi *u, Campaign *c)
+{
+    if (u->shown < u->m.events) {
+        const MisEvent *e = &u->m.event[u->shown];
+        int k, moves = 0, gap;
+
+        for (k = 0; k < u->m.events; ++k) {
+            moves += u->m.event[k].type == EV_MOVE;
+        }
+        /* a move counts for three of anything else */
+        gap = turn_frames[u->speed] / (u->m.events + 2 * moves + 1);
+        if (e->type == EV_MOVE) {
+            int x, y, dist;
+
+            gap *= 3;
+            mission_ui_spot(u, e->a, &x, &y);
+            dist = abs(SCENE_CELL_X(e->v) - x);
+            if (abs(SCENE_CELL_Y(e->v) - y) > dist) {
+                dist = abs(SCENE_CELL_Y(e->v) - y);
+            }
+            /* there by the time the next thing happens */
+            u->pace[e->a] = (uint8_t)(dist / (gap < 1 ? 1 : gap) + 1);
+        }
+        u->wait = gap < 2 ? 1 : (uint8_t)(gap - 1);
+        tell_next(u, c);
     }
     if (u->m.phase != MIS_COMBAT) {
         return;

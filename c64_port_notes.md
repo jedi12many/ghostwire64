@@ -1,8 +1,7 @@
 # C64 port notes
 
-For when we decide to port. Nothing here is scheduled. The Windows version
-comes first. **Do not undershoot its graphics or features on the C64's
-account:** build what it should have, and work out how to carry it over later.
+How the Commodore 64 build works, what has been checked, and what is left. How
+to build and play it is in the [README](README.md#on-the-commodore-64).
 
 ## Priorities
 
@@ -14,17 +13,22 @@ Set on 2026-12-25.
 3. **Graphics before extras.** Drop music or other features rather than build
    weak graphics.
 
+The Windows version still leads. **Do not undershoot its graphics or features on
+the C64's account:** build what it should have, and carry it over.
+
 ## What each machine offers
 
-From web searches on 2026-12-25. None of it has been tried on hardware, so check
-it again before building on it.
+From web searches on 2026-12-25. None of it has been tried on hardware.
 
-| Machine | REU | Turbo | Note |
+| Machine | REU | Turbo | Can it run this build? |
 | :--- | :--- | :--- | :--- |
-| C64 Ultimate | Up to 16 MB | Up to 64 MHz | The game can set the speed at `$D031` once the menu's Turbo Control is `C64U Turbo Registers` |
-| TeensyROM+ | 512 KB | None | |
-| Kung Fu Flash 2 | 1 MB | None | No REU while it is running a `.crt` cartridge file |
-| SD2IEC | None | None | A disk drive replacement only |
+| C64 Ultimate | Up to 16 MB | Up to 64 MHz | It should; this is what it is built for |
+| TeensyROM+ | 512 KB | None | It should, slowly |
+| Kung Fu Flash 2 | 1 MB | None | It should, slowly, from the disk image. It has no REU while it runs a `.crt` |
+| SD2IEC | None | None | Only as the drive beside a REU |
+
+On the Ultimate the game asks for full speed by writing `$8F` to `$D031`. That
+needs the menu's Turbo Control set to `C64U Turbo Registers`.
 
 Sources:
 [Ultimate turbo experiments](https://github.com/xahmol/UltimateDemo2026),
@@ -32,86 +36,104 @@ Sources:
 [Kung Fu Flash 2](https://codeberg.org/KimJorgensen/KungFuFlash2),
 [TeensyROM+ features](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/TR+NewFeatures.md).
 
-Still to check: loading from the SD card straight into the REU through the
-Ultimate's command interface.
+## One game, two machines
 
-## A route to weigh
+There are no separate C64 screens. The rules in `core/` and the screens in
+`pc_shell/` and `bit_jumper/pc_shell/` are compiled for the 6502 as they are, so
+a feature added on Windows is on the C64 too, if it fits. `c64_shell/` supplies
+what is underneath:
 
-Nothing here is decided.
+| File | What it does |
+| :--- | :--- |
+| `start.s` | Startup, the interrupt, the turbo and the pager |
+| `gfx64.s`, `draw64.c` | `gfx.h`: the drawing calls, on a hires bitmap |
+| `main64.c` | The main loop, keys and stick, and filling the REU |
+| `disk.s`, `disk64.c` | `savefile.h`: loading and saving through the KERNAL |
+| `pager.py`, `asmunits.py` | Cut the compiled code into pages and link them |
+| `layout.txt` | Which functions share a page. Written by `make c64-layout` |
+| `profile.c`, `place.c` | Record the game playing, and work out that layout |
+| `mkdisk.py` | Makes the disk image |
 
-- One `.prg` that loads overlays and art into the REU, kept under 512 KB. That
-  covers the Ultimate, TeensyROM+ and Kung Fu Flash 2.
-- Design it to play at 1 MHz, since only the Ultimate has turbo. Use turbo for
-  smoother animation where it is there.
-- Put loading behind one call ("fetch this overlay", "fetch this scene"), so a
-  disk version for SD2IEC is a second backend rather than a second game. It
-  would load art room by room and be slower. Treat it as a stretch goal.
+Where the C64 has to differ, the shared code says `#ifdef GW_C64`.
+
+## Pages of code
+
+The compiled game is about 312K, far more than a C64 holds, so it is cut into
+223 pages that live in the REU. A call to another page goes through `farcall` in
+`start.s`, which copies the page in if it is not there. Each page always goes to
+the same address in the window. `pager.py` checks at build time the things that
+would break this, such as a pointer to a constant on another page.
+
+Pages that are used together have to fit in the window together, or the machine
+spends its time copying. `make c64-layout` plays the game on the PC, records
+which functions each picture uses, and places them to suit. Run it after adding
+or moving much code. An ordinary build gives new code a page but does not
+rethink the rest.
+
+## Memory
+
+| Address | Use |
+| :--- | :--- |
+| `$0334` | A few variables, up to `$03BF`. The interrupt's stack is above them |
+| `$0400` | Colors of the picture being drawn |
+| `$0801` | The part of the program that stays, then variables |
+| `$5980` | The C stack, 640 bytes |
+| `$5C00` | Colors of the picture on show |
+| `$6000` | Bitmap on show; two sprites at `$7F40`, then variables |
+| `$8300` | The window for pages of code |
+| `$C000` | Bitmap being drawn, under the I/O |
+| `$E000` | Variables, under the KERNAL |
+
+Of the REU, 320K is pages and about 65K is kept pictures, so 512K is enough.
+
+Things that have gone wrong before:
+
+- Variables that lie under the picture being drawn hold nothing from one picture
+  to the next. After using them, call `spoil()` (`disk64.c`), or specks stay on
+  the screen.
+- The program can start with the REU already filled. Whatever tests the REU must
+  put back what it writes over.
+- Memory is nearly full. If a build overflows, look for variables that can share
+  a place (`SHARE` and `SCRATCH` in `pager.py`).
 
 ## Graphics
 
-This is the part to prototype first.
+Hires bitmap, two colors to each 8x8 cell. The last thing drawn into a cell
+decides its color. The dash's runner is two multicolor sprites.
 
-**What the Windows version draws.** A 320x200 screen in the C64's 16 colors, but
-with any color on any pixel. The mission cam is a 208-pixel-wide pane with
-twelve kinds of place, cover that cracks and breaks, up to nine people walking,
-tracers, blasts, splinters, damage numbers, marks left on the floor, and small
-ambient motion. Portraits are 32x32.
+What makes it quick enough:
 
-**What the C64 allows.** A few colors in each 8x8 block: two in hires, or three
-plus a shared background in multicolor at half the horizontal resolution. The
-scenes and portraits will need redrawing to fit, not converting.
+- Only the parts of a frame that changed are drawn again. A part sums up what it
+  is about to show (`gfx_mix`, `gfx_take`, `gfx_panel`) and stops if that is what
+  is there.
+- The title, the bar and a room's floor are kept in the REU and copied back.
+- Only cells that changed go from the drawn picture to the one on show.
 
-**What helps.**
+Pictures a second in VICE, measured on 2026-12-26 and 27:
 
-- The combat grid is 12 by 5 squares of 16x16. Moving it 2 pixels down on the
-  C64 (top edge at y 32 instead of 30) puts every square on exactly four
-  character blocks, so each piece of cover can have its own colors and be
-  redrawn alone when it breaks.
-- People are small marks, which suit sprites. There are eight hardware sprites
-  and up to nine people plus a turret, so it needs sprite multiplexing, or
-  drawing some into the bitmap for the rare crowded row.
-- A REU can swap screens and animation frames far faster than the CPU can copy
-  them.
+| Screen | 20 MHz (`xscpu64`) | Stock (`x64sc`) |
+| :--- | :--- | :--- |
+| Title | 35 | 1.5 |
+| Phone | 72 | Not measured |
+| Dash | 24 to 30 | Not measured |
+| Mission cam | 10 to 18 | Not measured |
 
-## Where the C64 build stands
+## Checked, and not
 
-As of 2026-12-26. It does not compile: `c64_shell/hub_screens.c` still uses the
-old wheelman and seat rules. It needs a catch-up port whatever it runs on.
+Checked in VICE on both machines: loading, making a netrunner, the dash, fights,
+and saving, restarting and loading. On the 20 MHz one, also moving on to a job's
+second room.
 
-Missing from `c64_shell/`:
+Not checked:
 
-- The job flow: take the job, plant the backdoor, read the intel, kit up, roll
-  out.
-- Backdoor Dash and its payloads.
-- Two netrunner edges, Latent Latency and Big Buffer, on the creation screen.
-  The rules are in the shared cores.
-- The recruited driver and the phone contacts.
-- The menus as they are now: Job, Shop, Crew and Phone tabs, and jobs offered by
-  fixers over the phone in place of a contract board.
-- The HUD as the Windows version has it, and portraits.
-- The fixers' stories on screen: trust, level gates, the three fixer faces and
-  what they say. The rules are in `core/`. `core/story.c` is about 2.5 KB of
-  mission text, and the phone lines are another 2.7 KB in `core/talk.c`, which
-  only the screens need, so it can load from disk or REU.
-- Hidden loot on screen: the two new skills, the locker and safe on the cam,
-  the safe prompt and the finds page. The rules are in `core/`.
-- The new runner (`.BIN` on legs, still one 12x21 sprite) and the system core
-  wall it walks into, drawn in `bit_jumper/pc_shell/draw_pane.c`.
-- The swordsmen and their swing, and the dimmed mark for somebody lying low.
-- The picture of The Dead Drop over the phone (`pc_shell/deaddrop.c`).
-- Movement, terrain and the twelve places. The rules in `core/` already use
-  them; the C64 cam does not draw them.
+- Any real hardware: the Ultimate's turbo register, its SD card, a real
+  keyboard, NTSC.
+- Rooms after the second, the after-action ledger, and buying and selling.
 
-Memory:
+## Left to do
 
-- The current design is a resident part and four overlays
-  (`c64_shell/ghostwire.cfg`). The hub overlay was nearly full before these
-  features.
-- The rules and the minigame, built as one plain 6502 program, now come to about
-  70 KB. That is why `make check6502` stands in for the deck when it compares
-  the mission (`tests/trace_deck_stub.c`). Hidden loot pushed it over again, so
-  that comparison now leaves out the story text too. With the swordsmen and the
-  wounded it no longer fits as plain 6502 code either, so it runs as 65C02 code.
-  The game's own resident and overlay budget will feel the same growth.
-- `core/` is kept clean for cc65, and `core/field.c` is already in
-  `c64_shell/build.mk`.
+- Color blotches on the title banner and the menu highlight.
+- Load from the SD card straight into the REU through the Ultimate's command
+  interface. For now the pages come off the disk image, or the Ultimate can be
+  given `ghostwire.reu` to load first.
+- Stock speed is too slow to enjoy. The machines without turbo need more work.

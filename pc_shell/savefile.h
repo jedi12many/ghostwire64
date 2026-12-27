@@ -12,4 +12,8 @@ int savefile_write(const char *path, const Campaign *c);
 /* A CAM_LOAD_* code, or SAVEFILE_NO_FILE. */
 int savefile_read(const char *path, Campaign *c);
 
+/* The options, beside the save. Reading returns how many were there. */
+void savefile_write_options(const char *path, const unsigned *v, int n);
+int savefile_read_options(const char *path, unsigned *v, int cap);
+
 #endif

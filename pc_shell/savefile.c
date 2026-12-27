@@ -44,3 +44,38 @@ int savefile_read(const char *path, Campaign *c)
     fclose(f);
     return campaign_load(c, buf, (uint16_t)len);
 }
+
+static FILE *options(const char *path, const char *mode)
+{
+    char name[280];
+
+    snprintf(name, sizeof name, "%s.cfg", path);
+    return fopen(name, mode);
+}
+
+void savefile_write_options(const char *path, const unsigned *v, int n)
+{
+    FILE *f = options(path, "w");
+    int i;
+
+    if (f) {
+        for (i = 0; i < n; ++i) {
+            fprintf(f, i + 1 < n ? "%u " : "%u\n", v[i]);
+        }
+        fclose(f);
+    }
+}
+
+int savefile_read_options(const char *path, unsigned *v, int cap)
+{
+    FILE *f = options(path, "r");
+    int n = 0;
+
+    if (f) {
+        while (n < cap && fscanf(f, "%u", &v[n]) == 1) {
+            ++n;
+        }
+        fclose(f);
+    }
+    return n;
+}

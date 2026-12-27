@@ -10,7 +10,8 @@
 
 #define TITLE_ITEMS 3        /* new game, load game, options                */
 
-void title_draw(const HubApp *app, int selected);
+/* Not fresh: only what moves has to be drawn over the last picture. */
+void title_draw(const HubApp *app, int selected, int fresh);
 /* The menu item at this framebuffer pixel, or -1. */
 int title_hit(const HubApp *app, int x, int y);
 

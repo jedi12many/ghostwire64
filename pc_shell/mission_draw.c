@@ -4,6 +4,7 @@
 #include "mission_ui.h"
 
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -129,24 +130,19 @@ static void bottom(const MissionUi *u, const Campaign *c)
 
 /* Names on the cam in a letter three pixels wide, so that eight people can
  * walk past each other and still be told apart. */
-static const char *glyph3(char ch)
+static uint16_t glyph3(char ch)
 {
-    static const char *const az[26] = {
-        "010101111101101", "110101110101110", "011100100100011",
-        "110101101101110", "111100110100111", "111100110100100",
-        "011100101101011", "101101111101101", "111010010010111",
-        "001001001101010", "101101110101101", "100100100100111",
-        "101111111101101", "110101101101101", "010101101101010",
-        "110101110100100", "010101101111011", "110101110101101",
-        "011100010001110", "111010010010010", "101101101101111",
-        "101101101101010", "101101111111101", "101101010101101",
-        "101101010010010", "111001010100111"
+    /* five rows of three, from the top bit down */
+    static const uint16_t az[26] = {
+        0x57DA, 0xD75C, 0x7246, 0xD6DC, 0xF34E, 0xF348,
+        0x72D6, 0xB7DA, 0xE92E, 0x24D4, 0xB75A, 0x924E,
+        0xBFDA, 0xD6DA, 0x56D4, 0xD748, 0x56F6, 0xD75A,
+        0x711C, 0xE924, 0xB6DE, 0xB6D4, 0xB7FA, 0xB55A,
+        0xB524, 0xE54E
     };
-    static const char *const digit[10] = {
-        "111101101101111", "010110010010111", "110001010100111",
-        "110001010001110", "101101111001001", "111100110001110",
-        "011100111101111", "111001010010010", "111101111101111",
-        "111101111001110"
+    static const uint16_t digit[10] = {
+        0xF6DE, 0x592E, 0xC54E, 0xC51C, 0xB792,
+        0xF31C, 0x73DE, 0xE524, 0xF7DE, 0xF79C
     };
 
     if (ch >= 'A' && ch <= 'Z') {
@@ -158,14 +154,15 @@ static const char *glyph3(char ch)
     if (ch >= '0' && ch <= '9') {
         return digit[ch - '0'];
     }
-    return ch == '-' ? "000000111000000"
-         : ch == '.' ? "000000000000010" : "000000000000000";
+    return ch == '-' ? 0x0380 : ch == '.' ? 0x0004 : 0;
 }
 
-/* Pane-local, centred on x, kept inside the walls, with a shadow. */
+/* Pane-local, centred on x, kept inside the walls, with a shadow. Two letters
+ * make one pattern. */
 static void tiny(int x, int y, const char *s, int color)
 {
-    int w = (int)strlen(s) * 4 - 1, left = x - w / 2, pass, i;
+    int w = (int)strlen(s) * 4 - 1, left = x - w / 2;
+    uint8_t bits[8], i;
 
     if (left < 2) {
         left = 2;
@@ -173,23 +170,27 @@ static void tiny(int x, int y, const char *s, int color)
     if (left + w > BJ_PANE_W - 3) {
         left = BJ_PANE_W - 3 - w;
     }
-    for (pass = 1; pass >= 0; --pass) {
-        const char *p = s;
-        int at = left;
+    left += PANE_X;
+    y += PANE_Y;
+    bits[5] = bits[6] = bits[7] = 0;
+    while (*s) {
+        uint16_t a = glyph3(*s++), b = 0;
 
-        for (; *p; ++p, at += 4) {
-            const char *g = glyph3(*p);
-
-            for (i = 0; i < 15; ++i) {
-                if (g[i] == '1') {
-                    gfx_px(PANE_X + at + i % 3 + pass,
-                           PANE_Y + y + i / 3 + pass,
-                           pass ? C_BLACK : color);
-                }
-            }
+        if (*s) {
+            b = glyph3(*s++);
         }
+        for (i = 0; i < 5; ++i) {
+            bits[i] = (uint8_t)((uint8_t)(a >> 8) & 0xE0) |
+                      (uint8_t)((uint8_t)(b >> 12) & 0x0E);
+            a <<= 3;
+            b <<= 3;
+        }
+        gfx_glyph(left + 1, y + 1, bits, 1, C_BLACK);
+        gfx_glyph(left, y, bits, 1, color);
+        left += 8;
     }
 }
+
 /* A dot with cut corners. */
 static void dot(int x, int y, int color)
 {
@@ -220,9 +221,11 @@ static void flames(int x, int y, unsigned clock)
     }
 }
 
+/* The last of each corp's seven. */
 static int boss(const Foe *f)
 {
-    return CORP_ENEMY_TABLE[f->archetype].tier == PG_BOSS_TIER;
+    return f->archetype < PG_BLADES &&
+           f->archetype % PG_CORP_UNITS == PG_CORP_UNITS - 1;
 }
 
 /* Short enough to walk about with, in CORP_ENEMY_TABLE order. */
@@ -290,48 +293,44 @@ static void corpses(const MissionUi *u, const Campaign *c)
     }
 }
 
-/* The fallen, then everyone's mark, then every name, so that names stay
- * readable. */
-static void units(const MissionUi *u, const Campaign *c, int names)
+static void crew_marks(const MissionUi *u, const Campaign *c)
 {
     int i, x, y;
 
-    if (!names) {
-        corpses(u, c);
-    }
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         const SquadMember *s = &c->squad[i];
-        char short_name[7];
+        uint8_t max;
 
         if (!s->level || !u->seat_hp[i]) {
             continue;
         }
         mission_ui_spot(u, (uint8_t)(WHO_SEAT + i), &x, &y);
-        snprintf(short_name, sizeof short_name, "%.6s", s->name);
-        if (names) {
-            tiny(x, y + 5, short_name,
-                 u->m.hiding & (1 << i) ? C_GREEN : C_LGREEN);
-        } else {
-            x += stagger(u, WHO_SEAT + i);
-            /* somebody lying low is drawn low and dark */
-            dot(PANE_X + x, PANE_Y + y, u->reel[i] > 10 ? C_WHITE
-                : u->m.hiding & (1 << i) ? C_GREEN : C_LGREEN);
-            hud_bar(PANE_X + x - 6, PANE_Y + y - 6, 13, 2, u->seat_hp[i],
-                campaign_max_hp(s->level),
-                hud_health_color(u->seat_hp[i], campaign_max_hp(s->level)));
-        }
+        x += stagger(u, WHO_SEAT + i);
+        /* somebody lying low is drawn low and dark */
+        dot(PANE_X + x, PANE_Y + y, u->reel[i] > 10 ? C_WHITE
+            : u->m.hiding & (1 << i) ? C_GREEN : C_LGREEN);
+        max = campaign_max_hp(s->level);
+        hud_bar(PANE_X + x - 6, PANE_Y + y - 6, 13, 2, u->seat_hp[i], max,
+                hud_health_color(u->seat_hp[i], max));
     }
     if (u->m.vip_max && u->vip_hp) {
         mission_ui_spot(u, WHO_VIP, &x, &y);
-        if (names) {
-            tiny(x, y + 5, "VIP", C_YELLOW);
-        } else {
-            x += stagger(u, WHO_VIP);
-            dot(PANE_X + x, PANE_Y + y, C_YELLOW);
-            hud_bar(PANE_X + x - 6, PANE_Y + y - 6, 13, 2, u->vip_hp,
+        x += stagger(u, WHO_VIP);
+        dot(PANE_X + x, PANE_Y + y, C_YELLOW);
+        hud_bar(PANE_X + x - 6, PANE_Y + y - 6, 13, 2, u->vip_hp,
                 u->m.vip_max, C_YELLOW);
-        }
     }
+}
+
+static int foe_color(const Foe *f)
+{
+    return f->frozen ? C_LBLUE : f->blinded ? C_YELLOW
+         : f->is_tech ? C_CYAN : C_LRED;
+}
+
+static void foe_marks(const MissionUi *u)
+{
+    int i, x, y;
 
     for (i = 0; i < MIS_FOES; ++i) {
         const Foe *f = &u->m.foe[i];
@@ -343,19 +342,14 @@ static void units(const MissionUi *u, const Campaign *c, int names)
         mission_ui_spot(u, (uint8_t)(WHO_FOE + i), &x, &y);
         big = boss(f);
         half = big ? 8 : 3;
-        color = f->frozen ? C_LBLUE : f->blinded ? C_YELLOW
-              : f->is_tech ? C_CYAN : C_LRED;
-        if (names) {
-            tiny(x, y + half + 2, tag[f->archetype], color);
-            continue;
-        }
+        color = foe_color(f);
         x += stagger(u, WHO_FOE + i);
         if (u->reel[WHO_FOE + i] > 10) {
             color = C_WHITE;
         }
         if (big) {
             hud_icon(PANE_X + x - 8, PANE_Y + y - 8,
-                 f->is_tech ? IC_MECH : IC_SKULL, 2, color);
+                     f->is_tech ? IC_MECH : IC_SKULL, 2, color);
         } else {
             dot(PANE_X + x, PANE_Y + y, color);
         }
@@ -366,59 +360,99 @@ static void units(const MissionUi *u, const Campaign *c, int names)
             sword(PANE_X + x, PANE_Y + y);
         }
         hud_bar(PANE_X + x - 6, PANE_Y + y - half - 3, 13, 2, u->foe_hp[i],
-            f->max_hp, C_LRED);
+                f->max_hp, C_LRED);
         if (f->frozen) {
             hud_box(PANE_X + x - half - 2, PANE_Y + y - half - 1,
-                half * 2 + 4, half * 2 + 3, C_LBLUE);
+                    half * 2 + 4, half * 2 + 3, C_LBLUE);
         }
     }
+}
+
+static int stash_color(const MissionUi *u)
+{
+    return u->stash_mark == STASH_OPEN ? C_LGREEN
+         : u->stash_mark == STASH_JAMMED ? C_RED : C_YELLOW;
+}
+
+/* The turret, the stash, the console and what they came for. */
+static void fixtures(const MissionUi *u)
+{
+    int x, y;
 
     if (u->m.turret_max) {
         mission_ui_spot(u, WHO_TURRET, &x, &y);
-        if (!names) {
-            if (u->turret_hp) {
-                hud_icon(PANE_X + x - 8, PANE_Y + y - 8, IC_TURRET, 2,
+        if (u->turret_hp) {
+            hud_icon(PANE_X + x - 8, PANE_Y + y - 8, IC_TURRET, 2,
                      u->m.turret_ours ? C_LGREEN
                      : u->m.turret_stun ? C_LBLUE : C_ORANGE);
-                hud_bar(PANE_X + x - 8, PANE_Y + y + 9, 16, 2, u->turret_hp,
+            hud_bar(PANE_X + x - 8, PANE_Y + y + 9, 16, 2, u->turret_hp,
                     u->m.turret_max, C_ORANGE);
-            } else {
-                flames(PANE_X + x, PANE_Y + y, u->sh.clock);
-            }
+        } else {
+            flames(PANE_X + x, PANE_Y + y, u->sh.clock);
         }
     }
     if (u->stash_mark != STASH_HIDDEN) {
-        int sx = SCENE_CELL_X(u->m.stash_cell);
-        int sy = SCENE_CELL_Y(u->m.stash_cell);
-        int color = u->stash_mark == STASH_OPEN ? C_LGREEN
-                  : u->stash_mark == STASH_JAMMED ? C_RED : C_YELLOW;
+        int color = stash_color(u);
 
-        if (names) {
-            tiny(sx, sy - 11, u->m.stash == STASH_SAFE ? "SAFE" : "LOCKER",
-                 color);
-        } else {
-            gfx_rect(PANE_X + sx - 5, PANE_Y + sy - 5, 11, 11, C_BLACK);
-            hud_icon(PANE_X + sx - 4, PANE_Y + sy - 4, IC_VAULT, 1, color);
-            if (u->stash_mark == STASH_FOUND && (u->sh.clock / 20 & 1)) {
-                hud_box(PANE_X + sx - 6, PANE_Y + sy - 6, 13, 13, color);
-            }
+        x = PANE_X + SCENE_CELL_X(u->m.stash_cell);
+        y = PANE_Y + SCENE_CELL_Y(u->m.stash_cell);
+        gfx_rect(x - 5, y - 5, 11, 11, C_BLACK);
+        hud_icon(x - 4, y - 4, IC_VAULT, 1, color);
+        if (u->stash_mark == STASH_FOUND && (u->sh.clock / 20 & 1)) {
+            hud_box(x - 6, y - 6, 13, 13, color);
         }
     }
     if (u->m.console || u->m.uploading || u->m.surge) {
         mission_ui_spot(u, WHO_CONSOLE, &x, &y);
-        if (names) {
-            tiny(x, y + 10, u->m.uploading ? "SENDING"
-                            : u->m.surge ? "VAT FEED" : "CONSOLE",
-                 C_LGREEN);
-        } else {
-            hud_icon(PANE_X + x - 8, PANE_Y + y - 8, IC_CONSOLE, 2, C_LGREEN);
-        }
+        hud_icon(PANE_X + x - 8, PANE_Y + y - 8, IC_CONSOLE, 2, C_LGREEN);
     }
-    if (!names && u->m.room + 1 == u->m.def.room_count) {
+    if (u->m.room + 1 == u->m.def.room_count) {
         /* the vault CPU they came for */
         hud_icon(PANE_X + SCENE_CELL_X(MIS_VAULT_CELL) - 8,
-             PANE_Y + SCENE_CELL_Y(MIS_VAULT_CELL) - 8, IC_VAULT, 2,
-             u->m.phase == MIS_WON && u->m.vault ? C_LGREEN : C_YELLOW);
+                 PANE_Y + SCENE_CELL_Y(MIS_VAULT_CELL) - 8, IC_VAULT, 2,
+                 u->m.phase == MIS_WON && u->m.vault ? C_LGREEN : C_YELLOW);
+    }
+}
+
+/* Every name goes on after every mark, so that names stay readable. */
+static void name_tags(const MissionUi *u, const Campaign *c)
+{
+    int i, x, y;
+
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        char short_name[7];
+
+        if (!c->squad[i].level || !u->seat_hp[i]) {
+            continue;
+        }
+        mission_ui_spot(u, (uint8_t)(WHO_SEAT + i), &x, &y);
+        memcpy(short_name, c->squad[i].name, 6);
+        short_name[6] = 0;
+        tiny(x, y + 5, short_name,
+             u->m.hiding & (1 << i) ? C_GREEN : C_LGREEN);
+    }
+    if (u->m.vip_max && u->vip_hp) {
+        mission_ui_spot(u, WHO_VIP, &x, &y);
+        tiny(x, y + 5, "VIP", C_YELLOW);
+    }
+    for (i = 0; i < MIS_FOES; ++i) {
+        const Foe *f = &u->m.foe[i];
+
+        if (!f->max_hp || !u->foe_hp[i]) {
+            continue;
+        }
+        mission_ui_spot(u, (uint8_t)(WHO_FOE + i), &x, &y);
+        tiny(x, y + (boss(f) ? 10 : 5), tag[f->archetype], foe_color(f));
+    }
+    if (u->stash_mark != STASH_HIDDEN) {
+        tiny(SCENE_CELL_X(u->m.stash_cell),
+             SCENE_CELL_Y(u->m.stash_cell) - 11,
+             u->m.stash == STASH_SAFE ? "SAFE" : "LOCKER", stash_color(u));
+    }
+    if (u->m.console || u->m.uploading || u->m.surge) {
+        mission_ui_spot(u, WHO_CONSOLE, &x, &y);
+        tiny(x, y + 10, u->m.uploading ? "SENDING"
+                        : u->m.surge ? "VAT FEED" : "CONSOLE", C_LGREEN);
     }
 }
 
@@ -441,133 +475,181 @@ static void line(int x0, int y0, int x1, int y1, int from, int to, int color)
     }
 }
 
+/* Every dot whose distance squared is within r of r squared. Working out from
+ * the top row, each row's run starts and ends further from the middle. */
 static void ring(int x, int y, int r, int color)
 {
-    int i, j;
+    int j, least = r * r - r, most = r * r + r;
+    int in = 0, out = 0, in2 = 0, out2 = 0;  /* and their squares */
 
-    for (j = -r - 1; j <= r + 1; ++j) {
-        for (i = -r - 1; i <= r + 1; ++i) {
-            int d = i * i + j * j;
+    x += PANE_X;
+    y += PANE_Y;
+    for (j = r; j >= 0; --j) {
+        int j2 = j * j;
 
-            if (d >= r * r - r && d <= r * r + r) {
-                gfx_px(PANE_X + x + i, PANE_Y + y + j, color);
+        while (in2 + j2 < least) {
+            in2 += in + in + 1;
+            ++in;
+        }
+        while (out2 + j2 <= most) {          /* one past the end */
+            out2 += out + out + 1;
+            ++out;
+        }
+        if (out <= in) {
+            continue;
+        }
+        if (in) {
+            gfx_rect(x + in, y + j, out - in, 1, color);
+            gfx_rect(x - out + 1, y + j, out - in, 1, color);
+            if (j) {
+                gfx_rect(x + in, y - j, out - in, 1, color);
+                gfx_rect(x - out + 1, y - j, out - in, 1, color);
+            }
+        } else {
+            gfx_rect(x - out + 1, y + j, out + out - 1, 1, color);
+            if (j) {
+                gfx_rect(x - out + 1, y - j, out + out - 1, 1, color);
             }
         }
     }
 }
 
-static void effects(const MissionUi *u)
+/* Each kind has its own function so that the C64 fetches only what it is
+ * about to draw. They get it with x and y, where it lands, and its age. */
+static void fx_shot(const Fx *f, int x, int y, int a)
 {
-    int n, i;
+    int dx = x > f->x0 ? x - f->x0 : f->x0 - x;
+    int dy = y > f->y0 ? y - f->y0 : f->y0 - y;
+    int len = dx > dy ? dx : dy;
+    int head = len * (a + 2) / 9;
 
-    for (n = 0; n < MU_FX; ++n) {
-        const Fx *f = &u->fx[n];
-        int a = f->age, x = f->x1, y = f->y1;
+    line(f->x0, f->y0, x, y, head - 14, head, f->color);
+    line(f->x0, f->y0, x, y, head - 34, head - 24, f->color);
+    if (a < 4) {                               /* muzzle flash */
+        gfx_rect(PANE_X + f->x0 - 3, PANE_Y + f->y0 - 1, 7, 3, C_YELLOW);
+        gfx_rect(PANE_X + f->x0 - 1, PANE_Y + f->y0 - 3, 3, 7, C_WHITE);
+    }
+    if (f->kind == FX_SHOT && a >= 7) {
+        cross(PANE_X + x, PANE_Y + y, a & 2 ? C_WHITE : C_ORANGE);
+    }
+}
 
-        switch (f->kind) {
-        case FX_SHOT:
-        case FX_MISS: {
-            int dx = x > f->x0 ? x - f->x0 : f->x0 - x;
-            int dy = y > f->y0 ? y - f->y0 : f->y0 - y;
-            int len = dx > dy ? dx : dy;
-            int head = len * (a + 2) / 9;
+/* A blade swung round them. */
+static void fx_slash(const Fx *f, int x, int y, int a)
+{
+    static const int8_t arc[8][2] = {
+        { -2, -9 }, { 3, -8 }, { 7, -5 }, { 9, 0 }, { 7, 5 },
+        { 3, 8 }, { -2, 9 }, { -6, 7 }
+    };
+    int side = x > f->x0 ? -1 : 1;             /* the side it comes from */
+    int i;
 
-            line(f->x0, f->y0, x, y, head - 14, head, f->color);
-            line(f->x0, f->y0, x, y, head - 34, head - 24, f->color);
-            if (a < 4) {                       /* muzzle flash */
-                gfx_rect(PANE_X + f->x0 - 3, PANE_Y + f->y0 - 1, 7, 3,
-                         C_YELLOW);
-                gfx_rect(PANE_X + f->x0 - 1, PANE_Y + f->y0 - 3, 3, 7,
-                         C_WHITE);
-            }
-            if (f->kind == FX_SHOT && a >= 7) {
-                cross(PANE_X + x, PANE_Y + y, a & 2 ? C_WHITE : C_ORANGE);
-            }
-            break;
+    for (i = 0; i < 7; ++i) {
+        if (i > a || i + 4 < a) {
+            continue;
         }
-        case FX_SLASH: {                       /* a blade swung round them */
-            static const int8_t arc[8][2] = {
-                { -2, -9 }, { 3, -8 }, { 7, -5 }, { 9, 0 }, { 7, 5 },
-                { 3, 8 }, { -2, 9 }, { -6, 7 }
-            };
-            int side = x > f->x0 ? -1 : 1;     /* the side it comes from */
+        line(x + side * arc[i][0], y + arc[i][1], x + side * arc[i + 1][0],
+             y + arc[i + 1][1], 0, 16, a - i < 2 ? f->color : C_MGREY);
+    }
+}
 
-            for (i = 0; i < 7; ++i) {
-                if (i > a || i + 4 < a) {
-                    continue;
-                }
-                line(x + side * arc[i][0], y + arc[i][1],
-                     x + side * arc[i + 1][0], y + arc[i + 1][1], 0, 16,
-                     a - i < 2 ? f->color : C_MGREY);
-            }
-            break;
+/* Splinters. */
+static void fx_chip(const Fx *f, int x, int y, int a)
+{
+    static const int8_t way[9][2] = {
+        { -2, -2 }, { 0, -3 }, { 2, -2 }, { -3, 0 }, { 3, 0 },
+        { -2, 1 }, { 2, 1 }, { -1, -2 }, { 1, -1 }
+    };
+    int i;
+
+    for (i = 0; i < 9; ++i) {
+        gfx_rect(PANE_X + x + way[i][0] * (a + 2) / 2,
+                 PANE_Y + y + way[i][1] * (a + 2) / 2 + a * a / 24, 2, 1,
+                 i & 1 ? C_BROWN : f->color);
+    }
+}
+
+static void fx_boom(int x, int y, int a)
+{
+    static const int8_t way[8][2] = {
+        { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 },
+        { -1, 0 }, { -1, -1 }, { 0, -1 }, { 1, -1 }
+    };
+    int i;
+
+    if (a < 10) {
+        gfx_rect(PANE_X + x - a, PANE_Y + y - a / 2, a * 2 + 1, a + 1,
+                 C_ORANGE);
+        gfx_rect(PANE_X + x - a / 2, PANE_Y + y - a, a + 1, a * 2 + 1,
+                 C_YELLOW);
+    }
+    for (i = 0; i < 8; ++i) {
+        gfx_rect(PANE_X + x + way[i][0] * (4 + a / 2),
+                 PANE_Y + y + way[i][1] * (4 + a / 2), 2, 2,
+                 a & 4 ? C_RED : C_ORANGE);
+    }
+}
+
+static void fx_hack(const Fx *f, int x, int y, int a)
+{
+    int i;
+
+    for (i = 0; i < 10; ++i) {
+        unsigned h = (unsigned)(i * 37 + a / 3 * 61);
+
+        gfx_rect(PANE_X + x - 10 + (int)(h % 21),
+                 PANE_Y + y - 9 + (int)(h / 21 % 19), 2, 1,
+                 i & 1 ? C_WHITE : f->color);
+    }
+    if (a & 4) {
+        hud_box(PANE_X + x - 10, PANE_Y + y - 9, 21, 19, f->color);
+    }
+}
+
+static void fx_draw(const Fx *f)
+{
+    int a = f->age, x = f->x1, y = f->y1;
+
+    switch (f->kind) {
+    case FX_SHOT:
+    case FX_MISS:
+        fx_shot(f, x, y, a);
+        break;
+    case FX_SLASH:
+        fx_slash(f, x, y, a);
+        break;
+    case FX_CHIP:
+        fx_chip(f, x, y, a);
+        break;
+    case FX_HURT: {                            /* the number floats off */
+        char n_hurt[6];
+
+        snprintf(n_hurt, sizeof n_hurt, "-%u", f->value);
+        tiny(x + 7, y - a / 3, n_hurt, a < 6 ? C_YELLOW : C_WHITE);
+        break;
+    }
+    case FX_RING:
+        ring(x, y, 2 + a, f->color);
+        ring(x, y, 2 + a / 2, C_WHITE);
+        break;
+    case FX_BOOM:
+        fx_boom(x, y, a);
+        break;
+    case FX_HACK:
+        fx_hack(f, x, y, a);
+        break;
+    case FX_FAIL:
+        if (a & 4) {
+            cross(PANE_X + x, PANE_Y + y, f->color);
+            cross(PANE_X + x + 1, PANE_Y + y, f->color);
+            hud_box(PANE_X + x - 9, PANE_Y + y - 8, 19, 17, f->color);
         }
-        case FX_CHIP:                          /* splinters */
-            for (i = 0; i < 9; ++i) {
-                static const int8_t way[9][2] = {
-                    { -2, -2 }, { 0, -3 }, { 2, -2 }, { -3, 0 }, { 3, 0 },
-                    { -2, 1 }, { 2, 1 }, { -1, -2 }, { 1, -1 }
-                };
-
-                gfx_rect(PANE_X + x + way[i][0] * (a + 2) / 2,
-                         PANE_Y + y + way[i][1] * (a + 2) / 2 + a * a / 24,
-                         2, 1, i & 1 ? C_BROWN : f->color);
-            }
-            break;
-        case FX_HURT: {                        /* the number floats off */
-            char n_hurt[6];
-
-            snprintf(n_hurt, sizeof n_hurt, "-%u", f->value);
-            tiny(x + 7, y - a / 3, n_hurt, a < 6 ? C_YELLOW : C_WHITE);
-            break;
-        }
-        case FX_RING:
-            ring(x, y, 2 + a, f->color);
-            ring(x, y, 2 + a / 2, C_WHITE);
-            break;
-        case FX_BOOM:
-            if (a < 10) {
-                gfx_rect(PANE_X + x - a, PANE_Y + y - a / 2, a * 2 + 1,
-                         a + 1, C_ORANGE);
-                gfx_rect(PANE_X + x - a / 2, PANE_Y + y - a, a + 1,
-                         a * 2 + 1, C_YELLOW);
-            }
-            for (i = 0; i < 8; ++i) {
-                static const int8_t way[8][2] = {
-                    { 1, 0 }, { 1, 1 }, { 0, 1 }, { -1, 1 },
-                    { -1, 0 }, { -1, -1 }, { 0, -1 }, { 1, -1 }
-                };
-
-                gfx_rect(PANE_X + x + way[i][0] * (4 + a / 2),
-                         PANE_Y + y + way[i][1] * (4 + a / 2), 2, 2,
-                         a & 4 ? C_RED : C_ORANGE);
-            }
-            break;
-        case FX_HACK:
-            for (i = 0; i < 10; ++i) {
-                unsigned h = (unsigned)(i * 37 + a / 3 * 61);
-
-                gfx_rect(PANE_X + x - 10 + (int)(h % 21),
-                         PANE_Y + y - 9 + (int)(h / 21 % 19), 2, 1,
-                         i & 1 ? C_WHITE : f->color);
-            }
-            if (a & 4) {
-                hud_box(PANE_X + x - 10, PANE_Y + y - 9, 21, 19, f->color);
-            }
-            break;
-        case FX_FAIL:
-            if (a & 4) {
-                cross(PANE_X + x, PANE_Y + y, f->color);
-                cross(PANE_X + x + 1, PANE_Y + y, f->color);
-                hud_box(PANE_X + x - 9, PANE_Y + y - 8, 19, 17, f->color);
-            }
-            break;
-        case FX_POP:
-            ring(x, y, 2 + a / 2, f->color);
-            break;
-        default:
-            break;
-        }
+        break;
+    case FX_POP:
+        ring(x, y, 2 + a / 2, f->color);
+        break;
+    default:
+        break;
     }
 }
 
@@ -665,7 +747,7 @@ static void commands(MissionUi *u)
     }
 }
 
-static void draw_cam(const MissionUi *u, const Campaign *c)
+static void heading(const MissionUi *u)
 {
     const Mission *m = &u->m;
 
@@ -676,19 +758,34 @@ static void draw_cam(const MissionUi *u, const Campaign *c)
               m->swept ? "SWEPT" : "T-%d",
               MIS_SWEEP_TURNS - m->total_turns);
     }
-    scene_back(mission_place_at(m, m->room), u->ground, u->sh.clock,
-               &u->damage, m->phase == MIS_CLEARED || m->phase == MIS_WON);
-    units(u, c, 0);
+}
+
+static void draw_cam(const MissionUi *u, const Campaign *c, uint8_t place)
+{
+    const Mission *m = &u->m;
+    int i;
+
+    scene_back(place, u->ground, u->sh.clock, &u->damage,
+               m->phase == MIS_CLEARED || m->phase == MIS_WON);
+    corpses(u, c);
+    crew_marks(u, c);
+    foe_marks(u);
+    fixtures(u);
     uploads(u);
-    units(u, c, 1);
-    effects(u);
-    scene_front(mission_place_at(m, m->room), u->sh.clock);
+    name_tags(u, c);
+    for (i = 0; i < MU_FX; ++i) {
+        if (u->fx[i].kind) {
+            fx_draw(&u->fx[i]);
+        }
+    }
+    if (place == PLACE_ALLEY || place == PLACE_ROOF) {
+        scene_front(place, u->sh.clock);     /* the weather */
+    }
     target_marks(u);
     if (m->phase == MIS_COMBAT && u->paused && (u->sh.clock / 30 & 1) == 0) {
         gfx_rect(PANE_X + 40, PANE_Y + ROOM_Y, 48, 8, C_BLACK);
         text(5, ROOM_Y, "PAUSED", C_YELLOW);
     }
-    target_line(u);
 }
 
 /* --- the debrief ---------------------------------------------------------- */
@@ -1235,20 +1332,106 @@ static void draw_deck(const MissionUi *u, const Campaign *c)
 
 /* --- all of it ------------------------------------------------------------ */
 
+/* All the words and numbers on the netrunner's pages: everything but the
+ * clocks and the positions on the cam. */
+static void mix_pages(const MissionUi *u, const uint8_t sum[4])
+{
+    gfx_mix(sum, 4);
+    gfx_mix(u, offsetof(MissionUi, sh));
+    gfx_mix(&u->view, offsetof(MissionUi, frames) - offsetof(MissionUi, view));
+    gfx_mix(u->foe_hp, offsetof(MissionUi, log) - offsetof(MissionUi, foe_hp));
+}
+
+/* Around the pane, each part only when what it shows has changed. */
+static void draw_frame(const MissionUi *u, const Campaign *c,
+                       const uint8_t sum[4])
+{
+    uint8_t flash = (uint8_t)(u->sh.ui.alert_ticks / 6 & 1);
+
+    gfx_mix(sum, 4);
+    gfx_mix(&u->view, sizeof u->view);
+    gfx_mix(&u->tab, sizeof u->tab);
+    gfx_mix(&u->m.story, sizeof u->m.story);
+    gfx_mix(&u->m.def.sec_level, sizeof u->m.def.sec_level);
+    if (gfx_panel(PN_TOP)) {
+        top_bar(u, c);
+    }
+    gfx_mix(sum, 4);
+    gfx_mix(&u->view, sizeof u->view);
+    gfx_mix(&u->tab, sizeof u->tab);
+    gfx_mix(&u->slot, sizeof u->slot);
+    gfx_mix(u->seat_hp, sizeof u->seat_hp);
+    gfx_mix(&flash, sizeof flash);
+    if (gfx_panel(PN_RAIL)) {
+        borders(u);
+        rail(u, c);
+    }
+    gfx_mix(sum, 4);
+    gfx_mix(&u->view, sizeof u->view);
+    gfx_mix(&u->m.ram, sizeof u->m.ram);
+    gfx_mix(&u->m.ram_max, sizeof u->m.ram_max);
+    gfx_mix(&u->m.phase, sizeof u->m.phase);
+    gfx_mix(&u->paused, sizeof u->paused);
+    gfx_mix(&u->speed, sizeof u->speed);
+    gfx_mix(u->log, sizeof u->log);
+    if (gfx_panel(PN_BOTTOM)) {
+        bottom(u, c);
+    }
+}
+
 void mission_ui_draw(MissionUi *u, const Campaign *c)
 {
-    gfx_noclip();
-    gfx_rect(0, 0, SCREEN_W, SCREEN_H, C_BLACK);
-    mission_ui_commands(u, c);
-    top_bar(u, c);
-    borders(u);
-    rail(u, c);
-    bottom(u, c);
+    static uint8_t place;                    /* for as long as the heading */
+    uint8_t sum[4], page[4];
+
+    gfx_layout(LY_FRAME);
+    gfx_mix(c, sizeof *c);
+    gfx_take(sum);
+    if (u->view != MV_HACK) {
+        mix_pages(u, sum);
+        gfx_take(page);
+        gfx_mix(page, sizeof page);
+        if (gfx_panel(PN_ROWS)) {
+            mission_ui_commands(u, c);
+            mix_pages(u, sum);
+            gfx_take(page);
+        }
+    }
+    draw_frame(u, c, sum);
     if (u->view == MV_HACK) {
         draw_pane(&u->sh);
         return;
     }
 
+    if (u->view != MV_TALLY && u->tab == UI_MODE_CAM) {
+        gfx_mix(&u->m.room, sizeof u->m.room);
+        gfx_mix(&u->m.def, sizeof u->m.def);
+        gfx_mix(&u->m.story, sizeof u->m.story);
+        gfx_mix(&u->m.part, sizeof u->m.part);
+        gfx_mix(&u->m.swept, sizeof u->m.swept);
+        gfx_mix(&u->m.total_turns, sizeof u->m.total_turns);
+        if (gfx_panel(PN_HEAD)) {
+            heading(u);
+            place = mission_place_at(&u->m, u->m.room);
+        }
+#ifdef GW_C64
+        gfx_clip(PANE_X, PANE_Y + 8, BJ_PANE_W, 96);
+#else
+        gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);
+#endif
+        draw_cam(u, c, place);
+        gfx_noclip();
+        gfx_mix(page, sizeof page);
+        if (gfx_panel(PN_ORDERS)) {
+            target_line(u);
+            commands(u);
+        }
+        return;
+    }
+    gfx_mix(page, sizeof page);
+    if (!gfx_panel(PN_PANE)) {
+        return;
+    }
     gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);
     if (u->view == MV_TALLY) {
         draw_tally(u, c);
@@ -1257,11 +1440,8 @@ void mission_ui_draw(MissionUi *u, const Campaign *c)
         draw_dossier(u, c);
     } else if (u->tab == UI_MODE_MAP) {
         draw_map(u);
-    } else if (u->tab == UI_MODE_HACK) {
-        draw_deck(u, c);
     } else {
-        draw_cam(u, c);
-        commands(u);
+        draw_deck(u, c);
     }
     gfx_noclip();
 }

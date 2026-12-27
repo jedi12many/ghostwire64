@@ -159,3 +159,83 @@ void gfx_cells(int col, int row, const char *s, int fg, int bg)
     gfx_rect(col * 8, row * 8, (int)strlen(s) * 8, 8, bg);
     gfx_text(col * 8, row * 8, s, fg);
 }
+
+void gfx_image(int x, int y, const uint8_t *art, int side, int scale)
+{
+    int i, j;
+
+    for (j = 0; j < side; ++j) {
+        for (i = 0; i < side; ++i) {
+            gfx_rect(x + i * scale, y + j * scale, scale, scale, *art++);
+        }
+    }
+}
+
+void gfx_glyph(int x, int y, const uint8_t *bits, int scale, int color)
+{
+    int i, j;
+
+    for (j = 0; j < 8; ++j) {
+        for (i = 0; i < 8; ++i) {
+            if (bits[j] & (0x80 >> i)) {
+                gfx_rect(x + i * scale, y + j * scale, scale, scale, color);
+            }
+        }
+    }
+}
+
+void gfx_tile(int col, int row, int cols, int rows, const uint8_t *tile,
+              int color)
+{
+    int i, j;
+
+    for (j = 0; j < rows * 8; ++j) {
+        for (i = 0; i < cols * 8; ++i) {
+            int byte = (j & 8) * 2 + (i & 8) + (j & 7);
+
+            gfx_px(col * 8 + i, row * 8 + j,
+                   tile[byte] & (0x80 >> (i & 7)) ? color : C_BLACK);
+        }
+    }
+}
+
+/* Everything is drawn every time here. */
+void gfx_layout(int id)
+{
+    (void)id;
+    gfx_noclip();
+    gfx_rect(0, 0, SCREEN_W, SCREEN_H, C_BLACK);
+}
+
+void gfx_mix(const void *what, unsigned len)
+{
+    (void)what;
+    (void)len;
+}
+
+void gfx_take(uint8_t sum[4])
+{
+    sum[0] = 0;
+}
+
+int gfx_panel(int id)
+{
+    (void)id;
+    return 1;
+}
+
+void gfx_forget(int id)
+{
+    (void)id;
+}
+
+int gfx_recall(int id)
+{
+    (void)id;
+    return 0;
+}
+
+void gfx_keep(int id)
+{
+    (void)id;
+}

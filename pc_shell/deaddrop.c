@@ -30,8 +30,8 @@ static void wall(void)
     }
 }
 
-/* The city through the glass, and the rain on it. */
-static void window(unsigned clock)
+/* The city through the glass. */
+static void window(void)
 {
     static const uint8_t tower[6][3] = {       /* x, width, top */
         { 4, 9, 18 }, { 13, 7, 9 }, { 20, 10, 23 }, { 30, 8, 13 },
@@ -54,24 +54,40 @@ static void window(unsigned clock)
     box(31, 16, 5, 9, C_PURPLE);                /* a hoarding               */
     box(32, 18, 3, 1, C_WHITE);
     box(32, 21, 3, 1, C_LRED);
-    for (i = 0; i < 22; ++i) {
-        x = 4 + (i * 23) % 47;
-        y = 3 + (int)((clock / 2 + (unsigned)(i * 11)) % 35);
-        px(x, y, C_LBLUE);
-        px(x - 1, y + 1, C_LBLUE);
-        px(x - 1, y + 2, C_BLUE);
-    }
     box(2, 2, 52, 1, C_MGREY);                  /* the frame                */
     box(2, 41, 52, 2, C_MGREY);
     box(2, 2, 1, 40, C_DGREY);
     box(53, 2, 1, 40, C_DGREY);
+}
+
+/* The rain on the glass, and the bar across it. */
+static void rain(unsigned clock)
+{
+    int i, x = 4, y = (int)(clock / 2 % 35);
+
+    for (i = 0; i < 22; ++i) {
+        px(x, 3 + y, C_LBLUE);
+        px(x - 1, 4 + y, C_LBLUE);
+        px(x - 1, 5 + y, C_BLUE);
+        if ((x += 23) >= 51) {
+            x -= 47;
+        }
+        if ((y += 11) >= 35) {
+            y -= 35;
+        }
+    }
     box(27, 3, 1, 38, C_DGREY);
 }
 
-static void sign(unsigned clock)
+/* The last letter, on a tube that is on its way out. */
+static void letter(int on)
 {
-    int on = (clock / 7) % 29 != 17;            /* a tube on its way out    */
+    gfx_text(ox + 154, oy + 4, "P", on ? C_RED : C_DGREY);
+    gfx_text(ox + 153, oy + 3, "P", on ? C_LRED : C_DGREY);
+}
 
+static void sign(void)
+{
     box(55, 1, 108, 13, C_BLACK);
     box(55, 1, 108, 1, C_PURPLE);
     box(55, 13, 108, 1, C_PURPLE);
@@ -79,8 +95,7 @@ static void sign(unsigned clock)
     box(162, 1, 1, 13, C_PURPLE);
     gfx_text(ox + 58, oy + 4, "THE DEAD DRO", C_RED);
     gfx_text(ox + 57, oy + 3, "THE DEAD DRO", C_LRED);
-    gfx_text(ox + 154, oy + 4, "P", on ? C_RED : C_DGREY);
-    gfx_text(ox + 153, oy + 3, "P", on ? C_LRED : C_DGREY);
+    letter(1);
 }
 
 static void bottle(int x, int color)
@@ -104,7 +119,7 @@ static void drinker(int x, int coat, int hair)
     box(x + 2, 53, 7, 1, C_DGREY);
 }
 
-static void bar(unsigned clock)
+static void bar(void)
 {
     static const uint8_t glass[8] = {
         C_LGREEN, C_ORANGE, C_CYAN, C_LRED, C_YELLOW, C_PURPLE, C_LBLUE,
@@ -120,11 +135,6 @@ static void bar(unsigned clock)
     }
     box(96, 17, 18, 10, C_MGREY);               /* the set, on a dead feed  */
     box(98, 18, 12, 8, C_BLUE);
-    for (i = 0; i < 16; ++i) {
-        px(98 + (int)((unsigned)(i * 5) + clock / 3) % 12,
-           18 + (int)((unsigned)(i * 3) + clock / 5) % 8,
-           i & 1 ? C_WHITE : C_LBLUE);
-    }
     px(112, 19, C_LRED);
     /* the barkeep, between the bottles and the set */
     box(119, 20, 7, 3, C_WHITE);
@@ -147,7 +157,7 @@ static void bar(unsigned clock)
 }
 
 /* The corner booth, its broker and the deck on the table. */
-static void booth(unsigned clock)
+static void booth(void)
 {
     int i;
 
@@ -170,25 +180,40 @@ static void booth(unsigned clock)
     box(182, 35, 7, 3, C_DGREY);                /* the arm with the smoke   */
     box(180, 34, 3, 2, C_ORANGE);
     box(176, 34, 4, 1, C_WHITE);
-    px(175, 34, (clock / 12) & 1 ? C_LRED : C_ORANGE);
-    for (i = 0; i < 9; ++i) {
-        int rise = (int)((clock / 6 + (unsigned)(i * 3)) % 27);
-
-        px(175 + ((rise / 3 + i) & 3) - 1, 33 - rise,
-           rise > 17 ? C_DGREY : C_LGREY);
-    }
 
     box(163, 26, 11, 10, C_MGREY);              /* the terminal             */
     box(165, 28, 7, 6, C_BLACK);
-    for (i = 0; i < 3; ++i) {
-        box(166, 29 + i * 2, 2 + (int)((clock / 10 + (unsigned)i * 3) % 4), 1,
-            C_LGREEN);
-    }
     box(160, 41, 48, 2, C_ORANGE);              /* the table                */
     box(160, 43, 48, 2, C_BROWN);
     box(183, 45, 3, 9, C_DGREY);
     box(176, 54, 17, 1, C_DGREY);
     box(169, 37, 4, 4, C_LGREY);                /* cold coffee              */
+}
+
+/* What moves: the dead feed on the set, the smoke, the terminal. */
+static void bustle(unsigned clock)
+{
+    int i, x = (int)(clock / 3 % 12), y = (int)(clock / 5 % 8);
+
+    for (i = 0; i < 16; ++i) {
+        px(98 + x, 18 + y, i & 1 ? C_WHITE : C_LBLUE);
+        if ((x += 5) >= 12) {
+            x -= 12;
+        }
+        y = (y + 3) & 7;
+    }
+    px(175, 34, (clock / 12) & 1 ? C_LRED : C_ORANGE);
+    x = (int)(clock / 6 % 27);
+    for (i = 0; i < 9; ++i) {
+        px(175 + ((x / 3 + i) & 3) - 1, 33 - x, x > 17 ? C_DGREY : C_LGREY);
+        if ((x += 3) >= 27) {
+            x -= 27;
+        }
+    }
+    x = (int)(clock / 10 & 3);
+    for (i = 0; i < 3; ++i) {
+        box(166, 29 + i * 2, 2 + ((x + i * 3) & 3), 1, C_LGREEN);
+    }
 }
 
 /* Wet tiles that give the neon back. */
@@ -210,10 +235,18 @@ void deaddrop_draw(int x, int y, unsigned clock)
 {
     ox = x;
     oy = y;
-    wall();
-    window(clock);
-    sign(clock);
-    bar(clock);
-    booth(clock);
-    boards();
+    if (!gfx_recall(KEEP_BAR)) {
+        wall();
+        window();
+        sign();
+        bar();
+        booth();
+        boards();
+        gfx_keep(KEEP_BAR);
+    }
+    rain(clock);
+    if ((clock / 7) % 29 == 17) {
+        letter(0);
+    }
+    bustle(clock);
 }
