@@ -35,11 +35,16 @@ the neon over the counter and Booth Four.
 | :--- | :--- | :--- |
 | Move and pick | Arrows (or W, A, S, D), Enter | Click a row |
 | Change a setting on a row | Left, Right | |
-| Back | Esc | Click **< BACK** |
+| Back | Esc | Click **BACK** |
 | Job, Shop, Crew, Phone | J, M, C, P | Click the tabs |
 | You, a merc, the driver | 0 to 5 | Click the squad list |
 
-Each tab has its own things, and no page repeats another's:
+On every page a blue panel is something to read, and a row with an icon on black
+is something to pick. What you read comes first, the choices come under it, and
+the panel at the bottom is about the row you are on. Warnings are red or orange
+tags.
+
+Each tab has its own things:
 
 | Tab | What is on it |
 | :--- | :--- |
@@ -149,7 +154,8 @@ to it.
 4. **Debrief.** The after-action ledger: the money, the spoils and the crew.
 
 Every merc has a trade, which goes with the name; the bar never offers two of
-the same on one day. Their kit is sold at the Shadow-Market, is used by whoever
+the same on one day. If none of the four suits you, **Wait a day** in the bar
+brings others, with new drivers and new jobs. Their kit is sold at the Shadow-Market, is used by whoever
 has the trade, and is gone after the job.
 
 | Trade | What they do | Kit |

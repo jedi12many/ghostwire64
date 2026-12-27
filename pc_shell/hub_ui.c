@@ -35,7 +35,8 @@
 
 /* What a row does when chosen. */
 enum {
-    A_TEXT,                  /* not selectable                              */
+    A_TEXT,                  /* something to read: goes on a blue panel     */
+    A_HEAD,                  /* a heading or a gap among the choices        */
     A_GO,                    /* arg: screen                                 */
     A_BACK,
     A_NEW, A_LOAD, A_QUIT,
@@ -73,6 +74,9 @@ typedef struct {
     int width;               /* columns the rows are laid out for           */
     uint8_t clipped;         /* a row did not fit and was cut               */
 } Menu;
+
+/* Whether a row can be chosen. */
+#define PICKS(r) ((r)->act > A_HEAD)
 
 static Menu menu;            /* rebuilt on every use                        */
 
@@ -186,7 +190,7 @@ static void add(int act, int arg, int color, const char *fmt, ...)
     va_start(ap, fmt);
     vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
-    if (act != A_TEXT && width == PANE_COLS) {
+    if (act > A_HEAD && width == PANE_COLS) {
         width -= 2;
     }
     do {
@@ -200,16 +204,20 @@ static void add(int act, int arg, int color, const char *fmt, ...)
         r->act = (uint8_t)act;
         r->arg = (uint8_t)arg;
         r->color = (uint8_t)color;
-        if (act != A_TEXT && *rest) {
+        if (act > A_HEAD && *rest) {
             menu.clipped = 1;
             return;
         }
     } while (*rest);
 }
 
+/* What is to be read comes first on a page, what can be chosen after it. */
 #define TEXT(color, ...) add(A_TEXT, 0, color, __VA_ARGS__)
-#define BLANK()          add(A_TEXT, 0, C_BLACK, "%s", "")
-#define BACK()           add(A_BACK, 0, C_LBLUE, "%s", "< BACK")
+#define HEAD(...)        add(A_HEAD, 0, C_LBLUE, __VA_ARGS__)
+#define BLANK()          add(A_HEAD, 0, C_BLACK, "%s", "")
+#define BACK()           add(A_BACK, 0, C_LBLUE, "%s", "BACK")
+/* Reading matter down to where a big face ends. */
+#define UNDER_FACE()     while (menu.n < FACE_ROWS) add(A_TEXT, 0, 0, "%s", "")
 
 static void info(int color, const char *fmt, ...)
 {
@@ -356,6 +364,10 @@ static void build_options(HubApp *app, int selected)
 #endif
     add(A_STYLE, 0, C_WHITE, "TITLE       < %s >",
         app->title_style == TITLE_C64 ? "COMMODORE 64" : "PC SHELL");
+#ifndef __EMSCRIPTEN__              /* closing the tab does it */
+    add(A_QUIT, 0, C_LRED, "QUIT GAME");
+#endif
+    BACK();
     BLANK();
     TEXT(C_LBLUE, "CONTROLS");
 #ifdef GW_C64
@@ -369,10 +381,6 @@ static void build_options(HubApp *app, int selected)
 #endif
     TEXT(C_MGREY, "PAD: A PICK, B BACK, LB/RB TABS");
 #endif
-#ifndef __EMSCRIPTEN__              /* closing the tab does it */
-    add(A_QUIT, 0, C_LRED, "QUIT GAME");
-#endif
-    BACK();
     if (menu.row[selected].act == A_DIFFICULTY) {
         info(C_MGREY, "WHAT A NEW GAME STARTS WITH.");
     } else if (menu.row[selected].act == A_TITLE_TRACK) {
@@ -546,7 +554,7 @@ static void build_fixer(HubApp *app, int selected)
     } else {
         TEXT(C_MGREY, "     STORY: LATER.");
     }
-    BLANK();
+    TEXT(C_CYAN, "%s", "");
     TEXT(C_CYAN, "%s", talk[0]);
     TEXT(C_CYAN, "%s", talk[1]);
     if (!answers) {
@@ -559,7 +567,7 @@ static void build_fixer(HubApp *app, int selected)
             STORY_ARCS[o.story - 1].parts,
             story_mission(o.story, c->story_part)->title);
     }
-    TEXT(C_LBLUE, "  SEC TARGET      PAY");
+    HEAD("  SEC TARGET      PAY");
     for (i = 0; i < HUB_PER_FIXER; ++i) {
         int slot = app->fixer * HUB_PER_FIXER + i;
 
@@ -631,15 +639,18 @@ static void build_brief(HubApp *app)
         TEXT(C_WHITE, "OBJECTIVE  %s", objective_name[m.objective_type]);
         TEXT(C_WHITE, "SECURITY   SEC %u, %u ROOMS", o->sec, m.room_count);
         TEXT(C_WHITE, "VAULT      " YEN "%u OR LOOT", m.vault_bonus);
-        BLANK();
+    }
+    if (c->job.active && !same_job(c, o)) {
+        TEXT(C_YELLOW, "FINISH OR DROP YOUR JOB.");
+    }
+    if (menu.n < (same_job(c, o) ? 12 : 13)) {
+        BLANK();                 /* a long briefing needs the row */
     }
     if (same_job(c, o)) {
         add(A_GO, SCR_PREP, C_LGREEN, "PREP THIS JOB");
         add(A_DROP, 0, C_LRED, app->confirm == A_DROP ? "PRESS AGAIN TO DROP IT"
                                                       : "DROP THIS JOB");
-    } else if (c->job.active) {
-        TEXT(C_MGREY, "FINISH OR DROP YOUR JOB");
-    } else {
+    } else if (!c->job.active) {
         add(A_ACCEPT, 0, C_LGREEN, "TAKE THE JOB");
     }
     BACK();
@@ -688,30 +699,31 @@ static void build_prep(HubApp *app)
              story_mission(c->job.story, c->story_part)->title);
     }
     TEXT(done ? C_LGREEN : C_YELLOW, "BACKDOOR: %s", planted(c));
-    if (done && c->job.data >= BJ_MARKS) {
+    if (done && c->job.data < BJ_MARKS && c->job.edge) {
+        TEXT(C_LGREEN, "+%u ON EVERY QUICK-HACK", c->job.edge);
+    }
+    if (!crew_count(c)) {
+        TEXT(C_LRED, "NO CREW. SEE [C] CREW.");
+    }
+    BLANK();
+    if (!done) {
+        add(A_PLANT, 0, C_LGREEN, "PLANT THE BACKDOOR");
+        if (c->deck.autorun_tier) {
+            add(A_PLANT_AUTO, 0, C_LGREEN, "AUTORUN.SH PLANTS IT");
+        }
+    } else if (c->job.data >= BJ_MARKS) {
         if (c->job.payload) {
             add(A_GO, SCR_PAYLOAD, C_CYAN, "PAYLOAD: %s",
                 hub_payload_name(c->job.payload));
         } else {
             add(A_GO, SCR_PAYLOAD, C_LGREEN, "INSTALL A PAYLOAD");
         }
-    } else if (done && c->job.edge) {
-        TEXT(C_LGREEN, "+%u ON EVERY QUICK-HACK", c->job.edge);
-    }
-    if (!done) {
-        add(A_PLANT, 0, C_LGREEN, "PLANT THE BACKDOOR");
-        if (c->deck.autorun_tier) {
-            add(A_PLANT_AUTO, 0, C_LGREEN, "AUTORUN.SH PLANTS IT");
-        }
     }
     add(A_GO, SCR_INTEL, C_WHITE, "INTEL REPORT");
-    if (!done) {
-        TEXT(C_MGREY, "NO ROLL OUT WITHOUT IT.");
-    } else if (crew_count(c)) {
+    if (done && crew_count(c)) {
         add(A_ROLL, 0, C_LGREEN, "ROLL OUT");
-    } else {
-        TEXT(C_LRED, "NO CREW. SEE [C] CREW.");
     }
+    BLANK();
     add(A_DROP, 0, C_LRED, app->confirm == A_DROP ? "PRESS AGAIN TO DROP IT"
                                                   : "DROP THIS JOB");
     BACK();
@@ -719,8 +731,8 @@ static void build_prep(HubApp *app)
         info(C_MGREY, "HIRE AT [C], SHOP AT [M],");
         info(C_MGREY, "OR DROP THE JOB.");
     } else if (done) {
-        info(C_MGREY, "CHECK THE INTEL, KIT UP AT");
-        info(C_MGREY, "[M] AND [C], THEN ROLL OUT.");
+        info(C_MGREY, "CHECK THE INTEL. KIT UP AT");
+        info(C_MGREY, "[M] AND [C]. ROLL OUT.");
     } else {
         info(C_MGREY, "PLANT THE BACKDOOR FIRST:");
         info(C_MGREY, "FURTHER MEANS MORE INTEL.");
@@ -909,6 +921,7 @@ static void build_payload(HubApp *app, int selected)
 
     set_title("INSTALL A PAYLOAD");
     TEXT(C_LGREEN, "CORE BREACHED. PICK ONE.");
+    BLANK();
     for (p = PAY_NONE + 1; p < PAY_COUNT; ++p) {
         if (c->payloads & (1u << p)) {
             ++owned;
@@ -993,6 +1006,7 @@ static void build_intel(HubApp *app)
             }
         }
     }
+    BLANK();
     if (call) {
         add(A_GO, SCR_PHONE, C_LGREEN, "CALL SOMEONE");
     }
@@ -1062,7 +1076,7 @@ static void build_shops(HubApp *app, int selected)
     add(A_GO, SCR_PATCH, C_WHITE, "PATCH'S STALL");
     BACK();
     switch (menu.row[selected].act == A_GO ? menu.row[selected].arg : 0) {
-    case SCR_MARKET: info(C_WHITE, "GUNS, ARMOR, DECKS AND KIT."); break;
+    case SCR_MARKET: info(C_WHITE, "GUNS, ARMOR, DECKS, KIT."); break;
     case SCR_GARAGE: info(C_WHITE, "VANS, VAN MODS AND REPAIRS."); break;
     case SCR_PATCH:  info(C_WHITE, "QUICK-HACKS AND PIRATE CHIPS."); break;
     default:         break;
@@ -1082,8 +1096,8 @@ static void build_market(void)
     add(A_GO, SCR_SELL, C_WHITE, "SELL FROM THE STASH");
     BLANK();
     BACK();
-    info(C_MGREY, "GEAR YOU BUY GOES TO YOUR STASH.");
-    info(C_MGREY, "HAND IT OUT UNDER CREW AND GEAR.");
+    info(C_MGREY, "GEAR GOES TO YOUR STASH.");
+    info(C_MGREY, "HAND IT OUT AT [C] CREW.");
 }
 
 static void gear_info(uint8_t gear)
@@ -1108,9 +1122,9 @@ static void gear_info(uint8_t gear)
              t >= 4 ? 3 : t >= 2 ? 2 : 1);
         break;
     }
-    info(cond_color(gear), "%s: %d TO D20 ROLLS%s",
+    info(cond_color(gear), "%s: %d TO D20%s",
          cond_name[PG_GEAR_COND(gear)], campaign_roll_mod(gear),
-         PG_GEAR_COND(gear) == BJ_COND_JUNK ? ", GLITCHES" : "");
+         PG_GEAR_COND(gear) == BJ_COND_JUNK ? ", GLITCHES" : " ROLLS");
 }
 
 static void build_gear(HubApp *app, int selected)
@@ -1133,7 +1147,7 @@ static void build_gear(HubApp *app, int selected)
     if (menu.row[selected].act == A_BUY_GEAR) {
         gear_info(PG_GEAR(app->kind, menu.row[selected].arg, app->cond));
     } else {
-        info(C_MGREY, "LEFT / RIGHT CHANGES THE CONDITION.");
+        info(C_MGREY, "LEFT/RIGHT CHANGES IT.");
     }
 }
 
@@ -1142,7 +1156,7 @@ static void build_ordnance(HubApp *app, int selected)
     int i;
 
     set_title("ORDNANCE AND TOOLS");
-    TEXT(C_LBLUE, "  ITEM          PRICE HAVE");
+    HEAD("  ITEM          PRICE HAVE");
     for (i = 0; i < ITEM_AP_ROUNDS; ++i) {
         add(A_BUY_ITEM, i, afford(app, hub_item_price((uint8_t)i)),
             "%-14.14s" YEN "%5u %2u", hub_item_name((uint8_t)i),
@@ -1160,7 +1174,7 @@ static void build_kit(HubApp *app, int selected)
     int i;
 
     set_title("SPECIALIST KIT");
-    TEXT(C_LBLUE, "  ITEM           COST HAVE");
+    HEAD("  ITEM           COST HAVE");
     for (i = ITEM_AP_ROUNDS; i < ITEM_COUNT; ++i) {
         add(A_BUY_ITEM, i, afford(app, hub_item_price((uint8_t)i)),
             "%-15.15s" YEN "%3u %2u", hub_item_name((uint8_t)i),
@@ -1213,7 +1227,7 @@ static void build_sell(HubApp *app, int selected)
     if (menu.row[selected].act == A_SELL) {
         gear_info(app->c.stash[menu.row[selected].arg]);
     }
-    info(C_MGREY, "HALF PRICE. HANDOUT KIT IS WORTHLESS.");
+    info(C_MGREY, "YOU GET HALF THE PRICE.");
 }
 
 static void build_garage(HubApp *app, int selected)
@@ -1230,7 +1244,7 @@ static void build_garage(HubApp *app, int selected)
         hub_item_price(ITEM_REPAIR_KIT));
     add(A_GO, SCR_REPAIR, C_WHITE, "REPAIR SOMETHING");
     BLANK();
-    TEXT(C_LBLUE, "VAN MODS");
+    HEAD("  VAN MODS");
     for (i = 0; i < 4; ++i) {
         if (c->vehicle.mods & mods[i]) {
             ++used;
@@ -1251,7 +1265,7 @@ static void build_garage(HubApp *app, int selected)
         add(A_CHASSIS, 0, afford(app, price), "GET %-13.13s" YEN "%6u",
             hub_chassis_name(next), price);
     } else {
-        TEXT(C_LGREEN, "NOTHING BIGGER THAN YOUR APC.");
+        HEAD("  NOTHING BEATS YOUR APC.");
     }
     BACK();
 
@@ -1263,7 +1277,7 @@ static void build_garage(HubApp *app, int selected)
     if (campaign_driver_has(c, DRV_COUSIN)) {
         info(C_LGREEN, "%s'S COUSIN: 1/4 OFF", c->driver.name);
     }
-    info(C_MGREY, "%s: %d/%u MODS",
+    info(C_MGREY, "%s %d/%u MODS",
          hub_chassis_name(c->vehicle.chassis), used,
          campaign_mod_slots(c));
 }
@@ -1310,7 +1324,7 @@ static void build_repair(HubApp *app, int selected)
 
         info(cond_color(g), "IT IS %s NOW.", cond_name[PG_GEAR_COND(g)]);
     }
-    info(C_MGREY, "ONE KIT LIFTS ONE ITEM ONE STEP.");
+    info(C_MGREY, "ONE KIT LIFTS IT ONE STEP.");
 }
 
 static void build_patch(HubApp *app, int selected)
@@ -1342,7 +1356,7 @@ static void build_loadout(HubApp *app, int selected)
     int i;
 
     set_title("LOADOUT");
-    TEXT(C_LBLUE, "DAEMONS: YOUR DECK RUNS %d", room);
+    HEAD("  DAEMONS: DECK RUNS %d", room);
     for (i = 0; i < BJ_DMN_COUNT; ++i) {
         const char *state = "NONE";
         int color = C_MGREY;
@@ -1368,9 +1382,9 @@ static void build_loadout(HubApp *app, int selected)
         program_name[c->deck.attack_program]);
     add(A_TRACK, 0, C_WHITE, "MUSIC <%s>", track_name[c->deck.sid_track]);
     BLANK();
-    TEXT(C_MGREY, "AUTORUN.SH V%u.0", c->deck.autorun_tier);
-    TEXT(C_MGREY, "SAFE_TRACE %s", c->deck.safe_trace ? "ON" : "OFF");
     BACK();
+    info(C_CYAN, "AUTORUN V%u  SAFE_TRACE %s", c->deck.autorun_tier,
+         c->deck.safe_trace ? "ON" : "OFF");
     info(C_MGREY, menu.row[selected].act == A_DAEMON
          ? "PRESS TO LOAD OR UNLOAD." : "PRESS TO CHANGE.");
 }
@@ -1420,10 +1434,10 @@ static void build_calls(HubApp *app, int selected)
 
     set_title("MERCS YOU KNOW");
     if (!n) {
-        TEXT(C_MGREY, "NO MERCS YET. ANYONE YOU LET GO,");
-        TEXT(C_MGREY, "OR WHO GOES DOWN, IS IN HERE.");
+        TEXT(C_MGREY, "NO MERCS YET. ANYONE YOU LET GO, OR WHO GOES DOWN, "
+             "IS IN HERE.");
     } else {
-        TEXT(C_LBLUE, "  NAME   TRADE   LV");
+        HEAD("  NAME   TRADE   LV");
     }
     for (i = 0; i < n; ++i) {
         const Contact *k = &c->contacts[i];
@@ -1468,11 +1482,11 @@ static void build_wheels(HubApp *app, int selected)
         add(A_CALL_DRIVER, i, C_WHITE, "%-8.8s%2u",
             c->drivers[i].name, c->drivers[i].level);
     }
-    if (!n) {
-        TEXT(C_MGREY, "NO OTHERS YET.");
-    }
     BLANK();
     BACK();
+    if (!n) {
+        info(C_MGREY, "NO OTHERS YET.");
+    }
     if (menu.row[selected].act == A_CALL_DRIVER) {
         driver_info(&c->drivers[menu.row[selected].arg]);
     }
@@ -1522,13 +1536,10 @@ static void build_runner(HubApp *app)
     TEXT(C_YELLOW, "NETRUNNER");
     TEXT(C_CYAN, "LEVEL %u  XP %u", c->netrunner.level, c->netrunner.xp);
     TEXT(C_CYAN, "REF %u", c->netrunner.ref);
-    BLANK();
     TEXT(cond_color(c->deck.gear), "DECK T%u %s", campaign_deck_tier(c),
          cond_name[PG_GEAR_COND(c->deck.gear)]);
     TEXT(C_WHITE, "CPU +%u", campaign_deck_cpu(c));
-    while (menu.n < FACE_ROWS) {
-        BLANK();
-    }
+    UNDER_FACE();
     /* Under the face, where a row is the pane's full width. */
     p = edge_index(c->netrunner.skill_flags);
     TEXT(C_YELLOW, "EDGE: %s", edges[p].name);
@@ -1563,7 +1574,7 @@ static void build_rick(HubApp *app, int selected)
     int i;
 
     set_title("SLICK-RICK'S BAR");
-    TEXT(C_LBLUE, "  MERC    LV TRADE");
+    HEAD("  MERC    LV TRADE");
     for (i = 0; i < HUB_RECRUITS; ++i) {
         hub_recruit(c, (uint8_t)i, &r);
         add(A_RECRUIT, i, r.taken ? C_MGREY : C_WHITE, "%-8.8s%2u %s",
@@ -1571,7 +1582,7 @@ static void build_rick(HubApp *app, int selected)
             : hub_specialty_name(campaign_specialty(r.name)));
     }
     BLANK();
-    TEXT(C_LBLUE, "DRIVER   LV");
+    HEAD("  DRIVER  LV");
     add(A_GO, SCR_DRIVER, C_LGREEN, "%-8.8s%2u YOURS", c->driver.name,
         c->driver.level);
     for (i = 0; i < HUB_DRIVERS; ++i) {
@@ -1583,6 +1594,7 @@ static void build_rick(HubApp *app, int selected)
         }
     }
     BLANK();
+    add(A_SLEEP, 0, C_WHITE, "WAIT A DAY");
     BACK();
     if (menu.row[selected].act == A_DRIVER) {
         Driver d;
@@ -1599,6 +1611,10 @@ static void build_rick(HubApp *app, int selected)
         info(C_LGREEN, "SEARCH %u  LOCKS %u",
              campaign_search(r.name, r.level),
              campaign_locks(r.name, r.level));
+        return;
+    }
+    if (menu.row[selected].act == A_SLEEP) {
+        info(C_WHITE, "NEW FACES, NEW JOBS.");
     }
     info(C_MGREY, "NO FEE. CREW %d/%d AT %u%%", crew_count(c),
          CAM_SQUAD_MAX, campaign_payroll_pct(c));
@@ -1620,7 +1636,7 @@ static void build_crew(HubApp *app, int selected)
             add(A_MERC, i, C_WHITE, "%d %-8.8s %-8s L%u", i + 1, m->name,
                 hub_specialty_name(campaign_specialty(m->name)), m->level);
         } else {
-            TEXT(C_MGREY, "%d OPEN SLOT", i + 1);
+            add(A_GO, SCR_RICK, C_MGREY, "%d OPEN SLOT", i + 1);
         }
     }
     BLANK();
@@ -1639,7 +1655,7 @@ static void build_crew(HubApp *app, int selected)
         info(cond_color(m->armor), "%s %s", hub_gear_name(m->armor),
              cond_name[PG_GEAR_COND(m->armor)]);
     } else if (menu.row[selected].act == A_DECK) {
-        info(C_WHITE, "PRESS TO SWAP IN A DECK FROM THE STASH");
+        info(C_WHITE, "SWAP IN A DECK FROM THE STASH");
     }
 }
 
@@ -1661,9 +1677,7 @@ static void build_merc(HubApp *app)
     TEXT(C_LGREEN, "SEARCH %u  LOCKS %u",
          campaign_search(m->name, m->level),
          campaign_locks(m->name, m->level));
-    while (menu.n < FACE_ROWS) {
-        BLANK();
-    }
+    UNDER_FACE();
     add(A_SWAP, GEAR_WEAPON, cond_color(m->weapon), "%s %s",
         hub_gear_name(m->weapon), cond_name[PG_GEAR_COND(m->weapon)]);
     add(A_SWAP, GEAR_ARMOR, cond_color(m->armor), "%s %s",
@@ -1676,7 +1690,7 @@ static void build_merc(HubApp *app)
     info(C_WHITE, "%s: %u",
          hub_item_name((uint8_t)(ITEM_AP_ROUNDS + campaign_specialty(m->name))),
          app->c.items[ITEM_AP_ROUNDS + campaign_specialty(m->name)]);
-    info(C_MGREY, "PRESS A WEAPON OR ARMOR TO SWAP IT.");
+    info(C_MGREY, "PRESS GEAR TO SWAP IT.");
 }
 
 static void build_pick(HubApp *app)
@@ -1687,8 +1701,8 @@ static void build_pick(HubApp *app)
 
     set_title(title[app->kind]);
     if (!stash_rows(&app->c, A_EQUIP, app->kind, 0)) {
-        TEXT(C_MGREY, "NOTHING SUITABLE IN THE STASH.");
-        TEXT(C_MGREY, "THE SHADOW-MARKET SELLS IT.");
+        TEXT(C_MGREY, "NOTHING IN YOUR STASH FITS.");
+        TEXT(C_MGREY, "THE SHADOW-MARKET HAS IT.");
     }
     BLANK();
     BACK();
@@ -1739,12 +1753,12 @@ static void build(HubApp *app)
         if (sel >= menu.n) {
             sel = menu.n - 1;
         }
-        while (sel < menu.n && menu.row[sel].act == A_TEXT) {
+        while (sel < menu.n && !PICKS(&menu.row[sel])) {
             ++sel;
         }
         if (sel >= menu.n) {
             sel = menu.n - 1;
-            while (sel > 0 && menu.row[sel].act == A_TEXT) {
+            while (sel > 0 && !PICKS(&menu.row[sel])) {
                 --sel;
             }
         }
@@ -2070,7 +2084,7 @@ static void activate(HubApp *app, const Row *r)
             build(app);
             /* The first of the actions: take it, or roll out. */
             while (app->cursor[SCR_BRIEF] > 0 &&
-                   menu.row[app->cursor[SCR_BRIEF] - 1].act != A_TEXT) {
+                   PICKS(&menu.row[app->cursor[SCR_BRIEF] - 1])) {
                 --app->cursor[SCR_BRIEF];
             }
         }
@@ -2464,7 +2478,7 @@ void hub_ui_key(HubApp *app, int key, char ch)
         step = key == UI_UP ? menu.n - 1 : 1;
         do {
             sel = (sel + step) % menu.n;
-        } while (menu.row[sel].act == A_TEXT);
+        } while (!PICKS(&menu.row[sel]));
         app->cursor[app->screen] = (uint8_t)sel;
         app->confirm = 0;
         app->note[0] = 0;
@@ -2593,7 +2607,7 @@ void hub_ui_tick(HubApp *app)
 /* How tall a row is in the frame. The two menus of places have big icons. */
 static int row_height(const HubApp *app, int i)
 {
-    return app->screen == SCR_SHOPS && menu.row[i].act != A_TEXT ? 16 : 8;
+    return app->screen == SCR_SHOPS && PICKS(&menu.row[i]) ? 16 : 8;
 }
 
 /* The C64 wants its rows on whole cells, so it does without the gap. */
@@ -2652,7 +2666,7 @@ static void keep_in_view(HubApp *app)
     while (app->scroll < sel && rows_height(app, app->scroll, sel) > room) {
         ++app->scroll;
     }
-    while (app->scroll && menu.row[app->scroll - 1].act == A_TEXT &&
+    while (app->scroll && !PICKS(&menu.row[app->scroll - 1]) &&
            rows_height(app, app->scroll - 1, sel) <= room) {
         --app->scroll;
     }
@@ -2716,7 +2730,7 @@ void hub_ui_click(HubApp *app, int x, int y)
     build(app);
     keep_in_view(app);
     i = row_at(app, x, y);
-    if (i < 0 || menu.row[i].act == A_TEXT) {
+    if (i < 0 || !PICKS(&menu.row[i])) {
         return;
     }
     if (app->cursor[app->screen] != i) {
@@ -2730,6 +2744,19 @@ uint8_t hub_ui_clipped(HubApp *app)
 {
     build(app);
     return menu.clipped;
+}
+
+uint8_t hub_ui_mixed(HubApp *app)
+{
+    int i;
+
+    build(app);
+    for (i = 1; i < menu.n; ++i) {
+        if (menu.row[i].act == A_TEXT && menu.row[i - 1].act != A_TEXT) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 uint8_t hub_ui_all_visible(HubApp *app)
@@ -2847,6 +2874,25 @@ static void line(int row, const char *s, int fg, int bg)
     gfx_cells(0, row, buf, fg, bg);
 }
 
+/* A line of reading matter, on its blue panel, w wide. Warnings are tags: red
+ * and orange letters would not stand out there. */
+static void draw_read(int x, int y, int w, const char *s, int color)
+{
+    gfx_rect(x, y, w, 8, C_BLUE);
+    if (color == C_LRED || color == C_ORANGE) {
+        while (*s == ' ') {              /* beside a face */
+            ++s;
+            x += 8;
+        }
+        gfx_rect(x, y, (int)strlen(s) * 8, 8,
+                 color == C_LRED ? C_RED : C_ORANGE);
+        color = C_WHITE;
+    } else if (color == C_MGREY || color == C_LBLUE) {
+        color = C_LGREY;
+    }
+    gfx_text(x, y, s, color);
+}
+
 /* Before there is a game: Options and making the netrunner. */
 static void draw_plain(HubApp *app, int sel)
 {
@@ -2864,6 +2910,8 @@ static void draw_plain(HubApp *app, int sel)
         if (app->scroll + i == sel) {
             line(LIST_ROW + i, buf, C_BLACK,
                  r->color == C_MGREY ? C_LGREY : C_LBLUE);
+        } else if (r->act == A_TEXT) {
+            draw_read(0, (LIST_ROW + i) * 8, SCREEN_W, buf, r->color);
         } else {
             gfx_cells(0, LIST_ROW + i, buf, r->color, C_BLACK);
         }
@@ -2873,9 +2921,11 @@ static void draw_plain(HubApp *app, int sel)
         portrait_draw((SCREEN_W - PORTRAIT_BOX(1)) / 2, 97, app->handle,
                       FACE_RUNNER, 1, C_LBLUE);
     }
-    gfx_rect(0, INFO_ROW * 8 - 4, SCREEN_W, 1, C_BLUE);
     for (i = 0; i < menu.lines; ++i) {
-        gfx_cells(1, INFO_ROW + i, menu.info[i], menu.info_color[i], C_BLACK);
+        char buf[COLS + 1];
+
+        snprintf(buf, sizeof buf, " %.39s", menu.info[i]);
+        draw_read(0, (INFO_ROW + i) * 8, SCREEN_W, buf, menu.info_color[i]);
     }
 
     line(22, app->screen == SCR_CREATE ? "UP/DOWN  ENTER  ESC BACK"
@@ -2930,7 +2980,8 @@ static void draw_frame(const HubApp *app)
     if (!gfx_panel(PN_BOTTOM)) {
         return;
     }
-    gfx_rect(0, HUD_STATUS_Y, SCREEN_W, 8, C_BLUE);
+    /* Grey, to stand apart from the panel over it. */
+    gfx_rect(0, HUD_STATUS_Y, SCREEN_W, 8, C_DGREY);
     if (app->debug) {
         gfx_text(0, HUD_STATUS_Y, "DEBUG: F5 WIN  F6 CASH  F7 REP",
                  C_YELLOW);
@@ -3048,6 +3099,8 @@ static void draw_pane_list(const HubApp *app, int sel)
             color = C_BLACK;
         }
         if (r->act == A_TEXT) {
+            draw_read(PANE_X, PANE_Y + y, BJ_PANE_W, r->text, color);
+        } else if (r->act == A_HEAD) {
             gfx_text(PANE_X, PANE_Y + y, r->text, color);
         } else if (h == 16) {
             hud_icon(PANE_X + 2, PANE_Y + y, row_icon(app, r), 2,
@@ -3063,10 +3116,10 @@ static void draw_pane_list(const HubApp *app, int sel)
     if (menu.lines) {
         int top = BJ_PANE_H - menu.lines * 8;
 
-        gfx_rect(PANE_X, PANE_Y + top - 2, BJ_PANE_W, 1, C_BLUE);
+        gfx_rect(PANE_X, PANE_Y + top - 2, BJ_PANE_W, 1, C_LBLUE);
         for (i = 0; i < menu.lines; ++i) {
-            gfx_text(PANE_X, PANE_Y + top + i * 8, menu.info[i],
-                     menu.info_color[i]);
+            draw_read(PANE_X, PANE_Y + top + i * 8, BJ_PANE_W, menu.info[i],
+                      menu.info_color[i]);
         }
     }
     draw_face(app, &menu.row[sel]);      /* last, over the rule */

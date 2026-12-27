@@ -1123,6 +1123,37 @@ static void test_faces(void)
     CHECK(portrait_named(c.driver.name));
 }
 
+/* Nobody you like at the bar: a day later there are others, and you are still
+ * there with the crew you had. */
+static void test_bar_waits(void)
+{
+    char was[HUB_RECRUITS][CAM_NAME_LEN];
+    Recruit r;
+    int i, fresh = 0;
+
+    remove(SAVE);
+    hub_ui_init(&app, SAVE, 21);
+    CHECK(choose("NEW GAME"));
+    CHECK(choose("JACK IN"));
+    press('c');
+    CHECK(choose("1 OPEN SLOT"));        /* an empty slot leads there too */
+    CHECK(app.screen == SCR_RICK);
+    key(UI_OK);
+    CHECK(app.c.squad[0].level);
+    for (i = 0; i < HUB_RECRUITS; ++i) {
+        hub_recruit(&app.c, (uint8_t)i, &r);
+        snprintf(was[i], sizeof was[i], "%s", r.name);
+    }
+    CHECK(choose("WAIT A DAY"));
+    CHECK(app.screen == SCR_RICK && app.c.day == 2 && app.c.squad[0].level);
+    CHECK(strstr(hub_ui_selected(&app), "WAIT A DAY"));
+    for (i = 0; i < HUB_RECRUITS; ++i) {
+        hub_recruit(&app.c, (uint8_t)i, &r);
+        fresh += strcmp(was[i], r.name) != 0;
+    }
+    CHECK(fresh);
+}
+
 /* Every screen inside the frame fits its pane; the tabs and the squad list
  * get you around. */
 static void test_frame(void)
@@ -1168,11 +1199,13 @@ static void test_frame(void)
                 app.cond = (uint8_t)kind;
                 app.fixer = (uint8_t)kind;
                 app.seat = 0;
-                CHECK(!hub_ui_clipped(&app));
+                CHECK(!hub_ui_clipped(&app) && !hub_ui_mixed(&app));
                 hub_ui_draw(&app);
             }
         }
     }
+    app.screen = SCR_MERC;               /* down to the way back */
+    CHECK(hub_ui_all_visible(&app));
     app.screen = SCR_KIT;
     CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
     hub_ui_draw(&app);
@@ -1240,10 +1273,11 @@ static void test_frame(void)
             hub_ui_draw(&app);
             CHECK(choose("/"));
             CHECK(app.screen == SCR_BRIEF);
-            CHECK(hub_ui_all_visible(&app) && !hub_ui_clipped(&app));
+            CHECK(hub_ui_all_visible(&app) && !hub_ui_clipped(&app) &&
+                  !hub_ui_mixed(&app));
             CHECK(choose("TAKE THE JOB"));
             CHECK(app.screen == SCR_PREP);
-            CHECK(!hub_ui_clipped(&app));
+            CHECK(!hub_ui_clipped(&app) && !hub_ui_mixed(&app));
             hub_ui_draw(&app);
             app.screen = SCR_INTEL;
             CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
@@ -1251,7 +1285,7 @@ static void test_frame(void)
             for (i = 0; i <= BJ_MARKS; ++i) {   /* it grows mark by mark */
                 app.c.job.data = (uint8_t)i;
                 app.cursor[SCR_INTEL] = 0;
-                CHECK(!hub_ui_clipped(&app));
+                CHECK(!hub_ui_clipped(&app) && !hub_ui_mixed(&app));
                 hub_ui_draw(&app);
             }
             app.screen = SCR_PACK;
@@ -1415,6 +1449,7 @@ int main(void)
     test_mission_screens();
     test_faces();
     test_frame();
+    test_bar_waits();
     test_options();
     test_pad();
     test_random_play();

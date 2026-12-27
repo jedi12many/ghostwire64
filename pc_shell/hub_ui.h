@@ -107,6 +107,8 @@ void hub_ui_draw(HubApp *app);
 /* For tests: whether a row of this screen was cut short, and whether all of
  * its rows are on show at once. */
 uint8_t hub_ui_clipped(HubApp *app);
+/* 1 when the page has something to read below something to choose. */
+uint8_t hub_ui_mixed(HubApp *app);
 uint8_t hub_ui_all_visible(HubApp *app);
 /* The text of the selected row, for tests. */
 const char *hub_ui_selected(HubApp *app);
