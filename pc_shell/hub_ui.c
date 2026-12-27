@@ -1394,17 +1394,48 @@ static int trait_color(uint16_t bit)
     return bit & DRV_FLAWS ? C_LRED : C_LGREEN;
 }
 
-/* The first thing to show on a driver: a perk, when they have one. */
-static const char *driver_pitch(const Driver *d)
+/* The traits among these that a driver shows: one by its name, more by a word
+ * each, joined up. */
+static const char *driver_traits(const Driver *d, uint16_t among)
 {
-    uint16_t bit;
+    static const char *const word[DRV_TRAITS] = {
+        "PARKS", "CASUAL", "PLATES", "EXTRACT", "CHOP",
+        "SKIMS", "BILLS", "NODS", "LEADFOOT"
+    };
+    static char all[COLS + 1];
+    uint16_t bits = (uint16_t)(d->traits & among);
+    int k;
 
-    for (bit = 1; bit & (DRV_PERKS | DRV_FLAWS); bit <<= 1) {
-        if (d->traits & bit) {
-            return hub_trait_name(bit);
+    if (!(bits & (uint16_t)(bits - 1))) {
+        return bits ? hub_trait_name(bits) : "";
+    }
+    all[0] = 0;
+    for (k = 0; k < DRV_TRAITS; ++k) {
+        if (bits & (1u << k)) {
+            snprintf(all + strlen(all), sizeof all - strlen(all), "%s%s",
+                     all[0] ? "+" : "", word[k]);
         }
     }
-    return "";
+    return all;
+}
+
+/* A driver at the bar, in three lines: the page is full. */
+static void driver_brief(const Driver *d)
+{
+    uint16_t perks = (uint16_t)(d->traits & DRV_PERKS);
+    uint16_t flaws = (uint16_t)(d->traits & DRV_FLAWS);
+    int k;
+
+    for (k = 0; k < DRV_TRAITS; ++k) {
+        if (perks & (1u << k)) {
+            /* Alone it has room for all it does. */
+            info(C_LGREEN, "%s", (1u << k) == DRV_PLATES &&
+                 perks != DRV_PLATES ? "+5%, +2 MU, EATS A FUMBLE"
+                                     : trait_what[k]);
+        }
+    }
+    info(flaws ? C_LRED : C_MGREY, "TAKES %u%%. %s", campaign_driver_rate(d),
+         driver_traits(d, DRV_FLAWS));
 }
 
 /* What has shown about a driver, and the price. */
@@ -1574,23 +1605,23 @@ static void build_rick(HubApp *app, int selected)
     int i;
 
     set_title("SLICK-RICK'S BAR");
-    HEAD("  MERC    LV TRADE");
+    HEAD("  MERC   LV TRADE");
     for (i = 0; i < HUB_RECRUITS; ++i) {
         hub_recruit(c, (uint8_t)i, &r);
-        add(A_RECRUIT, i, r.taken ? C_MGREY : C_WHITE, "%-8.8s%2u %s",
+        add(A_RECRUIT, i, r.taken ? C_MGREY : C_WHITE, "%-7.7s%2u %s",
             r.name, r.level, r.taken ? "ON CREW"
             : hub_specialty_name(campaign_specialty(r.name)));
     }
     BLANK();
-    HEAD("  DRIVER  LV");
-    add(A_GO, SCR_DRIVER, C_LGREEN, "%-8.8s%2u YOURS", c->driver.name,
+    HEAD("  DRIVER LV PERKS");
+    add(A_GO, SCR_DRIVER, C_LGREEN, "%-7.7s%2u YOURS", c->driver.name,
         c->driver.level);
     for (i = 0; i < HUB_DRIVERS; ++i) {
         Driver d;
 
         if (!hub_driver(c, (uint8_t)i, &d)) {
-            add(A_DRIVER, i, C_WHITE, "%-8.8s%2u %-14.14s", d.name, d.level,
-                driver_pitch(&d));
+            add(A_DRIVER, i, C_WHITE, "%-7.7s%2u %s", d.name, d.level,
+                driver_traits(&d, DRV_PERKS));
         }
     }
     BLANK();
@@ -1600,7 +1631,7 @@ static void build_rick(HubApp *app, int selected)
         Driver d;
 
         hub_driver(c, menu.row[selected].arg, &d);
-        driver_info(&d);
+        driver_brief(&d);
         return;
     }
     if (menu.row[selected].act == A_RECRUIT) {

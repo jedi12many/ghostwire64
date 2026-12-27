@@ -84,7 +84,7 @@ RETURN_STRINGS = set("""
 _hub_payload_name _hub_payload_what _hub_fixer_name _hub_trait_name
 _hub_gear_name _hub_item_name _hub_mod_name _hub_chassis_name
 _hub_specialty_name _hub_rom_name _mission_room_name_at _mission_room_name
-_planted__hub_ui _calls_for__hub_ui _driver_pitch__hub_ui
+_planted__hub_ui _calls_for__hub_ui _driver_traits__hub_ui
 _mission_ui_speed_name _mission_ui_hack_name _foe_called__mission_ui
 _seat_name__mission_ui _no_hack__mission_ui _fail_text__draw_pane
 """.split())

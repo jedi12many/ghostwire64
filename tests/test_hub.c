@@ -1183,6 +1183,41 @@ static void test_bar_waits(void)
     CHECK(fresh);
 }
 
+/* Late in the game a driver has two perks and up to two flaws. The bar has
+ * room for whoever turns up, and names both perks on the row. */
+static void test_bar_drivers(void)
+{
+    static const uint16_t two = DRV_CASUAL | DRV_EXTRACT;
+    Driver d;
+    int day, i, rows = 0, pair = 0;
+
+    remove(SAVE);
+    hub_ui_init(&app, SAVE, 21);
+    CHECK(choose("NEW GAME"));
+    CHECK(choose("JACK IN"));
+    app.c.netrunner.level = CAM_LEVEL_MAX;
+    app.screen = SCR_RICK;
+    for (day = 0; day < 300; ++day) {
+        for (i = 0; i < 16; ++i) {
+            app.cursor[SCR_RICK] = (uint8_t)i;
+            CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+        }
+        for (i = 0; i < HUB_DRIVERS; ++i) {
+            hub_driver(&app.c, (uint8_t)i, &d);
+            app.cursor[SCR_RICK] = (uint8_t)(8 + i);
+            CHECK(strstr(hub_ui_selected(&app), d.name));
+            CHECK(strchr(hub_ui_selected(&app), '+'));
+            ++rows;
+            if ((d.traits & DRV_PERKS) == two) {
+                CHECK(strstr(hub_ui_selected(&app), "CASUAL+EXTRACT"));
+                ++pair;
+            }
+        }
+        hub_next_day(&app.c);
+    }
+    CHECK(rows == 900 && pair > 50);
+}
+
 /* Every screen inside the frame fits its pane; the tabs and the squad list
  * get you around. */
 static void test_frame(void)
@@ -1479,6 +1514,7 @@ int main(void)
     test_faces();
     test_frame();
     test_bar_waits();
+    test_bar_drivers();
     test_options();
     test_pad();
     test_random_play();

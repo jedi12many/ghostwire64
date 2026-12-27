@@ -286,11 +286,13 @@ uint8_t field_holds(const uint8_t *ground, uint8_t from, const uint8_t *enemy,
     return seen;
 }
 
+/* How far off each cell is: for the two below, which never call each other. */
+static uint8_t reach[FIELD_CELLS];
+
 uint8_t field_refuge(const uint8_t *ground, const uint8_t *taken,
                      uint8_t from, uint8_t steps, const uint8_t *enemy,
                      uint8_t enemies)
 {
-    static uint8_t reach[FIELD_CELLS];
     uint8_t i, e, d, range, seen, bare, best = FIELD_NONE;
     int16_t score, best_score = -32000;
 
@@ -330,7 +332,6 @@ uint8_t field_choose(const uint8_t *ground, const uint8_t *taken,
                      uint8_t from, uint8_t steps, const uint8_t *enemy,
                      uint8_t enemies, uint8_t want, uint8_t salt)
 {
-    static uint8_t reach[FIELD_CELLS];
     uint8_t i, e, d, range, seen, bare, flank, best = from;
     uint8_t sighted = 0, nearest = FIELD_NONE, least = 99;
     int16_t score, best_score = -32000;

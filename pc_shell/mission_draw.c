@@ -839,12 +839,14 @@ static void ledger_money(const MissionUi *u, const Campaign *c)
         money(y, IC_GLASS, what, t->fixer, '-', C_MGREY);
         snprintf(what, sizeof what, "CREW CUTS %u%%", t->crew_pct);
         money(y += 8, IC_CREW, what, t->crew, '-', C_MGREY);
-        snprintf(what, sizeof what, "DRIVER %u%%", t->driver_pct);
+        snprintf(what, sizeof what, "DRIVER CUT %u%%", t->driver_pct);
         money(y += 8, IC_VAN, what, t->driver, '-', C_MGREY);
         y += 8;
     }
     if (t->expenses) {
-        money(y, IC_VAN, "DRIVER BILL", t->expenses, '-', C_LRED);
+        /* By the flaw's name, or it looks like a second cut. */
+        money(y, IC_CROSS, hub_trait_name(DRV_EXPENSES), t->expenses, '-',
+              C_LRED);
         y += 8;
     }
     if (t->downs && t->free_care) {
