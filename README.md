@@ -155,8 +155,10 @@ to it.
 
 Every merc has a trade, which goes with the name; the bar never offers two of
 the same on one day. If none of the four suits you, **Wait a day** in the bar
-brings others, with new drivers and new jobs. Their kit is sold at the Shadow-Market, is used by whoever
-has the trade, and is gone after the job.
+brings others, with new drivers and new jobs. Strangers are level 1 or 2 until
+you are level 4, then one or two levels below you, so the only level 5 mercs are
+ones you brought up yourself. Their kit is sold at the Shadow-Market, is used by
+whoever has the trade, and is gone after the job.
 
 | Trade | What they do | Kit |
 | :--- | :--- | :--- |
@@ -416,14 +418,15 @@ phone before hiring strangers.
 | Difficulty | Finished | Jobs won | Days to finish | Story missions it loses most |
 | :--- | :--- | :--- | :--- | :--- |
 | Easy | 100% | 99% | 26 | None |
-| Normal | 100% | 97% | 29 | Iron Manifest 6% |
-| Hard | 100% | 90% | 32 | The finale 25%, Iron Manifest 23%, Pier Zero Burn 15% |
-| Cyberpsychosis | 100% | 69% | 50 | The finale 62%, Iron Manifest 62%, Pier Zero Burn 49% |
+| Normal | 100% | 97% | 29 | Iron Manifest 3% |
+| Hard | 100% | 90% | 32 | Iron Manifest 27%, the finale 20%, Pier Zero Burn 18% |
+| Cyberpsychosis | 100% | 69% | 59 | Iron Manifest 64%, the finale 60%, Pier Zero Burn 56% |
 
 The bot's dash reaches the core one time in seven and gets past halfway most of
 the others; a real player's numbers will differ. The campaign is easier than the
 five-act one was (the bot won 74% of jobs on Hard then). Hidden loot made it
-easier again, most on Cyberpsychosis (60 days before, 50 now). Going broke costs
+easier again, most on Cyberpsychosis (from 60 days to 50), and strangers kept
+below your own level took that back (59 days now). Going broke costs
 nothing beyond what you have: the medics take it and you can still work.
 
 Some rooms in the story sites have fewer guards or turrets than the fixer bible
@@ -439,7 +442,7 @@ The design documents do not cover these, so they are stand-ins:
 | Driver cut | 4, 5, 6, 8, 10% by level |
 | Driver perks and flaws | The two tables under The driver |
 | Selling gear | Half price; handout kit is worth nothing |
-| Recruit levels | Up to 2 at first, rising to 5 at 45 Street Cred |
+| Recruit levels | 1 or 2, then one or two below the netrunner from level 4 |
 | Districts | The second after Dead Man's Tape, the third after Vex's story, the fourth after Zera's |
 | Fixer cut on story jobs | The broker's usual cut |
 | Story sites | The ground in each room, and the trimmed guards, in `core/story_maps.c` |

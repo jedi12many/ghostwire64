@@ -351,10 +351,14 @@ static uint8_t recruit_name(const Campaign *c, uint8_t i)
     return name;
 }
 
+uint8_t hub_recruit_low(const Campaign *c)
+{
+    return (uint8_t)(c->netrunner.level > 3 ? c->netrunner.level - 2 : 1);
+}
+
 void hub_recruit(const Campaign *c, uint8_t i, Recruit *out)
 {
     uint8_t name, k;
-    uint8_t best = c->cred < 10 ? 2 : c->cred < 25 ? 3 : c->cred < 45 ? 4 : 5;
 
     i %= HUB_RECRUITS;
     name = recruit_name(c, i);
@@ -370,7 +374,7 @@ void hub_recruit(const Campaign *c, uint8_t i, Recruit *out)
         ++k;
     }
     out->name = merc_names[(name + k) % MERC_NAMES];
-    out->level = (uint8_t)(1 + roll(c, ROLL_LEVEL, i) % best);
+    out->level = (uint8_t)(hub_recruit_low(c) + roll(c, ROLL_LEVEL, i) % 2);
     out->taken = k >= MERC_NAMES || ((c->hired_today >> i) & 1u) ||
                  on_crew(c, out->name);
 }

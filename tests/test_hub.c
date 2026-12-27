@@ -224,6 +224,27 @@ static void test_hiring(void)
         hub_next_day(&c);
     }
 
+    /* Strangers keep one or two levels behind the netrunner, whatever the
+     * Street Cred, and both levels turn up. */
+    for (k = 1; k <= CAM_LEVEL_MAX; ++k) {
+        static const uint8_t low[CAM_LEVEL_MAX + 1] = { 0, 1, 1, 1, 2, 3 };
+        int seen[2] = { 0, 0 };
+
+        fresh(&c);
+        c.netrunner.level = (uint8_t)k;
+        CHECK(hub_recruit_low(&c) == low[k]);
+        for (day = 0; day < 200; ++day) {
+            c.cred = (uint16_t)day;
+            for (i = 0; i < HUB_RECRUITS; ++i) {
+                hub_recruit(&c, (uint8_t)i, &r);
+                CHECK(r.level == low[k] || r.level == low[k] + 1);
+                ++seen[r.level != low[k]];
+            }
+            hub_next_day(&c);
+        }
+        CHECK(seen[0] > 300 && seen[1] > 300);
+    }
+
     fresh(&c);
     CHECK(hub_hire_recruit(&c, 0) == HUB_OK);
     CHECK(hub_hire_recruit(&c, 0) == HUB_OWNED);
