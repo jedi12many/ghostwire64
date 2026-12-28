@@ -33,7 +33,12 @@
 #define HIT_BREAKS   0x08    /* half of it goes through a guard             */
 #define HIT_SURE     0x10    /* no guard helps                              */
 
+/* The C64 has to do all of this between two pictures. What matters there: a
+ * pointer kept instead of du.f[i] worked out again, tables of single bytes, and
+ * nothing worked out before it is known to be wanted. */
 Duel du;
+
+static Fighter *const side[2] = { &du.f[0], &du.f[1] };
 
 const char *const DUEL_NAME[DS_COUNT] = {
     "BULWARK", "STROBE", "HIVE", "AUDITOR", "ARCHITECT"
@@ -46,45 +51,66 @@ const char *const DUEL_HABIT[DS_COUNT] = {
 };
 
 typedef struct {
-    uint8_t start, live, rest;   /* steps                                   */
     uint8_t reach;               /* px from the middle                      */
     uint8_t lo, hi;              /* off the feet                            */
     uint8_t dmg, stun, push;
     uint8_t how;                 /* HIT_*                                   */
+    uint8_t spare;               /* so that there are eight                 */
 } Blow;
 
 static const Blow blows[4] = {
-    { 4, 3, 10, 27, 28, 34, 6, 13, 26, 0 },
-    { 9, 4, 13, 35, 12, 27, 11, 18, 44, 0 },
-    { 7, 4, 14, 33, 0, 8, 8, 0, 30, HIT_LOW | HIT_FLOORS },
-    { 4, 14, 0, 25, 2, 22, 10, 18, 32, HIT_HIGH }
+    { 27, 28, 34, 6, 13, 26, 0, 0 },
+    { 35, 12, 27, 11, 18, 44, 0, 0 },
+    { 33, 0, 8, 8, 0, 30, HIT_LOW | HIT_FLOORS, 0 },
+    { 25, 2, 22, 10, 18, 32, HIT_HIGH, 0 }
 };
 
-typedef struct {
-    uint8_t speed;               /* sixteenths of a pixel a step            */
-    uint8_t lo, hi;
-    uint8_t hp;                  /* shots it soaks up                       */
-    uint8_t dmg;                 /* 0: the deck's                           */
-    uint8_t push;
-    uint8_t how;
-} BoltKind;
+/* The things in the air, by enum DuelBolt: sixteenths of a pixel a step, how
+ * high they are, the shots they soak up, the damage (0: the deck's), and so on. */
+static const uint8_t bolt_speed[DB_MOAT + 1] = { 0, 72, 60, 46, 26, 40, 0 };
+static const uint8_t bolt_lo[DB_MOAT + 1] = { 0, 27, 27, 2, 0, 29, 0 };
+static const uint8_t bolt_hi[DB_MOAT + 1] = { 0, 33, 33, 38, 27, 38, 0 };
+static const uint8_t bolt_hp[DB_MOAT + 1] = { 0, 1, 1, 1, 2, 1, 0 };
+static const uint8_t bolt_dmg[DB_MOAT + 1] = { 0, 0, 0, 0, 8, 8, 13 };
+static const uint8_t bolt_push[DB_MOAT + 1] = { 0, 28, 28, 28, 40, 24, 0 };
+static const uint8_t bolt_how[DB_MOAT + 1] = {
+    0, 0, HIT_BREAKS, 0, 0, 0, HIT_SURE | HIT_FLOORS
+};
 
-static const BoltKind bolts[DB_MOAT + 1] = {
-    { 0, 0, 0, 0, 0, 0, 0 },
-    { 72, 27, 33, 1, 0, 28, 0 },
-    { 60, 27, 33, 1, 0, 28, HIT_BREAKS },
-    { 46, 2, 38, 1, 0, 28, 0 },
-    { 26, 0, 27, 2, 8, 40, 0 },
-    { 40, 29, 38, 1, 8, 24, 0 },
-    { 0, 0, 0, 0, 13, 0, HIT_SURE | HIT_FLOORS }
+/* The steps of each move: see duel_timing. */
+static const uint8_t move_start[DM_COUNT] = {
+    0, 0, 0, 0, 4, 9, 7, 4, 9, 0, 0, 8, 14, 0, 0, 0, 0, 0, 0
+};
+static const uint8_t move_live[DM_COUNT] = {
+    0, 0, 0, 0, 3, 4, 4, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+};
+static const uint8_t move_rest[DM_COUNT] = {
+    0, 0, 0, 0, 10, 13, 14, 0, 13, 0, 0, 4, 14, 0, 0, 0, 0, 0, 0
 };
 
 /* --- small tools ---------------------------------------------------------- */
 
+/* 0 to n - 1. By taking away: a 6502 cannot divide. */
 static uint8_t below(uint8_t n)
 {
+    uint8_t v, m;
+
     du.dice = (uint16_t)(du.dice * 25173u + 13849u);
-    return (uint8_t)((uint8_t)(du.dice >> 8) % n);
+    v = (uint8_t)(du.dice >> 8);
+    if (n < 16) {
+        m = (uint8_t)(n << 4);
+        while (v >= m) {
+            v = (uint8_t)(v - m);
+        }
+        m = (uint8_t)(n << 2);
+        while (v >= m) {
+            v = (uint8_t)(v - m);
+        }
+    }
+    while (v >= n) {
+        v = (uint8_t)(v - n);
+    }
+    return v;
 }
 
 static uint8_t chance(uint8_t pct)
@@ -94,20 +120,16 @@ static uint8_t chance(uint8_t pct)
 
 static int16_t gap(void)
 {
-    int16_t d = (int16_t)((du.f[0].x - du.f[1].x) / DU_ONE);
+    int16_t d = (int16_t)(du.f[0].x - du.f[1].x);
 
-    return d < 0 ? (int16_t)-d : d;
+    if (d < 0) {
+        d = (int16_t)-d;
+    }
+    return (int16_t)((uint16_t)d / DU_ONE);
 }
 
-static uint8_t can_act(const Fighter *f)
-{
-    return f->move <= DM_CROUCH;
-}
-
-static uint8_t airborne(const Fighter *f)
-{
-    return f->y > 0;
-}
+#define can_act(f)  ((f)->move <= DM_CROUCH)
+#define airborne(f) ((f)->y > 0)
 
 static uint8_t tall(const Fighter *f)
 {
@@ -115,15 +137,19 @@ static uint8_t tall(const Fighter *f)
            (f->move == DM_GUARD && (f->in & BJ_IN_DOWN)) ? DU_LOW : DU_TALL;
 }
 
-static void go(Fighter *f, uint8_t move)
+static void go(Fighter *who, uint8_t move)
 {
+    register Fighter *f = who;
+
     f->move = move;
     f->t = 0;
     f->landed = 0;
 }
 
-static void keep_in(Fighter *f)
+static void keep_in(Fighter *who)
 {
+    register Fighter *f = who;
+
     if (f->x < PX(DU_EDGE)) {
         f->x = PX(DU_EDGE);
     } else if (f->x > PX(DU_W - DU_EDGE)) {
@@ -133,8 +159,8 @@ static void keep_in(Fighter *f)
 
 static void face(uint8_t me)
 {
-    Fighter *f = &du.f[me];
-    int16_t d = (int16_t)(du.f[!me].x - f->x);
+    register Fighter *f = side[me];
+    int16_t d = (int16_t)(side[!me]->x - f->x);
 
     if (d) {
         f->left = d < 0;
@@ -143,7 +169,7 @@ static void face(uint8_t me)
 
 static void earn(uint8_t who, uint8_t n)
 {
-    Fighter *f = &du.f[who];
+    register Fighter *f = side[who];
     uint8_t most = du.cfg.power[who];
 
     f->power = (uint8_t)(most - f->power < n ? most : f->power + n);
@@ -151,7 +177,7 @@ static void earn(uint8_t who, uint8_t n)
 
 static uint8_t spend(uint8_t who, uint8_t n)
 {
-    Fighter *f = &du.f[who];
+    register Fighter *f = side[who];
 
     if (f->power < n) {
         if (who == DU_YOU) {
@@ -165,27 +191,15 @@ static uint8_t spend(uint8_t who, uint8_t n)
 
 void duel_timing(uint8_t move, uint8_t *start, uint8_t *live, uint8_t *rest)
 {
-    *start = *live = *rest = 0;
-    if (move >= DM_PUNCH && move <= DM_FLY) {
-        *start = blows[move - DM_PUNCH].start;
-        *live = blows[move - DM_PUNCH].live;
-        *rest = blows[move - DM_PUNCH].rest;
-    } else if (move == DM_SHOT) {
-        *start = 9;
-        *rest = 13;
-    } else if (move == DM_CAST) {
-        *start = 14;
-        *rest = 14;
-    } else if (move == DM_SLIP) {
-        *start = 8;
-        *rest = 4;
-    }
+    *start = move_start[move];
+    *live = move_live[move];
+    *rest = move_rest[move];
 }
 
 void duel_band(uint8_t kind, uint8_t *lo, uint8_t *hi)
 {
-    *lo = bolts[kind].lo;
-    *hi = bolts[kind].hi;
+    *lo = bolt_lo[kind];
+    *hi = bolt_hi[kind];
 }
 
 /* --- landing blows -------------------------------------------------------- */
@@ -209,8 +223,8 @@ static uint8_t guarding(const Fighter *f, uint8_t how)
 static uint8_t strike(uint8_t who, uint8_t dmg, uint8_t stun, uint8_t push,
                       uint8_t how, int16_t from)
 {
-    Fighter *f = &du.f[who];
-    Fighter *foe = &du.f[!who];
+    register Fighter *f = side[who];
+    register Fighter *foe = side[!who];
     int16_t shove = push;
     uint16_t hurt = (uint16_t)((uint16_t)dmg * du.cfg.dmg[!who] / 100u);
     uint8_t guarded = guarding(f, how);
@@ -294,33 +308,38 @@ static void burst(DuelShot *b)
     du.events |= DU_EV_BREAK;
 }
 
+#define IS_BLOW(m) ((m) >= DM_PUNCH && (m) <= DM_FLY)
+
 /* The blow in hand: on them, and on anything of theirs in the way. */
 static void land_blow(uint8_t me)
 {
-    Fighter *f = &du.f[me];
-    const Blow *b;
-    uint8_t i;
+    register Fighter *f = side[me];
+    register DuelShot *s;
+    register const Blow *b;
+    uint8_t i, kind, start;
+    int16_t d, high;
 
-    if (f->move < DM_PUNCH || f->move > DM_FLY || f->landed) {
+    i = f->move;
+    if (f->landed) {
         return;
     }
-    b = &blows[f->move - DM_PUNCH];
-    if (f->t < b->start || f->t >= (uint8_t)(b->start + b->live)) {
+    start = move_start[i];
+    if (f->t < start || f->t >= (uint8_t)(start + move_live[i])) {
         return;
     }
-    for (i = 0; i < DU_BOLTS; ++i) {
-        DuelShot *s = &du.bolt[i];
-        int16_t d = (int16_t)((s->x - f->x) / DU_ONE);
-
-        if ((s->kind != DB_WALL && s->kind != DB_ICE) || s->owner == me) {
+    b = &blows[(uint8_t)(i - DM_PUNCH)];
+    for (i = DU_BOLTS, s = du.bolt; i; --i, ++s) {
+        kind = s->kind;
+        if ((kind != DB_WALL && kind != DB_ICE) || s->owner == me) {
             continue;
         }
+        d = (int16_t)((s->x - f->x) / DU_ONE);
         if (f->left) {
             d = (int16_t)-d;
         }
+        high = (int16_t)(f->y / DU_ONE);
         if (d < 0 || d > (int16_t)b->reach + 4 ||
-            f->y / DU_ONE + b->lo > bolts[s->kind].hi ||
-            f->y / DU_ONE + b->hi < bolts[s->kind].lo) {
+            high + b->lo > bolt_hi[kind] || high + b->hi < bolt_lo[kind]) {
             continue;
         }
         f->landed = 1;
@@ -333,7 +352,7 @@ static void land_blow(uint8_t me)
         }
         return;
     }
-    if (touches(f, &du.f[!me], b->lo, b->hi, b->reach)) {
+    if (touches(f, side[!me], b->lo, b->hi, b->reach)) {
         /* 2: it hurt, so a punch can run into another blow */
         f->landed = (uint8_t)(1 + strike(!me, b->dmg, b->stun, b->push,
                                          b->how, f->x));
@@ -344,18 +363,17 @@ static void land_blow(uint8_t me)
 
 static DuelShot *launch(uint8_t me, uint8_t kind)
 {
+    register DuelShot *s;
     uint8_t i;
 
-    for (i = 0; i < DU_BOLTS; ++i) {
-        DuelShot *s = &du.bolt[i];
-
+    for (i = DU_BOLTS, s = du.bolt; i; --i, ++s) {
         if (!s->kind) {
             s->kind = kind;
             s->owner = me;
-            s->left = du.f[me].left;
-            s->hp = bolts[kind].hp;
+            s->left = side[me]->left;
+            s->hp = bolt_hp[kind];
             s->t = 0;
-            s->x = (int16_t)(du.f[me].x + (s->left ? PX(-16) : PX(16)));
+            s->x = (int16_t)(side[me]->x + (s->left ? PX(-16) : PX(16)));
             return s;
         }
     }
@@ -364,74 +382,94 @@ static DuelShot *launch(uint8_t me, uint8_t kind)
 
 static uint8_t flying(uint8_t owner)
 {
+    register const DuelShot *s;
     uint8_t i, n = 0;
 
-    for (i = 0; i < DU_BOLTS; ++i) {
-        n += du.bolt[i].kind && du.bolt[i].owner == owner;
+    for (i = DU_BOLTS, s = du.bolt; i; --i, ++s) {
+        if (s->kind && s->owner == owner) {
+            ++n;
+        }
     }
     return n;
 }
 
+/* Two in the same place: the beam goes through, the rest go out. */
+static void meet(DuelShot *shot)
+{
+    register DuelShot *s = shot;
+    register DuelShot *o;
+    uint8_t k, kind = s->kind;
+    int16_t g;
+
+    for (k = DU_BOLTS, o = du.bolt; k; --k, ++o) {
+        if (!o->kind || o->kind == DB_MOAT || o->owner == s->owner) {
+            continue;
+        }
+        g = (int16_t)((s->x - o->x) / DU_ONE);
+        if (g > 8 || g < -8 || bolt_lo[o->kind] > bolt_hi[kind] ||
+            bolt_hi[o->kind] < bolt_lo[kind]) {
+            continue;
+        }
+        if (kind == DB_PIERCE) {
+            burst(o);
+        } else if (o->kind == DB_PIERCE) {
+            burst(s);
+            return;
+        } else {
+            if (!--o->hp) {
+                burst(o);
+            }
+            if (!--s->hp) {
+                burst(s);
+                return;
+            }
+        }
+    }
+}
+
 static void step_bolts(uint8_t owner)
 {
-    Fighter *at = &du.f[!owner];
-    uint8_t i, k;
+    register DuelShot *s;
+    register const Fighter *at;
+    uint8_t i, kind;
+    int16_t d;
 
-    for (i = 0; i < DU_BOLTS; ++i) {
-        DuelShot *s = &du.bolt[i];
-        const BoltKind *b = &bolts[s->kind];
-        int16_t d;
-
-        if (!s->kind || s->owner != owner) {
+    for (i = DU_BOLTS, s = du.bolt; i; --i, ++s) {
+        kind = s->kind;
+        if (!kind || s->owner != owner) {
             continue;
         }
         ++s->t;
+        at = side[!owner];
         d = (int16_t)((at->x - s->x) / DU_ONE);
-        if (s->kind == DB_MOAT) {
+        if (kind == DB_MOAT) {
             if (s->t >= DU_MOAT_WARN + DU_MOAT_OPEN) {
                 s->kind = DB_NONE;
             } else if (s->t >= DU_MOAT_WARN && !s->hp && !airborne(at) &&
                        !at->safe && d > -DU_MOAT_HALF && d < DU_MOAT_HALF) {
                 s->hp = 1;                       /* it only bites once */
-                strike(!owner, b->dmg, 0, b->push, b->how, s->x);
+                strike(!owner, bolt_dmg[DB_MOAT], 0, bolt_push[DB_MOAT],
+                       bolt_how[DB_MOAT], s->x);
             }
             continue;
         }
-        s->x += s->left ? -(int16_t)b->speed : b->speed;
+        if (s->left) {
+            s->x -= bolt_speed[kind];
+        } else {
+            s->x += bolt_speed[kind];
+        }
         if (s->x < 0 || s->x > PX(DU_W)) {
             s->kind = DB_NONE;
             continue;
         }
-        /* Two in the same place: the beam goes through, the rest go out. */
-        for (k = 0; k < DU_BOLTS; ++k) {
-            DuelShot *o = &du.bolt[k];
-            int16_t g = (int16_t)((s->x - o->x) / DU_ONE);
-
-            if (!o->kind || o->kind == DB_MOAT || o->owner == owner ||
-                g > 8 || g < -8 || bolts[o->kind].lo > b->hi ||
-                bolts[o->kind].hi < b->lo) {
-                continue;
-            }
-            if (s->kind == DB_PIERCE) {
-                burst(o);
-            } else if (o->kind == DB_PIERCE) {
-                burst(s);
-                break;
-            } else {
-                if (!--o->hp) {
-                    burst(o);
-                }
-                if (!--s->hp) {
-                    burst(s);
-                    break;
-                }
-            }
-        }
+        meet(s);
         if (!s->kind || at->safe || d > DU_HALF + 3 || d < -DU_HALF - 3 ||
-            at->y / DU_ONE > b->hi || at->y / DU_ONE + tall(at) < b->lo) {
+            at->y / DU_ONE > bolt_hi[kind] ||
+            at->y / DU_ONE + tall(at) < bolt_lo[kind]) {
             continue;
         }
-        strike(!owner, b->dmg ? b->dmg : du.cfg.shot, 15, b->push, b->how,
+        strike(!owner, bolt_dmg[kind] ? bolt_dmg[kind] : du.cfg.shot, 15,
+               bolt_push[kind], bolt_how[kind],
                (int16_t)(at->x + (s->left ? 1 : -1)));
         s->kind = DB_NONE;
     }
@@ -535,7 +573,7 @@ static void note(uint8_t me, uint8_t move)
 /* On their feet with nothing in hand: do as the buttons say. */
 static void obey(uint8_t me, uint8_t in, uint8_t press, uint8_t twice)
 {
-    Fighter *f = &du.f[me];
+    register Fighter *f = side[me];
     uint8_t ahead = f->left ? BJ_IN_LEFT : BJ_IN_RIGHT;
     uint8_t away = f->left ? BJ_IN_RIGHT : BJ_IN_LEFT;
     uint8_t kit = me == DU_YOU ? du.cfg.kit : 0;
@@ -604,7 +642,7 @@ static void obey(uint8_t me, uint8_t in, uint8_t press, uint8_t twice)
 /* A slam comes down, and the floor shakes. */
 static void shock(uint8_t me)
 {
-    Fighter *e = &du.f[!me];
+    register Fighter *e = side[!me];
 
     du.events |= DU_EV_SLAM;
     if (gap() <= SLAM_REACH && !e->safe && e->y < PX(10)) {
@@ -615,11 +653,8 @@ static void shock(uint8_t me)
 /* What is held off the floor, and what gravity does about it. */
 static void fly(uint8_t me)
 {
-    Fighter *f = &du.f[me];
+    register Fighter *f = side[me];
 
-    if (!airborne(f)) {
-        return;
-    }
     f->y += f->vy;
     if (f->move != DM_SLAM) {
         f->vy -= FALL;
@@ -643,10 +678,10 @@ static void fly(uint8_t me)
 
 static void step(uint8_t me, uint8_t in)
 {
-    Fighter *f = &du.f[me];
+    register Fighter *f = side[me];
     uint8_t press = (uint8_t)(in & ~f->in);
     uint8_t dirs = (uint8_t)(press & (BJ_IN_LEFT | BJ_IN_RIGHT));
-    uint8_t twice = 0, start, live, rest;
+    uint8_t twice = 0, start, rest;
 
     f->in = in;
     if (f->tap_age < 255) {
@@ -678,7 +713,8 @@ static void step(uint8_t me, uint8_t in)
         ++f->t;
     }
 
-    duel_timing(f->move, &start, &live, &rest);
+    start = move_start[f->move];
+    rest = (uint8_t)(start + move_live[f->move] + move_rest[f->move]);
     switch (f->move) {
     case DM_IDLE:
     case DM_WALK:
@@ -708,12 +744,12 @@ static void step(uint8_t me, uint8_t in)
                     ? (f->left ? -16 : 16) : 0;
         /* A punch that lands runs into the next one. */
         if (f->move == DM_PUNCH && f->landed == 2 && (press & BJ_IN_FIRE) &&
-            f->t >= (uint8_t)(start + live)) {
+            f->t >= (uint8_t)(rest - move_rest[DM_PUNCH])) {
             f->vx = 0;
             go(f, in & (f->left ? BJ_IN_LEFT : BJ_IN_RIGHT) ? DM_KICK
                  : in & BJ_IN_DOWN ? DM_SWEEP : DM_PUNCH);
             du.events |= DU_EV_SWING;
-        } else if (f->t >= (uint8_t)(start + live + rest)) {
+        } else if (f->t >= rest) {
             go(f, DM_IDLE);
         }
         break;
@@ -722,7 +758,7 @@ static void step(uint8_t me, uint8_t in)
         if (f->t == start) {
             launch(me, (uint8_t)(DB_PULSE + du.cfg.program));
             du.events |= DU_EV_SHOT;
-        } else if (f->t >= (uint8_t)(start + rest)) {
+        } else if (f->t >= rest) {
             go(f, DM_IDLE);
         }
         break;
@@ -730,7 +766,7 @@ static void step(uint8_t me, uint8_t in)
         f->vx = 0;
         if (f->t == start) {
             run_program();
-        } else if (f->t >= (uint8_t)(start + rest)) {
+        } else if (f->t >= rest) {
             go(f, DM_IDLE);
         }
         break;
@@ -739,7 +775,7 @@ static void step(uint8_t me, uint8_t in)
         if (f->t == start) {
             du.f[!me].slow = SLIP_STEPS;
             du.events |= DU_EV_SLIP;
-        } else if (f->t >= (uint8_t)(start + rest)) {
+        } else if (f->t >= rest) {
             go(f, DM_IDLE);
         }
         break;
@@ -788,19 +824,31 @@ static void step(uint8_t me, uint8_t in)
         break;
     }
     f->x += f->vx;
-    fly(me);
-    keep_in(f);
-    step_bolts(me);
+    if (airborne(f)) {
+        fly(me);
+    }
+    if ((uint16_t)(f->x - PX(DU_EDGE)) > PX(DU_W - 2 * DU_EDGE)) {
+        keep_in(f);
+    }
+    if (du.bolt[0].kind | du.bolt[1].kind | du.bolt[2].kind |
+        du.bolt[3].kind) {
+        step_bolts(me);
+    }
 }
 
 /* Two bodies cannot stand in one place, unless one is jumping over. */
 static void part(void)
 {
-    Fighter *a = &du.f[0], *b = &du.f[1];
-    int16_t d = (int16_t)(a->x - b->x);
-    int16_t lap = (int16_t)(PX(2 * DU_HALF) - (d < 0 ? -d : d));
-    int16_t rise = (int16_t)(a->y - b->y);
+    register Fighter *a = &du.f[0];
+    register Fighter *b = &du.f[1];
+    int16_t d = (int16_t)(du.f[0].x - du.f[1].x);
+    int16_t lap, rise;
 
+    if ((uint16_t)(d + PX(2 * DU_HALF)) >= PX(4 * DU_HALF)) {
+        return;                          /* the most likely, by far */
+    }
+    lap = (int16_t)(PX(2 * DU_HALF) - (d < 0 ? -d : d));
+    rise = (int16_t)(a->y - b->y);
     if (lap <= 0 || rise > PX(DU_LOW) || rise < PX(-DU_LOW) ||
         a->move == DM_DASH || b->move == DM_DASH || a->move == DM_DOWN ||
         b->move == DM_DOWN) {
@@ -827,23 +875,30 @@ static uint8_t plan(Fighter *f, uint8_t in, uint8_t steps)
 
 uint8_t duel_think(uint8_t me, uint8_t skill)
 {
-    Fighter *f = &du.f[me];
-    const Fighter *e = &du.f[!me];
-    uint8_t ahead = f->left ? BJ_IN_LEFT : BJ_IN_RIGHT;
-    uint8_t away = f->left ? BJ_IN_RIGHT : BJ_IN_LEFT;
-    uint8_t slack = (uint8_t)(15 - skill);        /* how late they are */
-    uint8_t wits = (uint8_t)(12 + 5 * skill);     /* of doing it right */
-    uint8_t kit = me == DU_YOU ? du.cfg.kit : 0;
-    /* the sharper ones catch on sooner */
-    uint8_t read = me == DU_SYSOP ? (uint8_t)(du.streak * skill / 8) : 0;
-    uint8_t i, start, live, rest;
-    int16_t d = gap();
+    register Fighter *f = side[me];
+    register const Fighter *e;
+    register const DuelShot *s;
+    uint8_t ahead, away, slack, wits, kit, read, i;
+    int16_t d, g;
 
     if (f->think) {
         --f->think;
         /* A button is tapped, not leaned on. */
         return (uint8_t)(f->plan & (BJ_IN_LEFT | BJ_IN_RIGHT | BJ_IN_DOWN));
     }
+    ahead = f->left ? BJ_IN_LEFT : BJ_IN_RIGHT;
+    away = f->left ? BJ_IN_RIGHT : BJ_IN_LEFT;
+    if (!can_act(f) && f->move != DM_JUMP &&
+        (f->move != DM_PUNCH || f->landed != 2)) {
+        return f->in & (away | BJ_IN_DOWN);
+    }
+    e = side[!me];
+    slack = (uint8_t)(15 - skill);                /* how late they are */
+    wits = (uint8_t)(12 + 5 * skill);             /* of doing it right */
+    kit = me == DU_YOU ? du.cfg.kit : 0;
+    /* the sharper ones catch on sooner */
+    read = me == DU_SYSOP && du.streak ? (uint8_t)(du.streak * skill / 8) : 0;
+    d = gap();
     if (f->move == DM_JUMP) {
         if (f->vy < 10 && d < 46) {
             if ((kit & DU_HAS_SLAM) && f->power >= DU_COST_SLAM &&
@@ -863,18 +918,13 @@ uint8_t duel_think(uint8_t me, uint8_t skill)
         return chance(wits) ? (uint8_t)(BJ_IN_FIRE | (below(2) ? ahead : 0))
                             : plan(f, 0, 10);
     }
-    if (!can_act(f)) {
-        return f->in & (away | BJ_IN_DOWN);
-    }
 
     /* Something is on its way. */
-    for (i = 0; i < DU_BOLTS; ++i) {
-        const DuelShot *s = &du.bolt[i];
-        int16_t g = (int16_t)((s->x - f->x) / DU_ONE);
-
+    for (i = DU_BOLTS, s = du.bolt; i; --i, ++s) {
         if (!s->kind || s->owner == me) {
             continue;
         }
+        g = (int16_t)((s->x - f->x) / DU_ONE);
         if (g < 0) {
             g = (int16_t)-g;
         }
@@ -914,9 +964,8 @@ uint8_t duel_think(uint8_t me, uint8_t skill)
     }
 
     /* They are swinging. */
-    duel_timing(e->move, &start, &live, &rest);
     if (e->move >= DM_PUNCH && e->move <= DM_FLY && d < 52 && !e->landed &&
-        e->t < start + live) {
+        e->t < move_start[e->move] + move_live[e->move]) {
         if (chance(wits)) {
             if (e->move == DM_PUNCH && read > 1 && d < 44 && below(2)) {
                 return plan(f, BJ_IN_DOWN | BJ_IN_FIRE, 1);
@@ -1165,7 +1214,7 @@ void duel_update(uint8_t held)
     }
 
     for (i = 0; i < 2; ++i) {
-        Fighter *f = &du.f[i];
+        register Fighter *f = side[i];
         uint16_t rate = du.cfg.rate[i];
 
         if (f->slow) {
@@ -1198,8 +1247,12 @@ void duel_update(uint8_t held)
     if (du.outro) {
         return;
     }
-    land_blow(DU_YOU);
-    land_blow(DU_SYSOP);
+    if (IS_BLOW(du.f[0].move)) {
+        land_blow(DU_YOU);
+    }
+    if (IS_BLOW(du.f[1].move)) {
+        land_blow(DU_SYSOP);
+    }
     if (!du.f[0].hp || !du.f[1].hp || !du.clock) {
         settle();
     }

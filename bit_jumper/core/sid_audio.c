@@ -207,10 +207,11 @@ static uint8_t song_bass[SID_SONG_STEPS];     /* the drum is in the top bits */
 static uint8_t song_lead[SID_SONG_STEPS];
 static uint8_t song_frames, song_wave1, song_wave2, song_width;
 
-static uint8_t *voice(uint8_t n)
-{
-    return &sid_regs[n * SID_VOICE_REGS];
-}
+/* By name and not by number: a 6502 has no quick way to multiply by 7. */
+static uint8_t *const voices[3] = {
+    &sid_regs[0], &sid_regs[SID_VOICE_REGS], &sid_regs[2 * SID_VOICE_REGS]
+};
+#define voice(n) (voices[n])
 
 static void set_freq(uint8_t *v, uint16_t freq)
 {

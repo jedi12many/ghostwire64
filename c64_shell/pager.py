@@ -101,7 +101,8 @@ _seat_name__mission_ui _no_hack__mission_ui _fail_text__draw_pane
 # Looked at by hand: the constant fetched just before is not what is passed.
 CHECKED = {("_runner__portrait", "_body__portrait"),
            ("_runner__portrait", "_mouth__portrait"),
-           ("_campaign_ram", "_campaign_cyber")}
+           ("_campaign_ram", "_campaign_cyber"),
+           ("_land_blow__duel", "_touches__duel")}
 LOCAL = re.compile(r"M[0-9A-F]{4}__(\w+)$")
 
 
@@ -302,8 +303,8 @@ def read_layout(prog):
             names = names[len(part):]
     rest = [n for n in prog.paged if n not in seen]
     if rest:
-        print("%d functions are not in %s: run make c64-layout" %
-              (len(rest), LAYOUT))
+        print("%d functions are not in %s: run make c64-layout (%s)" %
+              (len(rest), LAYOUT, " ".join(rest[:4])))
     at = 0
     while rest:
         part = [rest.pop(0)]

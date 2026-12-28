@@ -172,6 +172,30 @@ is from 2026-12-26:
 | Mission cam | 21 to 40 | Not measured |
 | Sys-Op fight | 34 to 47 | Not measured |
 
+## A trial for a stock C64
+
+`make c64-stock` builds `build/c64/ghostfight.crt`, the Sys-Op fight alone, for a
+C64 with no RAM expansion and no turbo (`make c64-stock-run` starts it in VICE).
+It is a test of whether the whole game could run on one. The code is in
+`c64_shell/stock/`.
+
+Measured in VICE at 1 MHz on 2026-12-28, over all five Sys-Ops with AUTORUN.SH
+fighting: 44 pictures a second (46 on NTSC), 2.3 frames at the longest. The game
+as it is for the Ultimate manages 1.1 there. What made the difference:
+
+* It draws to the screen, and only the cells that change. There is no second
+  picture to compare or copy.
+* Whatever moves over the place is drawn beforehand, once for each pixel it can
+  be at within a cell, and lies in the cartridge. So do the poses, both ways
+  round. A pose is copied to one of eleven slots when it is first wanted.
+* The cartridge is a Magic Desk one, 22 banks of 8K. It covers memory only while
+  something is being read from it, so the program has $0801 to $BFFF.
+* `core/duel.c` takes half the time it did, with the same results. That helps
+  every version.
+
+It has no saves, story or side panel. The other screens would each need the same
+treatment, and the code pages would have to run from the cartridge.
+
 ## Checked, and not
 
 Checked in VICE on both machines: loading, making a netrunner, the dash, fights,

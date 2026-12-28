@@ -478,6 +478,7 @@ page 9984
   _duel_view_tick
 page 4352
   _duel_think
+  _below__duel
 page 15616
   _earn__duel
 page 512
@@ -753,6 +754,7 @@ page 3840
 page 7424
   _part__duel
   _step_bolts__duel
+  _meet__duel
 page 2816
   _patch__draw64
 page 11008

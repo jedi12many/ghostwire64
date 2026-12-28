@@ -19,7 +19,7 @@ C64_SRCS = $(wildcard c64_shell/*.c c64_shell/*.s c64_shell/*.h c64_shell/*.py \
            c64_shell/layout.txt
 C1541   ?= c1541
 
-.PHONY: c64 c64-run c64-fast c64-layout
+.PHONY: c64 c64-run c64-fast c64-layout c64-stock c64-stock-run
 c64: $(C64)/ghostwire.d81 $(C64)/ghostwire.crt $(C64)/ghostwire.cfg
 
 $(C64)/ghostwire.cfg: c64_shell/ghostwire.cfg | $(C64)
@@ -56,6 +56,14 @@ c64-run: $(C64)/ghostwire.d81
 	x64sc $(VICE_C64)
 c64-fast: $(C64)/ghostwire.d81
 	xscpu64 $(VICE_C64)
+
+# A trial: the Sys-Op fight for a C64 with no REU and no turbo.
+c64-stock: $(C64)/ghostfight.crt
+$(C64)/ghostfight.crt: $(wildcard c64_shell/stock/*) $(C64)/duel.bin \
+                       core/duel.c core/duel.h bit_jumper/core/sid_audio.c
+	python c64_shell/stock/mkstock.py $(C64)
+c64-stock-run: $(C64)/ghostfight.crt
+	x64sc -joydev2 1 -cartcrt $(C64)/ghostfight.crt
 
 # Which functions share a page, worked out again from a recording of the game
 # playing itself. Worth doing after a change that adds or moves much code.
