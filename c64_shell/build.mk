@@ -7,6 +7,8 @@
 #   ghostwire.d81   everything, to run from a drive
 #   ghostwire.prg   the program, and ghostwire.reu, the RAM expansion's
 #                   contents, for a machine that can load those at once
+#   ghostwire.cfg   the C64 Ultimate's settings for it. The Ultimate looks for
+#                   one with the name of the disk it runs
 
 C64      = build/c64
 C64_SRCS = $(wildcard c64_shell/*.c c64_shell/*.s c64_shell/*.h c64_shell/*.py \
@@ -16,7 +18,10 @@ C64_SRCS = $(wildcard c64_shell/*.c c64_shell/*.s c64_shell/*.h c64_shell/*.py \
 C1541   ?= c1541
 
 .PHONY: c64 c64-run c64-fast c64-layout
-c64: $(C64)/ghostwire.d81
+c64: $(C64)/ghostwire.d81 $(C64)/ghostwire.cfg
+
+$(C64)/ghostwire.cfg: c64_shell/ghostwire.cfg | $(C64)
+	python -c "import shutil; shutil.copyfile('$<', '$@')"
 
 $(C64):
 	mkdir $(subst /,\,$(C64))
