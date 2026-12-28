@@ -683,8 +683,9 @@ uint16_t campaign_contract_pay(const Campaign *c, uint16_t base_pay)
     return (uint16_t)((uint32_t)base_pay * diff_pay[c->difficulty] / 100u);
 }
 
-void campaign_hack_config(Campaign *c, BitJumperConfig *cfg, uint8_t context,
-                          uint8_t sec_level, uint16_t base_pay)
+void campaign_deck_config(const Campaign *c, BitJumperConfig *cfg,
+                          uint8_t context, uint8_t sec_level,
+                          uint16_t base_pay)
 {
     static const uint8_t pace[DIFF_COUNT] = {
         BJ_PACE_EASY, BJ_PACE_NORMAL, BJ_PACE_HARD, BJ_PACE_MAX
@@ -722,6 +723,12 @@ void campaign_hack_config(Campaign *c, BitJumperConfig *cfg, uint8_t context,
     }
     cfg->sid_track_id = c->deck.sid_track;
     cfg->contract_pay = campaign_contract_pay(c, base_pay);
+}
+
+void campaign_hack_config(Campaign *c, BitJumperConfig *cfg, uint8_t context,
+                          uint8_t sec_level, uint16_t base_pay)
+{
+    campaign_deck_config(c, cfg, context, sec_level, base_pay);
     cfg->prng_seed = campaign_next_seed(c);
 }
 

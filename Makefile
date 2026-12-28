@@ -27,16 +27,16 @@ SIM65_TIGHT = cl65 -t sim65c02 -O -Cl -DGW_NO_SAVES -Icore -I$(BJ)
 PROCGEN  = core/procgen.c
 CAMPAIGN = core/campaign.c $(BJ)/bit_jumper_core.c
 HUB      = core/hub.c core/story.c core/risk.c
-MISSION  = core/mission.c core/field.c core/story_maps.c
+MISSION  = core/mission.c core/duel.c core/sysop.c core/field.c core/story_maps.c
 # The rules as the mission comparison builds them: see trace_deck_stub.c.
-TRACE_MISSION = $(PROCGEN) core/campaign.c core/hub.c $(MISSION) \
-                tests/trace_deck_stub.c tests/trace_story_stub.c \
+TRACE_MISSION = $(PROCGEN) core/campaign.c core/hub.c core/mission.c \
+                core/field.c core/story_maps.c tests/trace_deck_stub.c tests/trace_story_stub.c \
                 tests/trace_mission.c
-SCREENS  = pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c pc_shell/scene.c pc_shell/deaddrop.c pc_shell/garage.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
+SCREENS  = pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c pc_shell/duel_draw.c pc_shell/scene.c pc_shell/deaddrop.c pc_shell/garage.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
            pc_shell/savefile.c $(GFXDIR)/gfx.c $(GFXDIR)/draw_pane.c \
            $(GFXDIR)/draw_ui.c $(BJ)/sid_audio.c $(MISSION) core/talk.c
 SOUND    = $(GFXDIR)/sid_synth.c
-HEADERS  = pc_shell/hud.h pc_shell/garage.h pc_shell/scene.h pc_shell/portrait.h pc_shell/crt.h core/procgen.h core/campaign.h core/hub.h core/mission.h core/field.h \
+HEADERS  = pc_shell/hud.h pc_shell/garage.h pc_shell/scene.h pc_shell/portrait.h pc_shell/crt.h core/procgen.h core/campaign.h core/hub.h core/mission.h core/duel.h core/field.h pc_shell/duel_draw.h \
            $(BJ)/bit_jumper_core.h $(BJ)/ui_state.h $(GFXDIR)/shell.h \
            pc_shell/mission_ui.h pc_shell/ui_keys.h \
            pc_shell/savefile.h pc_shell/hub_ui.h pc_shell/title.h $(GFXDIR)/gfx.h \
@@ -57,6 +57,9 @@ build/test_campaign.exe: $(CAMPAIGN) pc_shell/savefile.c tests/test_campaign.c $
 
 build/test_mission.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/test_mission.c $(HEADERS) | build
 	$(CC) $(CFLAGS) $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/test_mission.c -o $@
+
+build/test_duel.exe: core/duel.c tests/test_duel.c $(HEADERS) | build
+	$(CC) $(CFLAGS) core/duel.c tests/test_duel.c -o $@
 
 build/test_hub.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) tests/test_hub.c $(HEADERS) | build
 	$(CC) $(CFLAGS) $(PROCGEN) $(CAMPAIGN) $(HUB) $(SCREENS) tests/test_hub.c -o $@
@@ -94,10 +97,11 @@ build/contracts.exe: $(PROCGEN) tools/contracts.c $(HEADERS) | build
 build/playthrough.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/playthrough.c tests/test_mission.c $(HEADERS) | build
 	$(CC) $(CFLAGS) $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/playthrough.c -o $@
 
-test: build/test_procgen.exe build/test_campaign.exe build/test_hub.exe \
+test: build/test_procgen.exe build/test_duel.exe build/test_campaign.exe build/test_hub.exe \
       build/test_mission.exe build/playthrough.exe
 	$(CURDIR)/build/test_procgen.exe
 	$(CURDIR)/build/test_campaign.exe
+	$(CURDIR)/build/test_duel.exe
 	$(CURDIR)/build/test_hub.exe
 	$(CURDIR)/build/test_mission.exe
 	$(CURDIR)/build/playthrough.exe
@@ -136,6 +140,13 @@ check6502: | build
 	$(CC65) -o build/mission.c64.o core/mission.c
 	$(CC65) -o build/field.c64.o core/field.c
 	$(CC65) -o build/story_maps.c64.o core/story_maps.c
+	$(CC65) -o build/sysop.c64.o core/sysop.c
+	$(CC65) -o build/duel.c64.o core/duel.c
+	$(CC) $(CFLAGS) core/duel.c tests/trace_duel.c -o build/trace_duel.exe
+	"$(CURDIR)/build/trace_duel.exe" > build/duel_pc.txt
+	$(SIM65) -o build/trace_duel.sim65 core/duel.c tests/trace_duel.c
+	sim65 build/trace_duel.sim65 > build/duel_6502.txt
+	git diff --no-index --ignore-space-at-eol build/duel_pc.txt build/duel_6502.txt
 	$(CC) $(CFLAGS) $(TRACE_MISSION) -o build/trace_mission.exe
 	"$(CURDIR)/build/trace_mission.exe" > build/mission_pc.txt
 	$(SIM65_TIGHT) -Wl -D,__STACKSIZE__=0x200 -o build/trace_mission.sim65 $(TRACE_MISSION)

@@ -704,11 +704,25 @@ static const Look *look_for(const char *name)
     return &spare;
 }
 
+static int runner_eyes(const Look *l)
+{
+    static const uint8_t glow[3] = { C_CYAN, C_LGREEN, C_LRED };
+
+    return glow[(l->head + l->hair) % 3];
+}
+
+void portrait_runner(const char *name, uint8_t *eyes, uint8_t *skin)
+{
+    const Look *l = look_for(name);
+
+    *eyes = (uint8_t)runner_eyes(l);
+    *skin = skin_of[l->skin][0];
+}
+
 /* The netrunner: a hood, a jack behind the ear and lit eyes. */
 static void runner(const Look *l, int skin, int shade)
 {
-    static const uint8_t glow[3] = { C_CYAN, C_LGREEN, C_LRED };
-    int c = glow[(l->head + l->hair) % 3];
+    int c = runner_eyes(l);
     int y, hw;
 
     body(l, C_DGREY, C_MGREY, 0);

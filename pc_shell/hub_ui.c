@@ -355,6 +355,46 @@ static int risk_info(const Campaign *c, uint8_t sec, uint8_t story)
     return risk != RISK_NONE;
 }
 
+/* Who has the system on this job, and how the deck stands up to them. marks is
+ * how far the backdoor got. 1 if there is anyone. */
+static int sysop_line(const Campaign *c, const Offer *o, uint8_t marks,
+                      char *buf, int size, int *color)
+{
+    uint8_t who = mission_sysop(o->corp, o->sec, o->seed, o->story,
+                                c->story_part);
+
+    if (!who) {
+        return 0;
+    }
+#ifdef GW_C64                           /* no fight there yet */
+    (void)marks;
+    snprintf(buf, (size_t)size, "A SYS-OP HAS THE SYSTEM.");
+    *color = C_ORANGE;
+#else
+    {
+        static const char *const odds[3] = { "GOOD", "EVEN", "BAD" };
+        static const uint8_t shade[3] = { C_LGREEN, C_YELLOW, C_LRED };
+        const char *name = DUEL_NAME[who - 1];
+        uint8_t how = mission_duel_odds(c, who, o->sec, marks);
+
+        snprintf(buf, (size_t)size, "SYS-OP %s%s %s ODDS", name,
+                 strlen(name) < 9 ? ":" : "", odds[how]);
+        *color = shade[how];
+    }
+#endif
+    return 1;
+}
+
+static void sysop_info(const Campaign *c, const Offer *o)
+{
+    char buf[COLS + 1];
+    int color;
+
+    if (sysop_line(c, o, 0, buf, sizeof buf, &color)) {
+        info(color, "%s", buf);
+    }
+}
+
 /* --- the screens ---------------------------------------------------------- */
 
 /* title.c draws this one; the rows are what the keys move through. */
@@ -416,20 +456,25 @@ static void build_options(HubApp *app, int selected)
 }
 
 /* The netrunner's starting edges, in the order the row steps through. */
-#define EDGE_RUNS "BACKDOOR AND HACK RUNS"
+#define EDGE_RUNS "BACKDOOR RUNS"
 static const struct {
     uint8_t flag;
     const char *name, *where, *perk;
     const char *brief;          /* on the netrunner's own page */
+    const char *fight;          /* and what it does to a Sys-Op */
 } edges[] = {
     { BJ_SKILL_CARRIER_STAB, "CARRIER STABILIZER", EDGE_RUNS,
-      "LONGER PLATFORMS, SO FEWER PITS", "LONGER PLATFORMS ON RUNS" },
+      "LONGER PLATFORMS, SO FEWER PITS", "LONGER PLATFORMS ON RUNS",
+      "NO DAMAGE THROUGH A GUARD" },
     { BJ_SKILL_RIG_JOCKEY, "RIG-JOCKEY", EDGE_RUNS,
-      "+40 THRUST, SO YOU FLY LONGER", "+40 THRUST ON RUNS" },
+      "+40 THRUST, SO YOU FLY LONGER", "+40 THRUST ON RUNS",
+      "POWER COMES BACK FASTER" },
     { BJ_SKILL_LATENCY, "LATENT LATENCY", EDGE_RUNS,
-      "RUNS SCROLL 10% SLOWER, SO EASIER", "RUNS SCROLL 10% SLOWER" },
+      "RUNS SCROLL 10% SLOWER, SO EASIER", "RUNS SCROLL 10% SLOWER",
+      "THE SYS-OP IS SLOWER" },
     { BJ_SKILL_BUFFER, "BIG BUFFER", "EVERY MISSION",
-      "+4 RAM, SO MORE QUICK-HACKS", "+4 RAM ON EVERY MISSION" },
+      "+4 RAM, SO MORE QUICK-HACKS", "+4 RAM ON EVERY MISSION",
+      "MORE POWER, STARTS FULL" },
 };
 #define EDGE_COUNT ((int)(sizeof edges / sizeof edges[0]))
 
@@ -456,6 +501,10 @@ static void build_create(HubApp *app, int selected)
      * picked. */
     TEXT(C_MGREY, "  YOUR PERK ON %s:", edges[edge_index(app->skill)].where);
     TEXT(C_YELLOW, "  %s", edges[edge_index(app->skill)].perk);
+#ifndef GW_C64                       /* the fight is not over there yet */
+    TEXT(C_MGREY, "  AND IN A FIGHT WITH A SYS-OP:");
+    TEXT(C_YELLOW, "  %s", edges[edge_index(app->skill)].fight);
+#endif
     add(A_DIFFICULTY, 0, C_WHITE, "DIFFICULTY  < %s >",
         difficulty_name[app->difficulty]);
     BLANK();
@@ -626,6 +675,10 @@ static void build_fixer(HubApp *app, int selected)
                  plan.room_count);
         }
         money_info(c, &o);
+        if (mission_sysop(o.corp, o.sec, o.seed, o.story, c->story_part)) {
+            menu.lines = 2;      /* the cuts are on the next page as well */
+            sysop_info(c, &o);
+        }
         if (c->job.active) {
             info(C_LGREEN, same_job(c, &o) ? "THIS IS YOUR JOB."
                                            : "YOU ALREADY HAVE A JOB.");
@@ -675,7 +728,9 @@ static void build_brief(HubApp *app)
     if (c->job.active && !same_job(c, o)) {
         TEXT(C_YELLOW, "FINISH OR DROP YOUR JOB.");
     }
-    if (menu.n < (same_job(c, o) ? 12 : 13)) {
+    if (menu.n < (same_job(c, o) ? 12 : 13) -
+                 (o->story && mission_sysop(o->corp, o->sec, o->seed,
+                                            o->story, c->story_part))) {
         BLANK();                 /* a long briefing needs the row */
     }
     if (same_job(c, o)) {
@@ -689,8 +744,10 @@ static void build_brief(HubApp *app)
 
     money_info(c, o);
     if (o->story) {
-        menu.lines = 1;          /* the briefing needs the room */
+        /* The briefing needs the room, and the finale's all of it. */
+        menu.lines = story_map(o->story, c->story_part)->rule != RULE_BOSS;
     }
+    sysop_info(c, o);
     if (!crew_count(c)) {
         info(C_LRED, "NO CREW! SEE SLICK-RICK.");
     } else {
@@ -716,6 +773,9 @@ static void build_prep(HubApp *app)
 {
     const Campaign *c = &app->c;
     uint8_t done = (c->job.intel & INTEL_DONE) != 0;
+    static Offer o;
+    char buf[COLS + 1];
+    int color;
 
     set_title(c->job.active ? "MISSION PREP" : "NO JOB");
     if (!c->job.active) {
@@ -729,6 +789,13 @@ static void build_prep(HubApp *app)
     if (c->job.story) {
         TEXT(C_YELLOW, "%s",
              story_mission(c->job.story, c->story_part)->title);
+    }
+    o.corp = c->job.corp;
+    o.sec = c->job.sec;
+    o.seed = c->job.seed;
+    o.story = c->job.story;
+    if (sysop_line(c, &o, c->job.data, buf, sizeof buf, &color)) {
+        TEXT(color, "%s", buf);
     }
     TEXT(done ? C_LGREEN : C_YELLOW, "BACKDOOR: %s", planted(c));
     if (done && c->job.data < BJ_MARKS && c->job.edge) {
@@ -807,6 +874,7 @@ typedef struct {
     int blades;                          /* swordsmen among the guards     */
     int captive;                         /* a story captive to walk out    */
     int rule;                            /* the story's special rule       */
+    int sysop;                           /* one has the last room          */
     int extraction;                      /* a paying VIP extraction        */
     int ear;                             /* the first room is always known */
     MissionDef def;
@@ -826,6 +894,8 @@ static const Site *survey(const Campaign *c)
     s.rooms = map ? map->rooms : s.def.room_count;
     s.rule = map ? map->rule : RULE_NONE;
     s.captive = s.rule == RULE_VIP;
+    s.sysop = mission_sysop(c->job.corp, c->job.sec, c->job.seed,
+                            c->job.story, c->story_part);
     s.extraction = !c->job.story && s.def.objective_type == OBJ_VIP_EXTRACT;
     s.mapped = (c->job.intel & INTEL_DONE) != 0;    /* guards, at least */
 
@@ -915,7 +985,7 @@ static void intel_twist(const Site *s)
         TEXT(C_LRED, "SWEEPERS AFTER %d TURNS.", MIS_SWEEP_TURNS);
         break;
     case RULE_UPLINK:
-        TEXT(C_YELLOW, "HOLD OUT FOR AN UPLOAD.");
+        TEXT(C_LRED, "THE SYS-OP HAS THE VAULT.");
         break;
     case RULE_BOSS:
         TEXT(C_LRED, "A MECH, THEN A DUEL.");
@@ -924,10 +994,12 @@ static void intel_twist(const Site *s)
         TEXT(C_LRED, "THE VAULT IS AIR-GAPPED.");
         break;
     case RULE_SURGE:
-        TEXT(C_LRED, "VATS HEAL THEM. CUT IT.");
+        TEXT(C_LRED, "THE SYS-OP RUNS THE VATS.");
         break;
     default:
-        if (!any) {
+        if (s->sysop) {
+            TEXT(C_LRED, "A SYS-OP IN THE LAST ROOM");
+        } else if (!any) {
             TEXT(C_MGREY, "NO SURPRISES.");
         }
         break;
@@ -1011,7 +1083,7 @@ static void build_intel(HubApp *app)
         }
     }
     if (s->blades && c->job.data >= 1) {
-        TEXT(C_LRED, "ARMORED BLADES. THEY CLOSE IN.");
+        TEXT(C_LRED, "ARMORED BLADES CLOSE IN.");
     }
     if (c->job.intel & INTEL_ALERT) {
         TEXT(C_LRED, "THEY SAW YOU: MORE GUARDS");
@@ -1629,7 +1701,9 @@ static void build_runner(HubApp *app)
     p = edge_index(c->netrunner.skill_flags);
     TEXT(C_YELLOW, "EDGE: %s", edges[p].name);
     TEXT(C_WHITE, "%s", edges[p].brief);
-    BLANK();
+#ifndef GW_C64                       /* the fight is not over there yet */
+    TEXT(C_WHITE, "%s", edges[p].fight);
+#endif
     add(A_GO, SCR_LOADOUT, C_WHITE, "DECK LOADOUT");
     add(A_DECK, 0, C_WHITE, "SWAP THE DECK");
     BACK();
@@ -3069,7 +3143,7 @@ static void draw_plain(HubApp *app, int sel)
     }
 
     if (app->screen == SCR_CREATE) {     /* the face the handle gets */
-        portrait_draw((SCREEN_W - PORTRAIT_BOX(1)) / 2, 97, app->handle,
+        portrait_draw(SCREEN_W - PORTRAIT_BOX(1) - 7, 97, app->handle,
                       FACE_RUNNER, 1, C_LBLUE, 0);
     }
     for (i = 0; i < menu.lines; ++i) {

@@ -275,7 +275,8 @@ static void pad_on_job(void)
 {
     if (mission_ui_hacking(&app.mission)) {
         if (pad(GAMEPAD_BUTTON_RIGHT_FACE_LEFT)) {
-            hub_ui_key(&app, UI_CHAR, 'a');               /* AUTORUN.SH */
+            hub_ui_key(&app, UI_CHAR,                     /* AUTORUN.SH */
+                       app.mission.view == MV_DUEL ? 'r' : 'a');
         }
         return;
     }

@@ -7,6 +7,8 @@
 #ifndef PORTRAIT_H
 #define PORTRAIT_H
 
+#include <stdint.h>
+
 #define PORTRAIT_SIZE 32
 /* The space a portrait takes, frame and all, drawn at a given scale. */
 #define PORTRAIT_BOX(scale) (PORTRAIT_SIZE * (scale) + 2)
@@ -20,6 +22,8 @@ enum PortraitKind {
 
 /* Whether a name has a face picked for it; others get one dealt. */
 int portrait_named(const char *name);
+/* What the netrunner's eyes light up, and their skin: gfx.h colors. */
+void portrait_runner(const char *name, uint8_t *eyes, uint8_t *skin);
 
 /* x, y is the frame's top left. A frame of C_RED is someone who is down.
  * chrome is a merc's campaign_cyber(), which shows; 0 for anybody else. */

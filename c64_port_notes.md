@@ -160,6 +160,9 @@ Not checked:
 
 ## Left to do
 
+- The Sys-Op fight. `core/duel.c` compiles with cc65 (13K of code, 119 bytes of
+  data) and `make check6502` compares it with the PC, but nothing draws it yet.
+  Until then each round is a run at the deck, decided by its roll, best of three.
 - In a fight, two people standing close still cover each other's names.
 - Load from the SD card straight into the REU through the Ultimate's command
   interface. For now the pages come off the disk image, or the Ultimate can be

@@ -22,7 +22,7 @@ static uint8_t pick(void)
 {
     static const uint8_t hacks[] = { DO_IFF, DO_SERVO, DO_OPTIC };
     static const uint8_t order[] = {
-        DO_CONSOLE, DO_BATTERY, DO_SPIKE, DO_JAMMER
+        DO_BATTERY, DO_SPIKE, DO_JAMMER
     };
     uint8_t i, t;
 
@@ -87,7 +87,7 @@ static void job(uint8_t n)
     static const uint8_t part[6] = { 0, 0, 1, 2, 2, 0 };
     static const uint8_t sec[6] = { 2, 8, 3, 7, 8, 10 };
     static const uint8_t corp[6] = { 0, 3, 0, 2, 3, 3 };
-    uint8_t i, level = (uint8_t)((sec[n] + 1) / 2), guard = 0;
+    uint8_t i, level = (uint8_t)((sec[n] + 1) / 2), guard = 0, rounds = 0;
 
     campaign_new(&c, "TRACE", BJ_SKILL_CARRIER_STAB,
                  (uint8_t)(n == 1 ? DIFF_HARD : DIFF_EASY),
@@ -133,15 +133,14 @@ static void job(uint8_t n)
         if (m.phase == MIS_CLEARED) {
             crack();
             mission_next_room(&m, &c);
+        } else if (mission_duel_due(&m)) {
+            /* The fight has its own comparison; here it goes every way. */
+            ++rounds;
+            printf("sysop %u ", m.sysop);
+            mission_round(&m, &c, (uint8_t)((rounds + n) % 3 != 0),
+                          (uint16_t)(rounds * 487u % 2000u));
         } else {
-            uint8_t a = pick();
-
-            if (a == DO_CONSOLE) {
-                hack(&r, BJ_CTX_LIVE_HACK);
-                mission_turn(&m, &c, a, &r);
-            } else {
-                mission_turn(&m, &c, a, 0);
-            }
+            mission_turn(&m, &c, pick());
         }
         show();
     }

@@ -17,6 +17,7 @@
 #include <stdint.h>
 
 #include "campaign.h"
+#include "duel.h"
 #include "field.h"
 #include "hub.h"
 
@@ -48,7 +49,7 @@ enum MisPhase {
 enum MisRule {
     RULE_NONE = 0,
     RULE_TIMED_SWEEP,    /* too many turns brings the reinforcements        */
-    RULE_UPLINK,         /* last room: hold while the console uploads       */
+    RULE_UPLINK,         /* last room: the Sys-Op has the console           */
     RULE_VIP,            /* last room: walk a captive out                   */
     RULE_AIRGAP,         /* last room cannot be mapped from the curb        */
     RULE_BOSS,           /* last room: the mech, then the duel              */
@@ -58,9 +59,13 @@ enum MisRule {
 #define MIS_SWEEP_TURNS   12
 #define MIS_SWEEP_TRACE   30
 #define MIS_VIP_HP        18
-#define MIS_UPLINK_TURNS  2
-#define MIS_RETRY_EDGE    3    /* on the next try, for each one denied      */
-#define MIS_RETRY_MAX     12
+/* The Sys-Op fight (duel.h), best of three. The crew holds the room between
+ * rounds, for longer the longer the last one took. */
+#define MIS_ROUNDS        2    /* to win it, or to lose it                  */
+#define MIS_HOLD_TICKS    750  /* a turn more for each of these: 15 seconds */
+#define MIS_HOLD_MAX      3
+#define MIS_SYSOP_SEC     4    /* contracts from here up may have one...    */
+#define MIS_SYSOP_ODDS    3    /* ...one in so many                         */
 #define MIS_SURGE_HEAL    3
 
 /* Hidden loot. When a room is won the best searcher standing turns it over:
@@ -105,7 +110,6 @@ enum MisAction {
     DO_IFF,              /* quick-hack: the turret fires on its owners      */
     DO_OPTIC,            /* quick-hack: blinds a human                      */
     DO_SERVO,            /* quick-hack: freezes a machine or the turret     */
-    DO_CONSOLE,          /* played at the deck: uplink, duel or vat feed    */
     DO_BATTERY,
     DO_JAMMER,
     DO_SPIKE,
@@ -135,7 +139,9 @@ enum MisEventType {
     EV_TURNCOAT,         /* the turret hits foe b for v                     */
     EV_WAVE,             /* reinforcement in slot b                         */
     EV_SWEEP,
-    EV_UPLINK,           /* the upload finished                             */
+    EV_ROOTED,           /* the Sys-Op is beaten                            */
+    EV_LOCKED_OUT,       /* or won, and the crew has to pull out            */
+    EV_ROUND,            /* a round: a = 1 to us, v = turns to hold         */
     EV_PHASE_TWO,
     EV_ROOM_CLEAR,
     EV_VAULT,            /* v = 1 siphoned, 2 carried out by the mule       */
@@ -232,9 +238,10 @@ typedef struct {
     uint8_t hearts;      /* bit n: seat n's second heart is still to beat   */
     uint8_t vip_hp;
     uint8_t vip_max;     /* 0 = nobody to rescue here                       */
-    uint8_t console;     /* this room needs the console                     */
-    uint8_t uploading;   /* turns left once it is running                   */
-    uint8_t edge;        /* off its DC, for the times it was denied         */
+    uint8_t sysop;       /* 1 + enum DuelStyle: who has this room's system  */
+    uint8_t rounds_won;  /* of the fight for it                             */
+    uint8_t rounds_lost;
+    uint8_t hold;        /* turns to the next round                         */
     uint8_t boss_phase;
     uint8_t surge;       /* the vats are still feeding this room            */
     uint8_t swept;
@@ -286,10 +293,25 @@ uint8_t mission_hack(Mission *m, const Campaign *c, uint8_t action,
                      uint8_t target);
 uint8_t mission_hack_time(const Mission *m, uint8_t action, uint8_t target);
 uint8_t mission_hack_odds(const Mission *m, const Campaign *c);  /* percent */
-/* One turn. r is the deck's result for DO_CONSOLE, else 0. */
-void mission_turn(Mission *m, Campaign *c, uint8_t action,
-                  const BitJumperResult *r);
+void mission_turn(Mission *m, Campaign *c, uint8_t action);
 void mission_next_room(Mission *m, Campaign *c);
+
+/* --- the Sys-Op ----------------------------------------------------------- */
+/* Who a job's last room has at the console: 1 + enum DuelStyle, or 0. story
+ * and part are the job's, from Offer and Campaign. */
+uint8_t mission_sysop(uint8_t corp, uint8_t sec, uint16_t seed,
+                      uint8_t story, uint8_t part);
+/* 1 when the next thing to happen is a round: no turn can be taken. */
+uint8_t mission_duel_due(const Mission *m);
+/* The round about to be fought. (This and the odds are in sysop.c.) */
+void mission_duel_config(const Mission *m, Campaign *c, DuelConfig *cfg);
+/* The same for a job not started yet, to see how it looks: enum DuelOdds.
+ * marks is how far the backdoor got. */
+uint8_t mission_duel_odds(const Campaign *c, uint8_t sysop, uint8_t sec,
+                          uint8_t marks);
+/* How it went, and the ticks it took. Two won take the system, two lost and
+ * the crew is out. */
+void mission_round(Mission *m, Campaign *c, uint8_t won, uint16_t ticks);
 
 /* The safe found in a room just won: what it costs to try, whether it can be
  * tried, and the one try. */

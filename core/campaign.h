@@ -305,9 +305,13 @@ uint8_t campaign_scale_trace(const Campaign *c, uint8_t amount);
 /* --- hacks --------------------------------------------------------------- */
 /* A contract's pay at this difficulty. base_pay is procgen's. */
 uint16_t campaign_contract_pay(const Campaign *c, uint16_t base_pay);
-/* Fill in a bit_jumper config for a job. base_pay is before difficulty. */
 /* The DC a hack must beat at this security level. */
 uint8_t campaign_node_dc(const Campaign *c, uint8_t sec_level);
+/* The deck as it stands: all of a bit_jumper config but the seed. */
+void campaign_deck_config(const Campaign *c, BitJumperConfig *cfg,
+                          uint8_t context, uint8_t sec_level,
+                          uint16_t base_pay);
+/* Fill in a bit_jumper config for a job. base_pay is before difficulty. */
 void campaign_hack_config(Campaign *c, BitJumperConfig *cfg, uint8_t context,
                           uint8_t sec_level, uint16_t base_pay);
 void campaign_apply_hack(Campaign *c, const BitJumperResult *r);

@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "gfx.h"
+#include "portrait.h"
 #include "hud.h"
 #include "sid_audio.h"
 
@@ -29,6 +30,7 @@ static const uint16_t turn_frames[MU_SPEEDS] = { 360, 200, 100, 50 };
 static const char *speed_name[MU_SPEEDS] = { "1/2X", "1X", "2X", "4X" };
 
 #define NO_CHOICE  0xFF      /* put the cursor on the top row */
+#define DUE_FRAMES 90        /* of the room, before the fight opens */
 
 uint16_t mission_ui_turn_frames(const MissionUi *u)
 {
@@ -44,7 +46,7 @@ const char *mission_ui_hack_name(uint8_t action)
 {
     return action == DO_IFF ? "IFF_FLIP"
          : action == DO_OPTIC ? "OPTIC_GLITCH"
-         : action == DO_SERVO ? "SERVO_LOCK" : "CONSOLE";
+         : "SERVO_LOCK";
 }
 
 uint8_t mission_ui_page_kind(const Tally *t, uint8_t page)
@@ -461,18 +463,6 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
     case EV_HACK_OK:
         flash(u, C_LGREEN);
         sid_audio_sfx(SID_SFX_DASH);
-        if (e->v == DO_CONSOLE) {
-            if (u->m.rule == RULE_SURGE) {
-                say(u, "VAT FEED CUT. TRACE %u%%.", c->trace);
-            } else {
-                say(u, "CONSOLE BREACHED. TRACE %u%%.", c->trace);
-                if (u->m.rule == RULE_UPLINK) {
-                    say(u, "HOLD ON ONE MORE TURN WHILE IT SENDS.");
-                }
-            }
-            effect(u, FX_HACK, WHO_CONSOLE, WHO_CONSOLE, C_LGREEN);
-            break;
-        }
         say(u, "%s ON %s: %u, IN!", mission_ui_hack_name(e->v),
             foe_called(u, e->a), e->b);
         effect(u, FX_HACK, who_target(e->a), who_target(e->a), C_LGREEN);
@@ -480,14 +470,6 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
     case EV_HACK_FAIL:
         flash(u, C_LRED);
         sid_audio_sfx(SID_SFX_GLITCH);
-        if (e->v == DO_CONSOLE) {
-            say(u, "CONSOLE DENIED. TRACE %u%%.", c->trace);
-            if (e->b) {
-                say(u, "JACK IN AGAIN: +%u ON THE NEXT ROLL.", e->b);
-            }
-            effect(u, FX_FAIL, WHO_CONSOLE, WHO_CONSOLE, C_LRED);
-            break;
-        }
         say(u, "%s ON %s: %u, DENIED", mission_ui_hack_name(e->v),
             foe_called(u, e->a), e->b);
         effect(u, FX_FAIL, who_target(e->a), who_target(e->a), C_LRED);
@@ -511,9 +493,7 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         u->x[WHO_FOE + e->b] = BJ_PANE_W - 6;
         u->y[WHO_FOE + e->b] = (int16_t)SCENE_CELL_Y(e->v);
         u->pace[WHO_FOE + e->b] = 2;
-        say(u, u->m.rule == RULE_UPLINK && !u->m.uploading
-            ? "BACKUP: %s. HACK THE CONSOLE!" : "BACKUP: %s",
-            u->names[e->b]);
+        say(u, "BACKUP: %s", u->names[e->b]);
         break;
     case EV_MOVE:
         u->at[e->a] = e->v;
@@ -548,9 +528,24 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         flash(u, C_PURPLE);
         break;
     }
-    case EV_UPLINK:
-        say(u, "UPLOAD COMPLETE");
+    case EV_ROOTED:
+        say(u, "THE SYS-OP IS BEATEN!");
+        say(u, u->m.rule == RULE_SURGE ? "THE VAT FEED IS CUT."
+                                       : "THE SYSTEM IS YOURS.");
+        effect(u, FX_HACK, WHO_CONSOLE, WHO_CONSOLE, C_LGREEN);
         flash(u, C_LGREEN);
+        break;
+    case EV_LOCKED_OUT:
+        say(u, "LOCKED OUT! THE CREW PULLS OUT.");
+        effect(u, FX_FAIL, WHO_CONSOLE, WHO_CONSOLE, C_LRED);
+        flash(u, C_LRED);
+        sid_audio_sfx(SID_SFX_GLITCH);
+        break;
+    case EV_ROUND:
+        say(u, e->a ? "ROUND TO YOU. THE SYS-OP REBOOTS."
+                    : "ROUND LOST. YOUR DECK REBOOTS.");
+        say(u, "CREW HOLDS THE DOOR: %u TURN%s.", e->v,
+            e->v > 1 ? "S" : "");
         break;
     case EV_PHASE_TWO:
         say(u, "BLACK ICE ARCHITECT ON THE LINE: SEC 10");
@@ -794,7 +789,9 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
         safe_row(u);
         row(u, CMD_SETTLE, 0, "DEBRIEF AND SETTLE UP");
     } else {
-        if (m->phase == MIS_CLEARED) {
+        if (mission_duel_due(m)) {
+            row(u, CMD_DUEL, 0, "FACE THE SYS-OP");
+        } else if (m->phase == MIS_CLEARED) {
             safe_row(u);
             row(u, CMD_NEXT, 0, "PUSH ON TO THE NEXT ROOM");
         } else {
@@ -813,14 +810,6 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
                     "%-13s%2uMU %uT %2u%%", mission_ui_hack_name(a),
                     mission_cost(m, a), mission_hack_time(m, a, u->target),
                     mission_hack_odds(m, c));
-            }
-            if (mission_can(m, c, DO_CONSOLE) && m->edge) {
-                row(u, DO_CONSOLE, 0, "JACK IN AGAIN: +%u TO ROLL", m->edge);
-            } else if (mission_can(m, c, DO_CONSOLE)) {
-                row(u, DO_CONSOLE, 0, m->rule == RULE_BOSS
-                    ? "DUEL THE ARCHITECT"
-                    : m->rule == RULE_SURGE ? "CUT THE VAT FEED"
-                                            : "JACK INTO THE CONSOLE");
             }
             if (mission_can(m, c, DO_PAYLOAD)) {
                 row(u, DO_PAYLOAD, 0,
@@ -874,12 +863,11 @@ static void point_at(MissionUi *u, int index)
 
 /* --- the clock ------------------------------------------------------------ */
 
-static void take_turn(MissionUi *u, Campaign *c, uint8_t action,
-                      const BitJumperResult *r)
+static void take_turn(MissionUi *u, Campaign *c, uint8_t action)
 {
     finish_playback(u, c);
     remember_names(u);
-    mission_turn(&u->m, c, action, r);
+    mission_turn(&u->m, c, action);
     u->shown = 0;
     u->wait = 0;
     u->frames = 0;
@@ -957,6 +945,23 @@ static void go_inside(MissionUi *u, Campaign *c)
     say(u, "PICK TARGETS, THEN RUN THE CLOCK.");
 }
 
+/* A round is over: back to the cam, and see how the crew holds out. */
+static void end_round(MissionUi *u, Campaign *c, uint8_t won, uint16_t ticks)
+{
+    finish_playback(u, c);
+    remember_names(u);
+    mission_round(&u->m, c, won, ticks);
+    u->view = MV_MENU;
+    u->tab = UI_MODE_CAM;
+    u->shown = 0;
+    u->wait = 20;
+    u->frames = 0;
+    u->paused = 0;
+    u->order = DO_WATCH;
+    u->numb = 40;
+    u->tapped = 0;
+}
+
 /* The result on screen has been read: act on it. */
 static void close_deck(MissionUi *u, Campaign *c)
 {
@@ -968,9 +973,7 @@ static void close_deck(MissionUi *u, Campaign *c)
         mission_backdoor(c, &r);
         u->done = 1;
     } else {
-        u->view = MV_MENU;
-        u->tab = UI_MODE_CAM;
-        take_turn(u, c, u->pending, &r);
+        end_round(u, c, r.ram_discount_pct != 0, MIS_HOLD_TICKS);
     }
 }
 
@@ -998,6 +1001,13 @@ static void deck_resolved(MissionUi *u)
         r->total_roll, r->target_dc, verdict[r->outcome_tier]);
 }
 
+/* The Sys-Op's programs, by BJ_SYS_*. */
+static const char *const cast[BJ_SYS_COUNT] = {
+    "", "SYS-OP > CARVE_MOAT.SYS", "SYS-OP > FIREWALL_BLK.EXE",
+    "SYS-OP > HUNTER_ICE.BIN", "SYS-OP > CLOCK_SURGE.OVR",
+    "SYS-OP > SIGNAL_INVERT.DAT"
+};
+
 static void autorun(MissionUi *u)
 {
     if (u->sh.phase == PHASE_READY && bit_jumper_autorun()) {
@@ -1008,11 +1018,6 @@ static void autorun(MissionUi *u)
 /* One 50 Hz step at the deck. */
 static void deck_tick(MissionUi *u, Campaign *c)
 {
-    static const char *cast[BJ_SYS_COUNT] = {
-        "", "SYS-OP > CARVE_MOAT.SYS", "SYS-OP > FIREWALL_BLK.EXE",
-        "SYS-OP > HUNTER_ICE.BIN", "SYS-OP > CLOCK_SURGE.OVR",
-        "SYS-OP > SIGNAL_INVERT.DAT"
-    };
     Shell *sh = &u->sh;
     int start = (u->tapped & (BJ_IN_UP | BJ_IN_FIRE)) != 0;
 
@@ -1073,6 +1078,181 @@ static void deck_tick(MissionUi *u, Campaign *c)
     u->tapped = 0;
 }
 
+/* --- the Sys-Op ----------------------------------------------------------- */
+
+#ifdef GW_C64
+
+/* Until the fight is over there too, a round of it is a run at the deck. */
+static void open_duel(MissionUi *u, Campaign *c)
+{
+    u->due = 0;
+    finish_playback(u, c);
+    open_deck(u, c, CMD_DUEL);
+}
+
+static void duel_key(MissionUi *u, int key, char ch)
+{
+    (void)u; (void)key; (void)ch;
+}
+
+static void duel_click(MissionUi *u, int px, int py)
+{
+    (void)u; (void)px; (void)py;
+}
+
+static void duel_tick(MissionUi *u, Campaign *c)
+{
+    (void)u; (void)c;
+}
+
+#else
+
+#define STICK (BJ_IN_UP | BJ_IN_DOWN | BJ_IN_LEFT | BJ_IN_RIGHT | BJ_IN_FIRE)
+
+static void open_duel(MissionUi *u, Campaign *c)
+{
+    static DuelConfig cfg;
+    DuelView *v = &u->dv;
+    uint8_t first = !u->m.rounds_won && !u->m.rounds_lost;
+    uint8_t keep = !first && v->autorun;
+
+    u->due = 0;
+    finish_playback(u, c);
+    mission_duel_config(&u->m, c, &cfg);
+    duel_init(&cfg);
+    memset(v, 0, sizeof *v);
+    snprintf(v->name, sizeof v->name, "%s", c->netrunner.handle);
+    portrait_runner(c->netrunner.handle, &v->eyes, &v->skin);
+    v->card = first;                 /* the moves, before the first round */
+    v->won = u->m.rounds_won;
+    v->lost = u->m.rounds_lost;
+    v->odds = duel_odds(&cfg);
+    v->autorun = keep && duel_autorun(1);
+    u->view = MV_DUEL;
+    u->tab = UI_MODE_HACK;
+    u->deaf = 1;
+    u->tapped = 0;
+    if (first) {
+        say(u, "%s IS ON THE LINE.", DUEL_NAME[cfg.style]);
+        say(u, "BEST OF THREE. ESC PUTS IT ON HOLD.");
+    }
+}
+
+static void toggle_autorun(MissionUi *u)
+{
+    DuelView *v = &u->dv;
+
+    if (!du.cfg.autorun || v->halt) {
+        return;
+    }
+    v->card = 0;
+    v->autorun = duel_autorun(!du.running);
+    say(u, v->autorun ? "AUTORUN.SH TAKES THE CONTROLS."
+                      : "YOU HAVE THE CONTROLS.");
+}
+
+static void duel_key(MissionUi *u, int key, char ch)
+{
+    if (key == UI_BACK) {
+        u->dv.halt = !u->dv.halt;
+    } else if (key == UI_CHAR &&
+               (ch == 'r' || ch == 'R' ||
+                (u->dv.card && (ch == 'a' || ch == 'A')))) {
+        toggle_autorun(u);
+    }
+}
+
+/* The mouse, or a finger: the hints at the foot of it hand over to AUTORUN.SH,
+ * and anywhere else is the button. */
+static void duel_click(MissionUi *u, int px, int py)
+{
+    DuelView *v = &u->dv;
+
+    if (v->halt) {
+        if (duel_view_way(py)) {
+            v->halt = (uint8_t)duel_view_way(py);
+            u->tapped |= BJ_IN_FIRE;
+        }
+    } else if (px >= 0 && px < BJ_PANE_W && py >= 0 && py < BJ_PANE_H) {
+        if (v->card ? py >= 120 && py < 134 && px >= 104 : py >= 134) {
+            toggle_autorun(u);
+        } else {
+            u->tapped |= BJ_IN_FIRE;
+        }
+    }
+}
+
+static void duel_noise(MissionUi *u)
+{
+    static const struct {
+        uint16_t events;
+        uint8_t sfx;
+    } noise[] = {                        /* the one that matters most first */
+        { DU_EV_KO | DU_EV_HIT | DU_EV_BREAK, SID_SFX_EXPLODE },
+        { DU_EV_SLAM, SID_SFX_SLAM },
+        { DU_EV_SLIP, SID_SFX_SLIP },
+        { DU_EV_BLOCK | DU_EV_CAST, SID_SFX_GLITCH },
+        { DU_EV_SHOT, SID_SFX_SHOT },
+        { DU_EV_DASH | DU_EV_SWING, SID_SFX_DASH },
+        { DU_EV_JUMP, SID_SFX_JUMP }
+    };
+    unsigned i;
+
+    for (i = 0; i < sizeof noise / sizeof noise[0]; ++i) {
+        if (du.events & noise[i].events) {
+            sid_audio_sfx(noise[i].sfx);
+            break;
+        }
+    }
+    if (du.events & DU_EV_CAST) {
+        say(u, "%s", cast[du.cast % BJ_SYS_COUNT]);
+        flash(u, C_LRED);
+    }
+}
+
+/* One 50 Hz step of the fight. */
+static void duel_tick(MissionUi *u, Campaign *c)
+{
+    DuelView *v = &u->dv;
+    uint8_t tapped = u->tapped & STICK, held = u->held & STICK;
+
+    u->tapped = 0;
+    ++v->clock;
+    if (v->halt) {
+        if (tapped & (BJ_IN_UP | BJ_IN_DOWN)) {
+            v->halt ^= 3;
+        } else if (tapped & BJ_IN_FIRE) {
+            if (v->halt == 2) {
+                u->view = MV_MENU;
+                u->tab = UI_MODE_CAM;
+                u->numb = 40;
+                take_turn(u, c, DO_ABORT);
+                finish_playback(u, c);
+            }
+            v->halt = 0;
+        }
+        return;
+    }
+    if (v->card) {
+        if (tapped & BJ_IN_FIRE) {
+            v->card = 0;
+        }
+        return;
+    }
+    if (du.running && tapped && !du.intro && !du.outro) {
+        v->autorun = duel_autorun(0);
+        say(u, "YOU HAVE THE CONTROLS.");
+    }
+    duel_update((uint8_t)(held | tapped));
+    duel_view_tick(v);
+    duel_noise(u);
+    if (du.over) {
+        end_round(u, c, du.winner == DU_YOU, du.ticks);
+    }
+}
+
+#endif
+
 /* --- acting --------------------------------------------------------------- */
 
 /* Not const, so that on the C64 it stays put while the pane reads it. */
@@ -1117,8 +1297,6 @@ static void upload(MissionUi *u, Campaign *c, uint8_t action)
             foe_called(u, u->target), turns, turns > 1 ? "S" : "");
     } else if (mission_cost(&u->m, action) > u->m.ram) {
         say(u, "NOT ENOUGH RAM YET. IT TRICKLES BACK.");
-    } else if (u->m.uploading) {
-        say(u, "YOU ARE IN THE CONSOLE. HANDS FULL.");
     } else {
         say(u, "THE DECK HAS NO THREAD FREE.");
     }
@@ -1160,9 +1338,9 @@ static void choose(MissionUi *u, Campaign *c)
         mission_next_room(&u->m, c);
         open_room(u, c);
         say(u, "NEXT ROOM: %s", mission_room_name(&u->m));
-        if (u->m.console && u->m.rule == RULE_UPLINK) {
-            say(u, "GUARDS KEEP COMING UNTIL YOU GET INTO");
-            say(u, "THE CONSOLE. JACK IN WHEN READY.");
+        if (u->m.sysop) {
+            say(u, "A SYS-OP HAS THE SYSTEM. YOU ARE");
+            say(u, "JACKED IN. BEAT THEM TO TAKE IT.");
         }
         break;
     case CMD_SETTLE:
@@ -1211,7 +1389,7 @@ static void choose(MissionUi *u, Campaign *c)
             u->confirm = 1;
         } else {
             u->confirm = 0;
-            take_turn(u, c, DO_ABORT, 0);
+            take_turn(u, c, DO_ABORT);
             finish_playback(u, c);
         }
         break;
@@ -1220,9 +1398,8 @@ static void choose(MissionUi *u, Campaign *c)
     case DO_SERVO:
         upload(u, c, cmd);
         break;
-    case DO_CONSOLE:
-        finish_playback(u, c);
-        open_deck(u, c, cmd);
+    case CMD_DUEL:
+        open_duel(u, c);
         break;
     default:                        /* a payload or gadget, next turn */
         if (cmd == DO_PAYLOAD && !mission_can(&u->m, c, cmd)) {
@@ -1364,6 +1541,14 @@ static void van_key(MissionUi *u, Campaign *c, int key, char ch)
 
 void mission_ui_key(MissionUi *u, Campaign *c, int key, char ch)
 {
+    if (u->view == MV_DUEL) {
+        duel_key(u, key, ch);
+        return;
+    }
+    /* Still hammering the button when the round ended. */
+    if (u->numb && (key == UI_OK || (key == UI_CHAR && ch == ' '))) {
+        return;
+    }
     if (u->view != MV_HACK) {
         van_key(u, c, key, ch);
         return;
@@ -1407,6 +1592,10 @@ void mission_ui_click(MissionUi *u, Campaign *c, int x, int y)
 {
     int i, px = x - PANE_X, py = y - PANE_Y;
 
+    if (u->view == MV_DUEL) {
+        duel_click(u, px, py);
+        return;
+    }
     if (u->view == MV_HACK) {
         u->tapped |= BJ_IN_FIRE;
         return;
@@ -1489,7 +1678,7 @@ void mission_ui_frame(MissionUi *u, Campaign *c, uint8_t held,
     walk(u);
 #endif
 
-    if (u->view == MV_HACK) {
+    if (u->view == MV_HACK || u->view == MV_DUEL) {
         if (u->deaf) {
             u->deaf = 0;
             tapped = 0;
@@ -1499,14 +1688,29 @@ void mission_ui_frame(MissionUi *u, Campaign *c, uint8_t held,
         u->clock = (uint8_t)(u->clock + 5);      /* five steps in six frames */
         if (u->clock >= 6) {
             u->clock = (uint8_t)(u->clock - 6);
-            deck_tick(u, c);
+            if (u->view == MV_DUEL) {
+                duel_tick(u, c);
+            } else {
+                deck_tick(u, c);
+            }
         }
         return;
+    }
+    if (u->numb) {
+        --u->numb;
     }
 
     /* Time only passes on the cam: the other pages hold it. */
     if (u->view != MV_MENU || u->tab != UI_MODE_CAM ||
-        (u->paused && u->m.phase == MIS_COMBAT)) {
+        (u->paused && u->m.phase == MIS_COMBAT &&
+         !mission_duel_due(&u->m))) {
+        return;
+    }
+    /* The Sys-Op does not wait to be asked, only for the room to be seen. */
+    if (u->shown >= u->m.events && mission_duel_due(&u->m)) {
+        if (++u->due >= DUE_FRAMES) {
+            open_duel(u, c);
+        }
         return;
     }
     /* most of the time there is only waiting to do */
@@ -1562,13 +1766,13 @@ static void play_turn(MissionUi *u, Campaign *c)
                             ? u->order : DO_WATCH;
 
         u->order = DO_WATCH;
-        take_turn(u, c, order, 0);
+        take_turn(u, c, order);
     }
 }
 
 uint8_t mission_ui_hacking(const MissionUi *u)
 {
-    return u->view == MV_HACK;
+    return u->view == MV_HACK || u->view == MV_DUEL;
 }
 
 const char *mission_ui_selected(MissionUi *u, const Campaign *c)

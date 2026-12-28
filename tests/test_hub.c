@@ -733,9 +733,21 @@ static void sit_it_out(void)
     uint16_t day = app.c.day;
     int i;
 
+    frames(60);                      /* past any hammering of the button */
     for (i = 0; i < 200 && app.mission.view != MV_TALLY; ++i) {
         if (app.mission.m.phase == MIS_CLEARED) {
             CHECK(choose("PUSH ON"));
+        } else if (app.mission.view == MV_DUEL) {
+            /* Let the deck fight, or stand there and take it. */
+            if (!du.running) {
+                press('r');
+            }
+            if (app.mission.dv.card) {
+                tap(BJ_IN_FIRE);
+            }
+            frames(3000);
+        } else if (mission_duel_due(&app.mission.m)) {
+            frames(100);
         } else if (app.mission.m.phase == MIS_COMBAT) {
             if (app.mission.paused) {
                 CHECK(choose("RUN THE CLOCK"));
@@ -860,21 +872,6 @@ static void test_the_hud(void)
     CHECK(u->tab == UI_MODE_DOSSIER && u->slot == 1);
     press('v');
 
-    /* A console is played at the deck, and the clock waits. */
-    u->paused = 1;
-    u->m.console = 1;
-    CHECK(choose("JACK INTO"));
-    CHECK(u->view == MV_HACK && u->sh.phase == PHASE_READY);
-    frames(2);
-    tap(BJ_IN_UP);
-    CHECK(u->sh.phase == PHASE_RUN);
-    for (x = 0; x < 4000 && u->sh.phase == PHASE_RUN; ++x) {
-        frames(1);
-    }
-    frames(120);
-    tap(BJ_IN_FIRE);
-    CHECK(u->view == MV_MENU && u->m.turn == 2);
-
     /* Pulling out takes two presses. */
     if (u->m.phase == MIS_COMBAT) {
         CHECK(choose("PULL THEM OUT"));
@@ -882,6 +879,129 @@ static void test_the_hud(void)
         key(UI_OK);
         CHECK(u->m.phase == MIS_LOST);
     }
+    sit_it_out();
+}
+
+/* The stick is live. */
+static void x_walks(void)
+{
+    int from = du.f[DU_YOU].x;
+
+    app.pad_held = BJ_IN_RIGHT;
+    frames(10);
+    app.pad_held = 0;
+    CHECK(du.f[DU_YOU].x > from);
+}
+
+/* Until this round is over, one way or the other. */
+static void round_out(void)
+{
+    int i;
+
+    for (i = 0; i < 4000 && app.mission.view == MV_DUEL; ++i) {
+        frames(1);
+    }
+    CHECK(app.mission.view == MV_MENU);
+}
+
+/* The Sys-Op: straight into it, both ways of playing it, the hold, and what
+ * follows a win and a loss. */
+static void test_sysop(void)
+{
+    MissionUi *u = &app.mission;
+    int i;
+
+    roll_out(23);
+    app.c.deck.autorun_tier = 3;
+    go_in();
+    u->m.sysop = 1 + DS_STROBE;
+    CHECK(mission_duel_due(&u->m) && u->paused);
+    CHECK(strstr(hub_ui_selected(&app), "FACE THE SYS-OP"));
+    press('m');
+    frames(300);
+    CHECK(u->view == MV_MENU);                   /* it waits for the cam */
+    press('v');
+    frames(50);
+    CHECK(u->view == MV_MENU);
+    frames(60);
+    CHECK(u->view == MV_DUEL && u->dv.card);     /* and no longer */
+    CHECK(mission_ui_hacking(u));
+    frames(600);
+    CHECK(u->dv.card && !du.ticks);              /* time to read the moves */
+    hub_ui_draw(&app);
+    CHECK(!hub_ui_clipped(&app));
+
+    /* On hold from here, and back. */
+    key(UI_BACK);
+    CHECK(u->dv.halt == 1);
+    hub_ui_draw(&app);
+    tap(BJ_IN_FIRE);
+    CHECK(!u->dv.halt && u->dv.card);
+    tap(BJ_IN_FIRE);
+    CHECK(!u->dv.card && !du.running);
+    frames(80);
+    CHECK(!du.intro);
+    x_walks();
+    key(UI_BACK);
+    i = du.ticks;
+    frames(300);
+    CHECK(du.ticks == i);                        /* it really is on hold */
+    key(UI_BACK);
+
+    /* The deck takes over, and hands back at a touch. */
+    press('r');
+    CHECK(du.running && u->dv.autorun);
+    frames(30);
+    tap(BJ_IN_LEFT);
+    CHECK(!du.running && !u->dv.autorun);
+    hub_ui_click(&app, PANE_X + 100, PANE_Y + 146);
+    CHECK(du.running);
+    du.f[DU_SYSOP].hp = 1;                       /* as good as won */
+    round_out();
+    if (u->m.rounds_won) {
+        CHECK(u->m.rounds_won == 1 && u->m.hold && !u->paused);
+        key(UI_OK);                              /* still hammering it */
+        CHECK(u->m.phase == MIS_COMBAT && !u->paused);
+        for (i = 0; i < 12 && u->view != MV_DUEL; ++i) {
+            hub_ui_draw(&app);
+            frames(200);
+        }
+        CHECK(u->view == MV_DUEL && !u->dv.card && u->dv.won == 1);
+        CHECK(du.running);                       /* it keeps the controls */
+        du.f[DU_SYSOP].hp = 1;
+        round_out();
+    }
+    CHECK(u->m.phase != MIS_COMBAT || u->m.hold);
+    sit_it_out();
+
+    /* Lose two and they are out, with no more to be done about it. */
+    roll_out(24);
+    go_in();
+    u->m.sysop = 1 + DS_ARCHITECT;
+    for (i = 0; i < 12 && u->m.phase == MIS_COMBAT; ++i) {
+        frames(200);
+        if (u->view == MV_DUEL) {
+            tap(BJ_IN_FIRE);
+            du.f[DU_YOU].hp = 1;
+            round_out();
+        }
+    }
+    CHECK(u->m.phase == MIS_LOST);
+    CHECK(u->m.aborted || !u->m.rounds_lost);
+    sit_it_out();
+
+    /* Pulling out from the fight itself. */
+    roll_out(25);
+    go_in();
+    u->m.sysop = 1 + DS_HIVE;
+    CHECK(choose("FACE THE SYS-OP"));
+    CHECK(u->view == MV_DUEL);
+    frames(3);
+    key(UI_BACK);
+    tap(BJ_IN_DOWN);
+    CHECK(u->dv.halt == 2);
+    tap(BJ_IN_FIRE);
+    CHECK(u->view == MV_MENU && u->m.phase == MIS_LOST && u->m.aborted);
     sit_it_out();
 }
 
@@ -1114,6 +1234,17 @@ static void test_pad(void)
     for (i = 0; i < 200 && app.mission.view != MV_TALLY; ++i) {
         if (app.mission.m.phase == MIS_CLEARED) {
             CHECK(choose("PUSH ON"));
+        } else if (app.mission.view == MV_DUEL) {
+            /* Let the deck fight, or stand there and take it. */
+            if (!du.running) {
+                press('r');
+            }
+            if (app.mission.dv.card) {
+                tap(BJ_IN_FIRE);
+            }
+            frames(3000);
+        } else if (mission_duel_due(&app.mission.m)) {
+            frames(100);
         } else if (app.mission.m.phase == MIS_COMBAT) {
             if (app.mission.paused) {
                 CHECK(choose("RUN THE CLOCK"));
@@ -1712,6 +1843,7 @@ int main(void)
     test_software();
     test_screens();
     test_mission_screens();
+    test_sysop();
     test_faces();
     test_garage();
     test_frame();

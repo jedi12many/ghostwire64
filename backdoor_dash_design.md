@@ -70,7 +70,8 @@ air-gapped room.
 
 A head start never earns a payload: that takes actually reaching the end.
 
-Story consoles inside a mission keep playing as they do today, roll and all.
+Inside a mission there is no dash: since 2026-12-28 a console is a fight with its
+Sys-Op (see the README). The backdoor's marks take health off them.
 
 ## Build order
 

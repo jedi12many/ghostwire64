@@ -11,6 +11,7 @@
 
 #include <stdint.h>
 
+#include "duel_draw.h"
 #include "mission.h"
 #include "scene.h"
 #include "shell.h"
@@ -19,6 +20,7 @@
 enum MissionView {
     MV_MENU = 0,         /* in the van, watching and giving orders          */
     MV_HACK,             /* at the deck, in the dash                        */
+    MV_DUEL,             /* and in a round with the Sys-Op                  */
     MV_TALLY             /* settled up                                      */
 };
 
@@ -29,7 +31,8 @@ enum MissionCmd {
     CMD_HOME, CMD_RUN, CMD_SPEED,
     CMD_NOTE,            /* not an order: says why there is no hack      */
     CMD_PAGE,            /* turn over the after-action ledger            */
-    CMD_CRACK            /* try the safe the crew found                  */
+    CMD_CRACK,           /* try the safe the crew found                  */
+    CMD_DUEL             /* on with the next round                       */
 };
 
 /* Anyone or anything with a place on the cam. */
@@ -125,6 +128,11 @@ typedef struct {
     uint8_t held;
     uint8_t tapped;
     uint8_t deaf;        /* ignore the press that opened the deck           */
+    uint8_t due;         /* frames the Sys-Op has been kept waiting         */
+    uint8_t numb;        /* frames left of ignoring OK, after a round       */
+#ifndef GW_C64
+    DuelView dv;
+#endif
 } MissionUi;
 
 /* Start the job on the books. */

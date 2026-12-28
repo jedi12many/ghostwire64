@@ -100,6 +100,15 @@ static void crew(Campaign *c, uint8_t level, uint8_t tier, uint8_t kit,
     c->vehicle.mods = VAN_SIGINT_DISH;
     c->deck.gear = PG_GEAR(GEAR_DECK, tier, BJ_COND_MINT);
     c->deck.roms |= (1u << ROM_OPTIC_GLITCH) | (1u << ROM_SERVO_LOCK);
+    /* The daemons a deck like this would be running by now. */
+    if (tier >= 3) {
+        c->deck.roms |= 1u << ROM_CLOCK_SLIP;
+        c->deck.daemon_slots[1] = 1;
+    }
+    if (tier >= 4) {
+        c->deck.roms |= 1u << ROM_PHASE_DASH;
+        c->deck.daemon_slots[2] = 1;
+    }
     c->netrunner.level = level;
     for (i = 0; i < 4; ++i) {
         uint8_t s = campaign_hire(c, name[i], level);
@@ -186,13 +195,47 @@ static uint8_t choose(Mission *m, const Campaign *c)
         (m->foe[1].hp || m->turret_hp)) {
         return DO_PAYLOAD;
     }
-    if (mission_can(m, c, DO_CONSOLE)) {
-        return DO_CONSOLE;
-    }
     if (m->ram < 4 && mission_can(m, c, DO_BATTERY)) {
         return DO_BATTERY;
     }
     return DO_WATCH;
+}
+
+/* How well the bot fights a Sys-Op, as AUTORUN.SH's skill: between V2 and V3,
+ * somebody who has got the hang of it. SURE_THING wins every round. */
+#define SOMEBODY    5
+#define SURE_THING  99
+static uint8_t fists = SOMEBODY;
+static struct {
+    long bouts, won, rounds, ticks, hold;
+} ring;
+
+static void fight(Mission *m, Campaign *c)
+{
+    static DuelConfig d;
+    int guard;
+
+    if (fists == SURE_THING) {
+        mission_round(m, c, 1, 1000);
+        return;
+    }
+    mission_duel_config(m, c, &d);
+    d.autorun = 1;
+    d.wits = fists;
+    duel_init(&d);
+    duel_autorun(1);
+    for (guard = 0; !du.over && guard < 9000; ++guard) {
+        duel_update(0);
+    }
+    CHECK(du.over);
+    mission_round(m, c, du.winner == DU_YOU, du.ticks);
+    ++ring.rounds;
+    ring.ticks += du.ticks;
+    ring.hold += m->hold;
+    if (!mission_duel_due(m) && !m->hold) {
+        ++ring.bouts;
+        ring.won += !m->aborted;
+    }
 }
 
 /* Runs the job to its end. Returns 1 for a win. */
@@ -242,15 +285,14 @@ static int run(Mission *m, Campaign *c, int scout)
             seen = m->room;
             ++by_place[place].rooms;
         }
+        if (mission_duel_due(m)) {
+            fight(m, c);
+            by_place[place].cleared += m->phase == MIS_WON;
+            continue;
+        }
         act = choose(m, c);
         CHECK(mission_can(m, c, act));
-        if (act == DO_CONSOLE) {
-            mission_hack_config(m, c, &cfg, BJ_CTX_LIVE_HACK);
-            r = play(&cfg);
-            mission_turn(m, c, act, &r);
-        } else {
-            mission_turn(m, c, act, 0);
-        }
+        mission_turn(m, c, act);
         CHECK(m->events <= MIS_EVENTS);
         CHECK(m->ram <= m->ram_max && c->trace <= 100);
         ++by_place[place].turns;
@@ -433,7 +475,6 @@ static void test_actions(void)
     mission_scout(&m, &c, 0);
     CHECK(!mission_can(&m, &c, DO_SERVO));           /* not owned */
     CHECK(!mission_can(&m, &c, DO_BATTERY));         /* none carried */
-    CHECK(!mission_can(&m, &c, DO_CONSOLE));
 
     /* A quick-hack holds its RAM and lands a turn later. */
     crew(&c, 3, 3, 1, 7);
@@ -448,9 +489,9 @@ static void test_actions(void)
     CHECK(mission_hack(&m, &c, DO_SERVO, t));
     CHECK(m.ram == ram - 6 && m.up[2].action == DO_SERVO);
     CHECK(!mission_hack(&m, &c, DO_SERVO, t));       /* one at a time */
-    mission_turn(&m, &c, DO_SERVO, 0);               /* not an order */
+    mission_turn(&m, &c, DO_SERVO);               /* not an order */
     CHECK(m.turn == 0);
-    mission_turn(&m, &c, DO_WATCH, 0);
+    mission_turn(&m, &c, DO_WATCH);
     CHECK(!m.up[2].action && told(&m, EV_HACK_OK) + told(&m, EV_HACK_FAIL) == 1);
     CHECK(!told(&m, EV_HACK_OK) || m.foe[t].frozen == 2);
 
@@ -467,7 +508,7 @@ static void test_actions(void)
             n.foe[t].frozen = 0;
             n.ram = n.ram_max;
             CHECK(mission_hack(&n, &d, DO_SERVO, t));
-            mission_turn(&n, &d, DO_WATCH, 0);
+            mission_turn(&n, &d, DO_WATCH);
             ok += told(&n, EV_HACK_OK);
         }
         CHECK(ok / 20 >= odds - 5 && ok / 20 <= odds + 5);
@@ -492,7 +533,7 @@ static void test_actions(void)
         int turns;
 
         for (turns = 0; turns < 6 && m.phase == MIS_COMBAT; ++turns) {
-            mission_turn(&m, &c, DO_WATCH, 0);
+            mission_turn(&m, &c, DO_WATCH);
         }
     }
     CHECK(m.phase != MIS_COMBAT && m.ram == ram);
@@ -506,12 +547,12 @@ static void test_actions(void)
     m.turret_ours = 3;
     m.turret_dmg = 8;
     hold(&m, &c);
-    mission_turn(&m, &c, DO_WATCH, 0);
+    mission_turn(&m, &c, DO_WATCH);
     CHECK(told(&m, EV_TURNCOAT) == 1 && !told(&m, EV_TURRET_HIT));
     hold(&m, &c);
-    mission_turn(&m, &c, DO_WATCH, 0);
+    mission_turn(&m, &c, DO_WATCH);
     hold(&m, &c);
-    mission_turn(&m, &c, DO_WATCH, 0);
+    mission_turn(&m, &c, DO_WATCH);
     CHECK(told(&m, EV_TURRET_DOWN) == 1 && !m.turret_hp);
 
     /* The scout's bonus rides on every quick-hack, and RAM trickles back. */
@@ -524,7 +565,7 @@ static void test_actions(void)
     CHECK(mission_hack_odds(&m, &c) == ram + 20);
     m.ram = 3;
     hold(&m, &c);
-    mission_turn(&m, &c, DO_WATCH, 0);
+    mission_turn(&m, &c, DO_WATCH);
     CHECK(m.ram == 4);
 
     crew(&c, 3, 3, 1, 8);
@@ -533,11 +574,11 @@ static void test_actions(void)
     mission_scout(&m, &c, 0);
     CHECK(!mission_can(&m, &c, DO_SPIKE));           /* none carried */
     c.items[ITEM_BREACH_SPIKE] = 1;
-    mission_turn(&m, &c, DO_SPIKE, 0);
+    mission_turn(&m, &c, DO_SPIKE);
     CHECK(c.items[ITEM_BREACH_SPIKE] == 0);
     CHECK(mission_cost(&m, DO_IFF) == 6);
 
-    mission_turn(&m, &c, DO_ABORT, 0);
+    mission_turn(&m, &c, DO_ABORT);
     CHECK(m.phase == MIS_LOST && m.aborted);
 
     /* Between rooms the wounded get a quarter back; the downed stay down.
@@ -562,7 +603,7 @@ static void test_story_rules(void)
     static Mission m;
     BitJumperResult ok;
     uint8_t i;
-    int turns, waves;
+    int turns;
 
     memset(&ok, 0, sizeof ok);
     ok.completed = 1;
@@ -585,66 +626,73 @@ static void test_story_rules(void)
             }
         }
         CHECK(!m.swept);
-        mission_turn(&m, &c, DO_WATCH, 0);
+        mission_turn(&m, &c, DO_WATCH);
     }
     CHECK(m.swept && c.trace == MIS_SWEEP_TRACE);
 
-    /* Iron Manifest: the console room is held, not cleared. */
+    /* Iron Manifest: the Sys-Op is on the line the moment they are in. */
     crew(&c, 3, 3, 0, 2);
     take_story(&c, 1, 1);
     mission_start(&m, &c);
     mission_scout(&m, &c, &ok);
+    CHECK(!m.sysop && !mission_duel_due(&m));
     m.room = 1;
     m.phase = MIS_CLEARED;
     mission_next_room(&m, &c);
-    CHECK(m.console && mission_can(&m, &c, DO_CONSOLE));
-    for (waves = 0, turns = 0; turns < 4; ++turns) {
-        for (i = 0; i < 4; ++i) {
-            c.squad[i].hp = 200;
-        }
-        mission_turn(&m, &c, DO_WATCH, 0);
-        for (i = 0; i < m.events; ++i) {
-            if (m.event[i].type == EV_WAVE) {
-                /* whoever answers the alarm works for the same people */
-                CHECK(m.foe[m.event[i].b].archetype ==
-                      story_map(1, 1)->room[2].foe[0]);
-                ++waves;
-            }
-        }
-    }
-    CHECK(m.phase == MIS_COMBAT && waves > 0);
-    /* Denied: it stays open, and each try makes the next one easier. */
+    CHECK(m.sysop == 1 + DS_BULWARK && mission_duel_due(&m));
+    CHECK(!mission_can(&m, &c, DO_WATCH) && mission_can(&m, &c, DO_ABORT));
+    turns = m.total_turns;
+    mission_turn(&m, &c, DO_WATCH);                /* nothing until then */
+    CHECK(m.total_turns == turns);
     {
-        BitJumperConfig first, next;
-        BitJumperResult no = ok;
+        static Mission kept;
+        static Campaign then;
+        DuelConfig d;
 
-        /* Easy starts low, and must not go below nothing. */
-        c.difficulty = DIFF_EASY;
-        m.edge = MIS_RETRY_MAX;
-        mission_hack_config(&m, &c, &next, BJ_CTX_LIVE_HACK);
-        CHECK(next.node_dc == 1);
-        c.difficulty = DIFF_NORMAL;
-        m.edge = 0;
-        no.ram_discount_pct = 0;
-        mission_hack_config(&m, &c, &first, BJ_CTX_LIVE_HACK);
-        for (turns = 1; turns < 8; ++turns) {
+        mission_duel_config(&m, &c, &d);
+        CHECK(d.style == DS_BULWARK && d.sec == 3 && d.hp[0] > 100);
+
+        /* A round each. The crew holds on longer after a long one. */
+        kept = m;
+        then = c;
+        mission_round(&m, &c, 1, 600);
+        CHECK(m.hold == 1 && m.rounds_won == 1 && m.phase == MIS_COMBAT);
+        CHECK(!mission_duel_due(&m) && mission_can(&m, &c, DO_WATCH));
+        mission_round(&m, &c, 1, 600);             /* not while they hold */
+        CHECK(m.rounds_won == 1);
+        mission_turn(&m, &c, DO_WATCH);
+        CHECK(mission_duel_due(&m));
+        mission_round(&m, &c, 0, 1900);
+        CHECK(m.hold == 3 && m.rounds_lost == 1);
+        for (turns = 0; m.hold; ++turns) {
             for (i = 0; i < 4; ++i) {
                 c.squad[i].hp = 200;
             }
-            c.trace = 0;
-            mission_turn(&m, &c, DO_CONSOLE, &no);
-            CHECK(!m.uploading && mission_can(&m, &c, DO_CONSOLE));
-            mission_hack_config(&m, &c, &next, BJ_CTX_LIVE_HACK);
-            CHECK(first.node_dc - next.node_dc ==
-                  (turns < 4 ? turns * MIS_RETRY_EDGE : MIS_RETRY_MAX));
-            CHECK(next.node_dc > 0);
+            for (i = 0; i < MIS_FOES; ++i) {
+                m.foe[i].hp = m.foe[i].hp ? 200 : 0;
+            }
+            mission_turn(&m, &c, DO_WATCH);
+            for (i = 0; i < m.events; ++i) {       /* and no more turn up */
+                CHECK(m.event[i].type != EV_WAVE);
+            }
         }
+        CHECK(turns == 3 && m.phase == MIS_COMBAT);
+        mission_round(&m, &c, 1, 900);
+        CHECK(m.phase == MIS_WON && !m.sysop);
+
+        /* Two lost, and that is that: out, with what they found. */
+        m = kept;
+        c = then;
+        c.trace = 0;
+        mission_round(&m, &c, 0, 100);
+        memset(m.foe, 0, sizeof m.foe);            /* nobody to hold off */
+        m.turret_hp = 0;
+        mission_turn(&m, &c, DO_WATCH);
+        CHECK(mission_duel_due(&m) && m.phase == MIS_COMBAT);
+        mission_round(&m, &c, 0, 100);
+        CHECK(m.phase == MIS_LOST && m.aborted && c.trace > 0);
+        CHECK(!mission_duel_due(&m));
     }
-    mission_turn(&m, &c, DO_CONSOLE, &ok);
-    CHECK(m.phase == MIS_COMBAT && m.uploading == 1);
-    CHECK(!mission_can(&m, &c, DO_SERVO) && mission_can(&m, &c, DO_WATCH));
-    mission_turn(&m, &c, DO_WATCH, 0);
-    CHECK(m.phase == MIS_WON);
 
     /* Vat Grown Ghosts: the captive walks out of the last room, or not. */
     crew(&c, 3, 3, 0, 3);
@@ -663,11 +711,12 @@ static void test_story_rules(void)
     take_story(&c, 2, 2);
     mission_start(&m, &c);
     mission_scout(&m, &c, 0);
-    CHECK(m.rule == RULE_SURGE && !m.surge && !mission_can(&m, &c, DO_CONSOLE));
+    CHECK(m.rule == RULE_SURGE && !m.surge && !m.sysop);
     m.room = 0;
     m.phase = MIS_CLEARED;
     mission_next_room(&m, &c);
-    CHECK(m.surge && !m.console && mission_can(&m, &c, DO_CONSOLE));
+    CHECK(m.surge && m.sysop == 1 + DS_HIVE && mission_duel_due(&m));
+    mission_round(&m, &c, 1, 100);
     for (i = 0; i < MIS_FOES; ++i) {
         if (m.foe[i].hp) {
             m.foe[i].hp = 200;
@@ -682,8 +731,8 @@ static void test_story_rules(void)
         dry = m;
         other = c;
         dry.surge = 0;
-        mission_turn(&m, &c, DO_WATCH, 0);
-        mission_turn(&dry, &other, DO_WATCH, 0);
+        mission_turn(&m, &c, DO_WATCH);
+        mission_turn(&dry, &other, DO_WATCH);
         for (i = 0; i < MIS_FOES; ++i) {
             if (dry.foe[i].hp) {
                 CHECK(m.foe[i].hp == dry.foe[i].hp + MIS_SURGE_HEAL);
@@ -695,19 +744,13 @@ static void test_story_rules(void)
         }
         CHECK(fed && heard == 1);
     }
-    {
-        BitJumperResult no = ok;
-
-        no.ram_discount_pct = 0;
-        mission_turn(&m, &c, DO_CONSOLE, &no);
-        CHECK(m.surge && mission_can(&m, &c, DO_CONSOLE));
-        mission_turn(&m, &c, DO_CONSOLE, &ok);
-        CHECK(!m.surge && !m.uploading && m.phase == MIS_COMBAT);
-        CHECK(!mission_can(&m, &c, DO_CONSOLE));
-    }
+    /* Beating the Sys-Op cuts it, and there is still the room to clear. */
+    mission_round(&m, &c, 1, 100);
+    CHECK(!m.surge && !m.sysop && m.phase == MIS_COMBAT);
+    CHECK(mission_can(&m, &c, DO_WATCH) && !mission_duel_due(&m));
     memset(m.foe, 0, sizeof m.foe);
     m.turret_hp = 0;
-    mission_turn(&m, &c, DO_WATCH, 0);
+    mission_turn(&m, &c, DO_WATCH);
     CHECK(m.phase == MIS_WON);
 
     /* Ledger Zero: nothing outside can see the cold vault. */
@@ -719,8 +762,7 @@ static void test_story_rules(void)
     m.room = 2;
     CHECK(mission_cost(&m, DO_SERVO) == 6);
 
-    /* The finale: the mech falls, then the Architect has to be beaten at the
-     * deck. */
+    /* The finale: the mech falls, then the Architect is on the line. */
     crew(&c, 5, 5, 0, 5);
     take_story(&c, 4, 0);
     mission_start(&m, &c);
@@ -728,19 +770,65 @@ static void test_story_rules(void)
     m.room = 1;
     m.phase = MIS_CLEARED;
     mission_next_room(&m, &c);
-    CHECK(!m.console && m.foe[0].max_hp > CORP_ENEMY_TABLE[6].hp);
+    CHECK(!m.sysop && m.foe[0].max_hp > CORP_ENEMY_TABLE[6].hp);
     memset(m.foe, 0, sizeof m.foe);
     m.turret_hp = 0;
-    mission_turn(&m, &c, DO_WATCH, 0);
-    CHECK(m.boss_phase && m.console && m.phase == MIS_COMBAT);
+    mission_turn(&m, &c, DO_WATCH);
+    CHECK(m.boss_phase && mission_duel_due(&m) && m.phase == MIS_COMBAT);
     {
-        BitJumperConfig cfg;
+        DuelConfig d;
 
-        mission_hack_config(&m, &c, &cfg, BJ_CTX_LIVE_HACK);
-        CHECK(cfg.sec_level == 10);
+        mission_duel_config(&m, &c, &d);
+        CHECK(d.sec == 10 && d.style == DS_ARCHITECT);
     }
-    mission_turn(&m, &c, DO_CONSOLE, &ok);
+    mission_round(&m, &c, 1, 100);
+    mission_turn(&m, &c, DO_WATCH);
+    CHECK(mission_duel_due(&m));
+    mission_round(&m, &c, 1, 100);
     CHECK(m.phase == MIS_WON);
+}
+
+/* The Sys-Ops at work on ordinary jobs. */
+static void test_sysop_jobs(void)
+{
+    static Campaign c;
+    static Mission m;
+    int i, sec, with = 0, corp;
+
+    for (sec = 1; sec < MIS_SYSOP_SEC; ++sec) {
+        for (i = 0; i < 200; ++i) {
+            CHECK(!mission_sysop(CORP_KUROGANE, (uint8_t)sec,
+                                 (uint16_t)(i * 331), 0, 0));
+        }
+    }
+    for (i = 0; i < 3000; ++i) {
+        with += mission_sysop(CORP_OMNIBANK, 6, (uint16_t)(i * 331), 0, 0) ==
+                1 + DS_AUDITOR;
+    }
+    CHECK(with > 900 && with < 1100);               /* one in three */
+    /* What the job sheet says is what is there. */
+    for (i = 0; i < 40; ++i) {
+        corp = i % CORP_COUNT;
+        crew(&c, 4, 4, 0, 9);
+        take(&c, (uint8_t)corp, 7, (uint16_t)(i * 977 + 3));
+        mission_start(&m, &c);
+        mission_scout(&m, &c, 0);
+        CHECK(!m.sysop);
+        m.room = (uint8_t)(m.def.room_count - 2);
+        m.phase = MIS_CLEARED;
+        mission_next_room(&m, &c);
+        CHECK(m.sysop == mission_sysop((uint8_t)corp, 7,
+                                       (uint16_t)(i * 977 + 3), 0, 0));
+        CHECK(!m.sysop || m.sysop == 1 + corp);
+    }
+    /* A look at the odds spends nothing and changes nothing. */
+    crew(&c, 5, 5, 0, 9);
+    i = c.seed;
+    CHECK(mission_duel_odds(&c, 1 + DS_HIVE, 5, 2) == ODDS_GOOD);
+    CHECK(c.seed == i);
+    rookies(&c, 4, 1);
+    c.difficulty = DIFF_CYBERPSYCHOSIS;
+    CHECK(mission_duel_odds(&c, 1 + DS_BULWARK, 10, 0) == ODDS_POOR);
 }
 
 /* One merc of each trade: "A" breaches, "B" is the techie, "C" the heavy,
@@ -782,7 +870,7 @@ static void test_specialists(void)
     CHECK(!m.kit && m.revives == 1);
     mission_scout(&m, &c, 0);
     c.squad[0].hp = 0;
-    mission_turn(&m, &c, DO_WATCH, 0);
+    mission_turn(&m, &c, DO_WATCH);
     for (i = 0, seen = 0; i < m.events; ++i) {
         seen += m.event[i].type == EV_REVIVE && m.event[i].b == 0 &&
                 m.event[i].v == campaign_max_hp(3) / 2;
@@ -799,7 +887,7 @@ static void test_specialists(void)
         m.foe[i].is_tech = 0;
         m.foe[i].hp = m.foe[i].max_hp = i < 2 ? 60 : 0;
     }
-    mission_turn(&m, &c, DO_WATCH, 0);
+    mission_turn(&m, &c, DO_WATCH);
     CHECK(m.frags == 1);
 
     /* No medic, no second wind. */
@@ -854,22 +942,22 @@ static void test_payloads(void)
     ready(&m, &c, PAY_BLACKOUT);
     CHECK(m.payload == PAY_BLACKOUT && mission_can(&m, &c, DO_PAYLOAD));
     ram = m.ram;
-    mission_turn(&m, &c, DO_PAYLOAD, 0);
+    mission_turn(&m, &c, DO_PAYLOAD);
     CHECK(events(&m, EV_PAYLOAD) == 1 && m.foe[0].blinded == 2 &&
           m.foe[1].blinded == 2 && !m.foe[2].blinded && m.ram >= ram);
     CHECK(!m.payload && !mission_can(&m, &c, DO_PAYLOAD));
 
     ready(&m, &c, PAY_KILLSWITCH);
-    mission_turn(&m, &c, DO_PAYLOAD, 0);
+    mission_turn(&m, &c, DO_PAYLOAD);
     CHECK(m.foe[2].frozen == 2 && !m.foe[0].frozen && m.turret_stun == 2);
 
     ready(&m, &c, PAY_TURNCOAT);
-    mission_turn(&m, &c, DO_PAYLOAD, 0);
+    mission_turn(&m, &c, DO_PAYLOAD);
     for (i = 0; i < 6 && m.phase == MIS_COMBAT; ++i) {
         for (ram = 0; ram < CAM_SQUAD_MAX; ++ram) {
             c.squad[ram].hp = campaign_max_hp(3);
         }
-        mission_turn(&m, &c, DO_WATCH, 0);
+        mission_turn(&m, &c, DO_WATCH);
     }
     CHECK(m.turret_ours > 200 && m.turret_hp);      /* no burnout */
     ready(&m, &c, PAY_TURNCOAT);
@@ -881,12 +969,12 @@ static void test_payloads(void)
     c.squad[0].hp = 0;
     c.squad[1].hp = 1;
     CHECK(mission_can(&m, &c, DO_PAYLOAD));
-    mission_turn(&m, &c, DO_PAYLOAD, 0);
+    mission_turn(&m, &c, DO_PAYLOAD);
     CHECK(events(&m, EV_REVIVE) >= 2 && events(&m, EV_PAYLOAD) == 1);
 
     ready(&m, &c, PAY_LOCKDOWN);
     m.foe[1].hp = 150;                      /* the weaker of the guards */
-    mission_turn(&m, &c, DO_PAYLOAD, 0);
+    mission_turn(&m, &c, DO_PAYLOAD);
     CHECK(events(&m, EV_SEALED) == 1 && !m.foe[1].hp && m.foe[0].hp &&
           m.locked && m.swept);
 
@@ -923,7 +1011,7 @@ static void test_driver_pay(void)
     take(&c, 0, 3, 92);
     mission_start(&m, &c);
     mission_scout(&m, &c, 0);
-    mission_turn(&m, &c, DO_ABORT, 0);
+    mission_turn(&m, &c, DO_ABORT);
     mission_settle(&m, &c, &t);
     CHECK(!t.pay && !t.driver && !t.hot);
 
@@ -932,7 +1020,7 @@ static void test_driver_pay(void)
     c.driver.traits = DRV_EXTRACT;
     mission_start(&m, &c);
     mission_scout(&m, &c, 0);
-    mission_turn(&m, &c, DO_ABORT, 0);
+    mission_turn(&m, &c, DO_ABORT);
     c.nuyen = 10000;
     mission_settle(&m, &c, &t);
     CHECK(t.hot && !t.won && t.pay == hub_pay(&c, 3) / 4 && t.fixer &&
@@ -1261,6 +1349,8 @@ static void test_risk(void)
             }
             wins = 0;
             for (g = 0; g < 100; ++g) {
+                uint16_t seed = (uint16_t)(g * 31 + 5);
+
                 if (day_one) {
                     rookies(&c, (uint8_t)n, (uint16_t)(g * 7 + 1));
                 } else {
@@ -1271,9 +1361,13 @@ static void test_risk(void)
                     }
                 }
                 c.difficulty = (uint8_t)diff;
+                /* It is about the crew: a Sys-Op has a line of its own. */
+                while (mission_sysop(0, (uint8_t)sec, seed, 0, 0)) {
+                    seed += 7;
+                }
                 take(&c, (uint8_t)(sec <= 3 ? 0 : sec <= 5 ? 1
                                    : sec <= 7 ? 2 : 3),
-                     (uint8_t)sec, (uint16_t)(g * 31 + 5));
+                     (uint8_t)sec, seed);
                 risk = hub_risk(&c, (uint8_t)sec, 0);
                 wins += run(&m, &c, 1);
             }
@@ -1544,7 +1638,7 @@ static void test_moving(void)
         mission_start(&m, &c);
         mission_scout(&m, &c, 0);
         for (turn = 0; turn < 20 && m.phase == MIS_COMBAT; ++turn) {
-            mission_turn(&m, &c, DO_WATCH, 0);
+            mission_turn(&m, &c, DO_WATCH);
             for (k = 0; k < m.events; ++k) {
                 moves += m.event[k].type == EV_MOVE;
                 chips += m.event[k].type == EV_COVER;
@@ -1619,7 +1713,7 @@ static void test_rushers(void)
         take(&c, CORP_KUROGANE, 3, 101);
         bare(&m, &c, arch[a], FIELD_CELL(11, 2));
         m.foe[0].blinded = 1;
-        mission_turn(&m, &c, DO_WATCH, 0);
+        mission_turn(&m, &c, DO_WATCH);
         CHECK(!events_of(&m, EV_FOE_HIT, 0) && !events_of(&m, EV_FOE_MISS, 0));
 
         /* let loose, they only strike somebody they are beside */
@@ -1629,7 +1723,7 @@ static void test_rushers(void)
             take(&c, CORP_KUROGANE, 3, (uint16_t)(seed * 17));
             bare(&m, &c, arch[a], FIELD_CELL(9, 2));
             for (turn = 0; turn < 6 && m.phase == MIS_COMBAT; ++turn) {
-                mission_turn(&m, &c, DO_WATCH, 0);
+                mission_turn(&m, &c, DO_WATCH);
                 if (m.phase != MIS_COMBAT) {
                     break;              /* somebody has gone to search */
                 }
@@ -1651,7 +1745,7 @@ static void test_rushers(void)
     take(&c, CORP_KUROGANE, 3, 101);
     bare(&m, &c, 0, FIELD_CELL(11, 2));
     m.foe[0].blinded = 1;
-    mission_turn(&m, &c, DO_WATCH, 0);
+    mission_turn(&m, &c, DO_WATCH);
     CHECK(events_of(&m, EV_FOE_HIT, 0) + events_of(&m, EV_FOE_MISS, 0) == 1);
 }
 
@@ -1673,7 +1767,7 @@ static void test_cover_kept(void)
     m.at[0] = FIELD_CELL(3, 2);
     CHECK(field_holds(m.ground, m.at[0], &m.at[MIS_BODY_FOE], 1));
     for (turn = 0; turn < 3; ++turn) {
-        mission_turn(&m, &c, DO_WATCH, 0);
+        mission_turn(&m, &c, DO_WATCH);
         CHECK(m.at[0] == FIELD_CELL(3, 2) ||
               m.ground[FIELD_CELL(4, 2)] != CELL_COVER);
         m.foe[0].blinded = 1;
@@ -1713,7 +1807,7 @@ static void test_lying_low(void)
     m.revives = 0;
     c.squad[0].hp = 3;
 
-    mission_turn(&m, &c, DO_WATCH, 0);
+    mission_turn(&m, &c, DO_WATCH);
     CHECK(m.hiding == 1 && events_of(&m, EV_HIDE, 0) == 1);
     CHECK(!events_of(&m, EV_SHOT, 0) && !events_of(&m, EV_MISS, 0));
     CHECK(events_of(&m, EV_SHOT, 1) + events_of(&m, EV_MISS, 1) == 1);
@@ -1723,7 +1817,7 @@ static void test_lying_low(void)
     /* nobody fitter left: they fight */
     c.squad[1].hp = 2;
     m.foe[0].blinded = 1;
-    mission_turn(&m, &c, DO_WATCH, 0);
+    mission_turn(&m, &c, DO_WATCH);
     CHECK(!m.hiding);
     CHECK(events_of(&m, EV_SHOT, 0) + events_of(&m, EV_MISS, 0) == 1);
 
@@ -1759,14 +1853,14 @@ static void test_medic_reach(void)
         m.at[3] = FIELD_CELL(0, 2);
         CHECK(m.revives == 1);
 
-        mission_turn(&m, &c, DO_WATCH, 0);
+        mission_turn(&m, &c, DO_WATCH);
         if (away == 4) {
             CHECK(c.squad[0].hp && !m.revives);
         } else {
             CHECK(!c.squad[0].hp && m.revives == 1);
             CHECK(field_dist(m.at[3], m.at[0]) == 2);
             m.foe[0].blinded = 1;
-            mission_turn(&m, &c, DO_WATCH, 0);
+            mission_turn(&m, &c, DO_WATCH);
             CHECK(c.squad[0].hp && !m.revives);
         }
     }
@@ -1788,7 +1882,7 @@ static int hits(int defending, uint8_t crew_on, uint8_t foe_on)
         memset(m.ground, crew_on, sizeof m.ground);
         m.ground[FIELD_CELL(7, 2)] = foe_on;
         m.foe[0].blinded = (uint8_t)defending;
-        mission_turn(&m, &c, DO_WATCH, 0);
+        mission_turn(&m, &c, DO_WATCH);
         for (i = 0; i < m.events; ++i) {
             n += m.event[i].type == (defending ? EV_FOE_HIT : EV_SHOT);
         }
@@ -1832,7 +1926,7 @@ static void clear_room(Mission *m, Campaign *c)
         m->foe[i].hp = 0;
     }
     m->turret_hp = 0;
-    mission_turn(m, c, DO_WATCH, 0);
+    mission_turn(m, c, DO_WATCH);
 }
 
 static int kinds_of(const Mission *m, uint8_t type)
@@ -2075,9 +2169,9 @@ static void fit(Mission *m, uint8_t which)
 }
 
 /* Seat 0 alone against a guard: shots, hits, damage dealt and taken. */
-typedef struct { long shots, hits, dealt, hurt, struck, works; } Duel;
+typedef struct { long shots, hits, dealt, hurt, struck, works; } Score;
 
-static void duel(Duel *d, int which, uint8_t arch)
+static void duel(Score *d, int which, uint8_t arch)
 {
     static Campaign c;
     static Mission m;
@@ -2093,7 +2187,7 @@ static void duel(Duel *d, int which, uint8_t arch)
         if (which < 0) {
             m.cyber[0] = 0;
         }
-        mission_turn(&m, &c, DO_WATCH, 0);
+        mission_turn(&m, &c, DO_WATCH);
         for (e = 0; e < m.events; ++e) {
             const MisEvent *v = &m.event[e];
 
@@ -2125,7 +2219,7 @@ static void test_cyberware(void)
 {
     static Campaign c;
     static Mission m;
-    Duel plain, d;
+    Score plain, d;
     int i, n;
 
     duel(&plain, -1, 0);
@@ -2153,14 +2247,14 @@ static void test_cyberware(void)
     fit(&m, CYB_HEART);
     m.foe[0].atk = 60;
     m.foe[0].dmg = 90;
-    mission_turn(&m, &c, DO_WATCH, 0);
+    mission_turn(&m, &c, DO_WATCH);
     for (i = 0; i < 5 && !events(&m, EV_CYBER); ++i) {     /* a natural 1 */
-        mission_turn(&m, &c, DO_WATCH, 0);
+        mission_turn(&m, &c, DO_WATCH);
     }
     CHECK(events_of(&m, EV_CYBER, 0) == 1 && !events(&m, EV_SEAT_DOWN));
     CHECK(c.squad[0].hp == campaign_max_hp(3) / 4 && m.phase == MIS_COMBAT);
     for (i = 0; i < 9 && m.phase == MIS_COMBAT; ++i) {
-        mission_turn(&m, &c, DO_WATCH, 0);
+        mission_turn(&m, &c, DO_WATCH);
         CHECK(!events(&m, EV_CYBER));
     }
     CHECK(m.phase == MIS_LOST);
@@ -2203,6 +2297,7 @@ int main(int argc, char **argv)
     test_scout();
     test_actions();
     test_story_rules();
+    test_sysop_jobs();
     test_specialists();
     test_payloads();
     test_driver_pay();

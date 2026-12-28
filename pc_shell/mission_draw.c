@@ -569,9 +569,9 @@ static void fixtures(const MissionUi *u)
             hud_box(x - 6, y - 6, 13, 13, color);
         }
     }
-    if (u->m.console || u->m.uploading || u->m.surge) {
+    if (u->m.sysop) {
         mission_ui_spot(u, WHO_CONSOLE, &x, &y);
-        hud_icon(PANE_X + x - 8, PANE_Y + y - 8, IC_CONSOLE, 2, C_LGREEN);
+        hud_icon(PANE_X + x - 8, PANE_Y + y - 8, IC_CONSOLE, 2, C_LRED);
     }
     if (u->m.room + 1 == u->m.def.room_count) {
         /* the vault CPU they came for */
@@ -622,10 +622,12 @@ static void name_tags(const MissionUi *u, const Campaign *c)
              SCENE_CELL_Y(u->m.stash_cell) - 11,
              u->m.stash == STASH_SAFE ? "SAFE" : "LOCKER", stash_color(u));
     }
-    if (u->m.console || u->m.uploading || u->m.surge) {
+    if (u->m.sysop) {
+        char next[12];
+
         mission_ui_spot(u, WHO_CONSOLE, &x, &y);
-        tiny(x, y + 10, u->m.uploading ? "SENDING"
-                        : u->m.surge ? "VAT FEED" : "CONSOLE", C_LGREEN);
+        snprintf(next, sizeof next, "ROUND IN %u", u->m.hold % 10u);
+        tiny(x, y + 10, u->m.hold ? next : "SYS-OP", C_LRED);
     }
 }
 
@@ -1577,8 +1579,8 @@ static void draw_deck(const MissionUi *u, const Campaign *c)
 {
     textf(0, 0, C_YELLOW, "THE DECK");
     textf(0, 24, C_WHITE, "THE DASH RUNS HERE: THE");
-    textf(0, 32, C_WHITE, "BACKDOOR, AND THE");
-    textf(0, 40, C_WHITE, "STORY CONSOLES.");
+    textf(0, 32, C_WHITE, "BACKDOOR, AND WHAT THE");
+    textf(0, 40, C_WHITE, "SYS-OP HAS FOR YOU.");
     textf(0, 56, C_WHITE, "INSIDE, PICK A TARGET ON");
     textf(0, 64, C_WHITE, "THE CAM AND UPLOAD A HACK.");
     textf(0, 80, C_LGREEN, "BACKDOOR EDGE  +%u", u->m.scout_bonus);
@@ -1644,7 +1646,7 @@ void mission_ui_draw(MissionUi *u, const Campaign *c)
     gfx_layout(LY_FRAME);
     gfx_mix(c, sizeof *c);
     gfx_take(sum);
-    if (u->view != MV_HACK) {
+    if (u->view != MV_HACK && u->view != MV_DUEL) {
         mix_pages(u, sum);
         gfx_take(page);
         gfx_mix(page, sizeof page);
@@ -1659,6 +1661,12 @@ void mission_ui_draw(MissionUi *u, const Campaign *c)
         draw_pane(&u->sh);
         return;
     }
+#ifndef GW_C64
+    if (u->view == MV_DUEL) {
+        duel_draw(&u->dv);
+        return;
+    }
+#endif
 
     if (u->view != MV_TALLY && u->tab == UI_MODE_CAM) {
         gfx_mix(&u->m.room, sizeof u->m.room);

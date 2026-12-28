@@ -110,7 +110,7 @@ Everything can be done from a gamepad:
 | LB, RB | Previous and next tab, or ledger page |
 | Y, Start | On a job: look at your target, pause |
 | LT, RT | On a job: slower, faster |
-| X | At the deck: `AUTORUN.SH` |
+| X | At the deck, and in a Sys-Op fight: `AUTORUN.SH` |
 
 A pad has no letters, so Left and Right on **Handle** pick a ready-made one.
 
@@ -245,8 +245,7 @@ the floor of the screen to the roof, with a socket to walk into.
   never carries you to the core.
 * **`AUTORUN.SH`** V1, V2 and V3 run to 25, 50 and 75%, never to the end.
 
-The game's difficulty sets the deck's pace too, on the dash and on the hacks
-during a mission:
+The game's difficulty sets the pace of the dash too:
 
 | Difficulty | Scroll | Time between Sys-Op moves |
 | :--- | :--- | :--- |
@@ -255,15 +254,60 @@ during a mission:
 | Hard | 10% faster | 16% shorter |
 | Cyberpsychosis | 20% faster | 30% shorter |
 
-You pick one edge with the netrunner, for the whole game. Three help on those
-runs and one on the job itself. Your own page (0) shows which you have:
+You pick one edge with the netrunner, for the whole game. Your own page (0) shows
+which you have:
 
-| Edge | Perk |
+| Edge | On backdoor runs | In a fight with a Sys-Op |
+| :--- | :--- | :--- |
+| Carrier Stabilizer | Longer platforms, so fewer pits | No damage through a guard |
+| Rig-Jockey | +40 thrust | Power comes back faster |
+| Latent Latency | The run scrolls 10% slower | The Sys-Op is slower |
+| Big Buffer | +4 MU of RAM, on every mission | More power, and a round starts with all of it |
+
+### The Sys-Op fight
+
+Some rooms have a Sys-Op on the line. The crew breaks in, and you go straight to
+the fight: you against them, on a grid, best of three rounds of 40 seconds. Win
+and the room is yours. Lose and the crew pulls out, and the job is over. There is
+no roll.
+
+You meet one in Iron Manifest, Glass Signal and Doctor Thorne's Lab, in the last
+room of about one contract in three from SEC 4 up, and in the finale. The
+contract, Mission Prep and the fixer's list say who it is and how your deck
+stands up to them: good, even or bad odds.
+
+| Sys-Op | Works for | Known for |
+| :--- | :--- | :--- |
+| Bulwark | Kurogane | Sliding firewalls to shoot or jump |
+| Strobe | Aether-Synth | Overclocks, and crosses your left and right |
+| Hive | Vanguard | ICE bots that hunt you |
+| Auditor | Omni-Bank | Opens the floor under you |
+| The Architect | The finale | All of it |
+
+| Move | Keys |
 | :--- | :--- |
-| Carrier Stabilizer | Longer platforms, so fewer pits |
-| Rig-Jockey | +40 thrust |
-| Latent Latency | The run scrolls 10% slower |
-| Big Buffer | +4 MU of RAM on every mission |
+| Guard | Hold away from them (and down, against a sweep) |
+| Punch, kick, sweep | Fire, toward and Fire, down and Fire |
+| Jump kick | Up, then Fire |
+| The attack program | Away and Fire: Pulse is quick, Pierce breaks firewalls, Arc is hard to jump |
+| `GROUND_SLAM` | Down and Fire in the air |
+| `PHASE_DASH` | Toward, twice: goes through them, and hurts |
+| `CLOCK_SLIP` | Away, twice: slows them down |
+| Hand over to `AUTORUN.SH` | R, pad X, or a click on the hint; any move takes it back |
+| Hold, or pull out | Esc |
+
+Fire is Space, F or Enter. The shot and the last three use power, the thin bar.
+
+* **The deck is your fighter.** Its tier and condition are your health, the CPU
+  your damage, and the RAM on board your power. A daemon has to be loaded.
+* **The backdoor counts.** Each mark of data takes 5% off the Sys-Op's health.
+* **Between rounds** the crew holds the door for one to three turns, longer after
+  a long round, so a slow win costs them blood.
+* **`AUTORUN.SH`** fights with the same deck and can lose. V2 and V3 are smarter.
+* **They learn.** Hit them the same way over and over and they see it coming.
+
+The rules are in `core/duel.c` and the picture in `pc_shell/duel_draw.c`. Both
+sides run on one brain, which presses the same buttons as you.
 
 ### Payloads
 
@@ -335,12 +379,6 @@ to each target. Bosses take a turn longer. RAM comes back at 1 MU a turn, or 2
 with a tier 3 deck. A new netrunner starts with `IFF_FLIP` only, which needs a
 turret; buy the other two at Patch's Stall.
 
-Story consoles are played on the same bus, with the d20 check they always had,
-and the clock waits while you do. Where a console has to be held, in Iron
-Manifest and Glass Signal, guards keep coming until a hack gets in and has a
-turn to send. Being denied is not the end of it: jack in again, with +3 on the
-roll for each time it turned you away.
-
 | On the job | Keys | Mouse |
 | :--- | :--- | :--- |
 | Change target | Left, Right (or A, D) | Click a defender |
@@ -357,14 +395,14 @@ page is up.
 
 On the cam, everyone is a dot with a name, and you watch them cross the room:
 in through the door, up to cover, and out the far side when it is clear. Only
-turrets, bosses, the console and the vault get icons. Damage numbers, splinters,
+turrets, bosses, the Sys-Op's console and the vault get icons. Damage numbers, splinters,
 casings and scorch marks show where the fight has been.
 
 At the deck, Up jacks in, Esc backs out before you jack in (and jacks out
 after), and A runs `AUTORUN.SH`. Some story missions have a rule of their own, in
-the last room: a time limit, a console to hold, a captive to walk out, vats that
-heal the defenders until you cut the feed, an air-gapped vault, and a two-phase
-boss.
+the last room: a time limit, a Sys-Op to beat, a captive to walk out, vats that
+heal the defenders until the Sys-Op who runs them is beaten, an air-gapped vault,
+and a mech with the Architect behind it.
 
 ### Hidden loot
 
@@ -431,9 +469,10 @@ toward each fixer's trust.
 how often the fight goes to each of the twelve places and how hard each one is.
 
 On NORMAL, a crew of four
-geared to the job's security level wins 99 to 100 times in 100, which is
+geared to the job's security level wins 94 to 100 times in 100, which is
 easier than the design's 75 to 85. With gear a tier behind, it wins far less
-often from SEC 3 up. Holding matched gear to the design's figure made HARD and
+often from SEC 3 up. The bot fights Sys-Ops itself, about as well as somebody who
+has got the hang of it: between `AUTORUN.SH` V2 and V3. Holding matched gear to the design's figure made HARD and
 above nearly unwinnable, so this is a middle setting. The knobs are at the top of
 `core/mission.c`. The warning on jobs too hard for a
 crew (`core/risk.c`) comes from a table of the bot's results, and `test_mission`
@@ -445,14 +484,19 @@ fails if a change to the fighting leaves it behind.
 won, 200 times on each difficulty. It takes a job when its crew's level and gear
 tier add up to the security level, so it is a brisk player and not a careful one.
 It works for whichever fixer's story is next, and calls people back from its
-phone before hiring strangers. It never waits for anyone who is laid up.
+phone before hiring strangers. It buys the daemons its deck can run, and while a
+better deck is to be had it leaves jobs with bad odds against the Sys-Op. It never waits for anyone who is laid up.
 
 | Difficulty | Finished | Jobs won | Days to finish | Story missions it loses most |
 | :--- | :--- | :--- | :--- | :--- |
-| Easy | 100% | 99% | 26 | None |
-| Normal | 100% | 98% | 28 | Iron Manifest 1%, Pier Zero Burn 1% |
-| Hard | 100% | 93% | 31 | Iron Manifest 14%, Pier Zero Burn 10%, the finale 10% |
-| Cyberpsychosis | 100% | 77% | 47 | Iron Manifest 50%, Pier Zero Burn 49%, the finale 32% |
+| Easy | 100% | 99% | 27 | None |
+| Normal | 100% | 95% | 32 | Doctor Thorne's Lab 30%, the finale 20% |
+| Hard | 100% | 89% | 35 | The finale 51%, Doctor Thorne's Lab 27%, Iron Manifest 15% |
+| Cyberpsychosis | 100% | 71% | 68 | The finale 84%, Iron Manifest 68%, Pier Zero Burn 48% |
+
+Leaving every fight to `AUTORUN.SH` works too. On Normal, V1 finishes in 38 days,
+V2 in 33 and V3 in 30. On Cyberpsychosis V1 needs about 200, and one campaign in
+twenty runs past 600.
 
 The bot's dash reaches the core one time in seven and gets past halfway most of
 the others; a real player's numbers will differ. The campaign is easier than the
@@ -460,8 +504,9 @@ five-act one was (the bot won 74% of jobs on Hard then). Hidden loot made it
 easier again, most on Cyberpsychosis (from 60 days to 50), and strangers kept
 below your own level took that back (59 days). A week laid up, where it was two
 jobs, made it 67 for a crew that never waits; one that always does wins more
-of its jobs and takes far longer. The crew's cyberware brings it down to 49,
-and easier console retries to 47. Going broke costs nothing beyond what you have:
+of its jobs and takes far longer. The crew's cyberware and easier console retries
+brought it down to 47, and the Sys-Op fight, which can lose you the job, puts it
+at 68. Going broke costs nothing beyond what you have:
 the medics take it and you can still work.
 
 Some rooms in the story sites have fewer guards or turrets than the fixer bible
@@ -524,7 +569,8 @@ How it differs from the Windows version:
 
 - The page sizes the picture, so there is no window option, and no Quit.
 - Saves are kept by the browser (`pc_shell/web.c`), one game to a browser.
-- On a touch screen there are buttons under the picture.
+- On a touch screen there are buttons under the picture. In a Sys-Op fight OK is
+  Fire, and tapping the hint at the bottom hands over to `AUTORUN.SH`.
 
 The page itself, with the instructions for players, is `web/shell.html`.
 

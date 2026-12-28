@@ -104,7 +104,7 @@ static int upgrade(Campaign *c)
             best_seat = s;
         }
     }
-    if (campaign_deck_tier(c) < tier) {
+    if (campaign_deck_tier(c) <= tier && campaign_deck_tier(c) < 5) {
         tier = campaign_deck_tier(c);
         best_kind = GEAR_DECK;
     }
@@ -151,7 +151,9 @@ static void shop(Campaign *c)
         const Software *s = &HUB_STOCK[i];
 
         if (s->kind == SOFT_ROM && !hub_owns(c, i) &&
-            (s->id == ROM_OPTIC_GLITCH || s->id == ROM_SERVO_LOCK) &&
+            (s->id == ROM_OPTIC_GLITCH || s->id == ROM_SERVO_LOCK ||
+             (s->id == ROM_CLOCK_SLIP && campaign_deck_tier(c) >= 2) ||
+             (s->id == ROM_PHASE_DASH && campaign_deck_tier(c) >= 4)) &&
             c->nuyen >= s->price + RESERVE) {
             hub_buy_software(c, i);
         }
@@ -192,6 +194,17 @@ static uint8_t strength(const Campaign *c)
     return (uint8_t)(s < 1 ? 1 : s);
 }
 
+/* Bad odds against the Sys-Op, as the job sheet says. No deck beats the best
+ * one, so with that there is nothing to wait for. */
+static int outclassed(const Campaign *c, const Offer *o)
+{
+    uint8_t who = mission_sysop(o->corp, o->sec, o->seed, o->story,
+                                c->story_part);
+
+    return who && campaign_deck_tier(c) < 5 &&
+           mission_duel_odds(c, who, o->sec, 0) == ODDS_POOR;
+}
+
 /* 0 when there is nothing worth taking today. */
 static int pick_job(Campaign *c, int nerve, Offer *out)
 {
@@ -202,7 +215,7 @@ static int pick_job(Campaign *c, int nerve, Offer *out)
 
     uint8_t next = c->story_done, wanted;
 
-    if (hub_story_offer(c, &o) && o.sec <= limit) {
+    if (hub_story_offer(c, &o) && o.sec <= limit && !outclassed(c, &o)) {
         *out = o;
         return 1;
     }
@@ -210,7 +223,7 @@ static int pick_job(Campaign *c, int nerve, Offer *out)
     wanted = next < CAM_BROKERS && c->trust[next] < campaign_fixer_needs(next)
         ? next : CAM_BROKERS;
     for (i = 0; i < HUB_OFFERS; ++i) {
-        if (!hub_offer(c, i, &o)) {
+        if (!hub_offer(c, i, &o) || outclassed(c, &o)) {
             continue;
         }
         if (o.fixer == wanted && o.sec <= limit) {

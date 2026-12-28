@@ -264,12 +264,13 @@ static void crowd(const Mission *m, const Campaign *c, uint8_t mover)
     if (m->turret_max) {
         taken[MIS_TURRET_CELL] = 1;
     }
-    if (m->rule == RULE_UPLINK || m->rule == RULE_BOSS) {
-        if (m->room + 1 == m->def.room_count) {
-            taken[MIS_CONSOLE_CELL] = 1;
-        }
+    if (m->sysop) {
+        taken[MIS_CONSOLE_CELL] = 1;
     }
     if (m->room + 1 == m->def.room_count) {
+        if (m->rule == RULE_BOSS) {        /* and before it is needed */
+            taken[MIS_CONSOLE_CELL] = 1;
+        }
         taken[MIS_VAULT_CELL] = 1;
     }
     if (mover != MIS_NONE) {
@@ -467,9 +468,9 @@ static void enter_room(Mission *m, const Campaign *c)
     m->turret_stun = 0;
     m->turret_ours = 0;
     memset(m->up, 0, sizeof m->up);
-    m->uploading = 0;
-    m->edge = 0;
-    m->console = 0;
+    m->sysop = 0;
+    m->rounds_won = m->rounds_lost = 0;
+    m->hold = 0;
     m->boss_phase = 0;
     m->surge = 0;
     m->vip_hp = 0;
@@ -529,8 +530,10 @@ static void enter_room(Mission *m, const Campaign *c)
         ? turret_hp_for(c, m->def.corp_id, m->def.sec_level) : 0;
     m->turret_hp = m->turret_max;
 
-    if (final && m->rule == RULE_UPLINK) {
-        m->console = 1;
+    /* The Architect waits until the mech is down. */
+    if (final && m->rule != RULE_BOSS) {
+        m->sysop = mission_sysop(m->def.corp_id, m->def.sec_level,
+                                 m->def.seed, m->story, m->part);
     }
     if (final && m->rule == RULE_SURGE) {
         m->surge = 1;
@@ -648,10 +651,10 @@ void mission_backdoor(Campaign *c, const BitJumperResult *r)
     c->job.payload = PAY_NONE;
 }
 
-/* The level of the hack in hand: the job's, or a story console's. */
+/* The level of the hack in hand: the job's, or the Architect's. */
 static uint8_t hack_sec(const Mission *m)
 {
-    if (m->phase != MIS_SCOUT && m->console && m->rule == RULE_BOSS) {
+    if (m->sysop == 1 + DS_ARCHITECT) {
         return 10;
     }
     return m->def.sec_level;
@@ -664,11 +667,6 @@ void mission_hack_config(const Mission *m, Campaign *c, BitJumperConfig *cfg,
 
     campaign_hack_config(c, cfg, context, sec, procgen_base_pay(sec));
     cfg->heat_pct = c->trace;
-    /* Each try at an uplink leaves the lock weaker for the next. */
-    if (context == BJ_CTX_LIVE_HACK) {
-        cfg->node_dc = cfg->node_dc > m->edge
-            ? (uint8_t)(cfg->node_dc - m->edge) : 1;
-    }
     if (m->spoofed) {
         cfg->has_no_entanglements = 0;       /* good for one job only */
     }
@@ -687,6 +685,30 @@ static void apply_hack(Mission *m, Campaign *c, const BitJumperResult *r)
     if (r->entanglement_used) {
         m->spoofed = 1;
     }
+}
+
+/* --- the Sys-Op ----------------------------------------------------------- */
+
+uint8_t mission_sysop(uint8_t corp, uint8_t sec, uint16_t seed,
+                      uint8_t story, uint8_t part)
+{
+    if (story) {
+        uint8_t rule = story_map(story, part)->rule;
+
+        return rule == RULE_BOSS ? 1 + DS_ARCHITECT
+             : rule == RULE_UPLINK || rule == RULE_SURGE
+                   ? (uint8_t)(1 + corp) : 0;
+    }
+    if (sec < MIS_SYSOP_SEC ||
+        (uint8_t)((uint16_t)(seed * 40503u) >> 8) % MIS_SYSOP_ODDS) {
+        return 0;
+    }
+    return (uint8_t)(1 + corp);
+}
+
+uint8_t mission_duel_due(const Mission *m)
+{
+    return m->phase == MIS_COMBAT && m->sysop && !m->hold;
 }
 
 void mission_scout(Mission *m, Campaign *c, const BitJumperResult *r)
@@ -774,8 +796,8 @@ uint8_t mission_can_hack(const Mission *m, const Campaign *c, uint8_t action,
 {
     const Foe *f;
 
-    /* Jacked into the console, the netrunner can do nothing else. */
-    if (m->phase != MIS_COMBAT || m->uploading ||
+    /* With the Sys-Op on the line, the netrunner can do nothing else. */
+    if (m->phase != MIS_COMBAT || mission_duel_due(m) ||
         !mission_is_quickhack(action) || target > MIS_TGT_TURRET ||
         mission_cost(m, action) > m->ram || free_slot(m, target) == MIS_NONE) {
         return 0;
@@ -944,7 +966,7 @@ uint8_t mission_can(const Mission *m, const Campaign *c, uint8_t action)
     if (action == DO_ABORT) {
         return m->phase == MIS_COMBAT || m->phase == MIS_CLEARED;
     }
-    if (m->phase != MIS_COMBAT) {
+    if (m->phase != MIS_COMBAT || mission_duel_due(m)) {
         return 0;
     }
     if (action == DO_WATCH) {
@@ -958,16 +980,9 @@ uint8_t mission_can(const Mission *m, const Campaign *c, uint8_t action)
         }
         return 0;
     }
-    /* It is already in place: an upload in progress does not stop it. */
-    if (action == DO_PAYLOAD) {
-        return payload_can(m, c);
-    }
-    if (m->uploading) {
-        return 0;
-    }
     switch (action) {
-    case DO_CONSOLE:
-        return m->console || m->surge;
+    case DO_PAYLOAD:
+        return payload_can(m, c);
     case DO_BATTERY:
         return c->items[ITEM_RAM_BATTERY] && m->ram < m->ram_max;
     case DO_JAMMER:
@@ -1739,8 +1754,7 @@ static void land(Mission *m, Campaign *c, Upload *u)
     }
 }
 
-static void netrunner_turn(Mission *m, Campaign *c, uint8_t action,
-                           const BitJumperResult *r)
+static void netrunner_turn(Mission *m, Campaign *c, uint8_t action)
 {
     uint8_t i;
 
@@ -1751,26 +1765,6 @@ static void netrunner_turn(Mission *m, Campaign *c, uint8_t action,
     }
 
     switch (action) {
-    case DO_CONSOLE:
-        if (!r) {
-            return;
-        }
-        apply_hack(m, c, r);
-        if (!r->ram_discount_pct) {
-            if (m->rule == RULE_UPLINK && m->edge < MIS_RETRY_MAX) {
-                m->edge += MIS_RETRY_EDGE;
-            }
-            say(m, EV_HACK_FAIL, 0, m->edge, action);
-            return;
-        }
-        say(m, EV_HACK_OK, 0, 0, action);
-        if (m->surge) {
-            m->surge = 0;                /* the feed is cut */
-            break;
-        }
-        /* The broadcast takes time to send; the duel ends on the spot. */
-        m->uploading = m->rule == RULE_BOSS ? 1 : MIS_UPLINK_TURNS;
-        break;
     case DO_BATTERY:
         --c->items[ITEM_RAM_BATTERY];
         give_ram(m, BATTERY_MU);
@@ -1976,8 +1970,7 @@ static void medic_turn(Mission *m, Campaign *c)
     stand_up(m, c, down);
 }
 
-void mission_turn(Mission *m, Campaign *c, uint8_t action,
-                  const BitJumperResult *r)
+void mission_turn(Mission *m, Campaign *c, uint8_t action)
 {
     uint8_t i;
 
@@ -1999,7 +1992,7 @@ void mission_turn(Mission *m, Campaign *c, uint8_t action,
         ++m->total_turns;
     }
 
-    netrunner_turn(m, c, action, r);
+    netrunner_turn(m, c, action);
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         if (seat_up(c, i)) {
             merc_turn(m, c, i);
@@ -2070,14 +2063,11 @@ void mission_turn(Mission *m, Campaign *c, uint8_t action,
         return;
     }
 
-    if (m->console) {
-        if (m->uploading && !--m->uploading) {
-            say(m, EV_UPLINK, 0, 0, 0);
-            end_room(m, c);              /* the rest break and run */
-        } else if (!(m->turn & 1) && !m->locked) {
-            /* The duel calls sentries; an upload draws the room's own. */
-            reinforce(m, c, m->rule == RULE_BOSS ? ARCH_BIPEDAL
-                      : story_map(m->story, m->part)->room[m->room].foe[0]);
+    /* Holding the door. With nobody left to hold it from, on with it. */
+    if (m->sysop) {
+        --m->hold;
+        if (!foe_count(m) && !m->turret_hp) {
+            m->hold = 0;
         }
         return;
     }
@@ -2087,7 +2077,7 @@ void mission_turn(Mission *m, Campaign *c, uint8_t action,
             m->room + 1 == m->def.room_count) {
             /* The Architect takes over the floor. */
             m->boss_phase = 1;
-            m->console = 1;
+            m->sysop = 1 + DS_ARCHITECT;
             say(m, EV_PHASE_TWO, 0, 0, 0);
             reinforce(m, c, ARCH_BIPEDAL);
             reinforce(m, c, ARCH_BIPEDAL);
@@ -2095,6 +2085,49 @@ void mission_turn(Mission *m, Campaign *c, uint8_t action,
         }
         end_room(m, c);
     }
+}
+
+void mission_round(Mission *m, Campaign *c, uint8_t won, uint16_t ticks)
+{
+    uint8_t turns = 1;
+
+    if (!mission_duel_due(m)) {
+        return;
+    }
+    m->events = 0;
+    if (won) {
+        ++m->rounds_won;
+    } else {
+        ++m->rounds_lost;
+    }
+    if (m->rounds_won >= MIS_ROUNDS) {
+        say(m, EV_ROOTED, 0, 0, 0);
+        m->sysop = 0;
+        if (m->surge) {
+            m->surge = 0;                /* the feed is cut */
+            if (foe_count(m) || m->turret_hp) {
+                return;
+            }
+        }
+        end_room(m, c);                  /* the rest break and run */
+        return;
+    }
+    if (m->rounds_lost >= MIS_ROUNDS) {
+        add_trace(c, campaign_scale_trace(c, c->deck.safe_trace
+                                                 ? BJ_TRACE_SAFE
+                                                 : BJ_TRACE_WIPEOUT));
+        cancel_uploads(m);
+        m->aborted = 1;
+        m->phase = MIS_LOST;
+        say(m, EV_LOCKED_OUT, 0, 0, 0);
+        return;
+    }
+    while (ticks >= MIS_HOLD_TICKS && turns < MIS_HOLD_MAX) {
+        ticks = (uint16_t)(ticks - MIS_HOLD_TICKS);
+        ++turns;
+    }
+    m->hold = turns;
+    say(m, EV_ROUND, won != 0, 0, turns);
 }
 
 void mission_next_room(Mission *m, Campaign *c)
