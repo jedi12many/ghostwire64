@@ -4,6 +4,8 @@
 # It is the PC's game: core/ and the screens in pc_shell/, compiled for the
 # 6502 and cut into pages that live in a RAM expansion (see pager.py). Out come,
 # in build/c64:
+#   ghostwire.crt   everything as a cartridge, which starts far sooner. It
+#                   needs the REU too, and a disk in the drive to save on
 #   ghostwire.d81   everything, to run from a drive
 #   ghostwire.prg   the program, and ghostwire.reu, the RAM expansion's
 #                   contents, for a machine that can load those at once
@@ -18,7 +20,7 @@ C64_SRCS = $(wildcard c64_shell/*.c c64_shell/*.s c64_shell/*.h c64_shell/*.py \
 C1541   ?= c1541
 
 .PHONY: c64 c64-run c64-fast c64-layout
-c64: $(C64)/ghostwire.d81 $(C64)/ghostwire.cfg
+c64: $(C64)/ghostwire.d81 $(C64)/ghostwire.crt $(C64)/ghostwire.cfg
 
 $(C64)/ghostwire.cfg: c64_shell/ghostwire.cfg | $(C64)
 	python -c "import shutil; shutil.copyfile('$<', '$@')"
@@ -40,6 +42,10 @@ $(C64)/ghostwire.prg: $(C64_SRCS) $(C64)/tiles.c $(C64)/duel.bin | $(C64)
 # The number of page files changes with the size of the game.
 $(C64)/ghostwire.d81: $(C64)/ghostwire.prg
 	python c64_shell/mkdisk.py $(C1541) $(C64)
+
+$(C64)/ghostwire.crt: $(C64)/ghostwire.prg c64_shell/mkcart.py \
+                      c64_shell/bootcart.s
+	python c64_shell/mkcart.py $(C64)
 
 # VICE has no Ultimate. x64sc is a C64 with a 16MB REU and no turbo: right,
 # but slow. xscpu64 has a 20MHz SuperCPU, the nearest thing to the turbo.

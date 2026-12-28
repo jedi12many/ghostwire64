@@ -600,14 +600,18 @@ That leaves in `build/c64/`:
 
 | File | What it is |
 | :--- | :--- |
-| `ghostwire.d81` | Everything, on a 1581 disk image. Start it with `LOAD"*",8,1` |
+| `ghostwire.crt` | Everything, as a cartridge: the quickest way in. It starts in a few seconds with the turbo, about ten without |
+| `ghostwire.d81` | Everything, on a 1581 disk image, and the disk that games are saved on. `LOAD"*",8,1` starts it too, but from a drive that takes 13 minutes |
 | `ghostwire.prg`, `ghostwire.reu` | The program and the REU's contents, for a machine that can load a REU image itself |
 | `ghostwire.cfg` | The settings a C64 Ultimate needs: the REU on, and the turbo under the game's control |
 
-On a C64 Ultimate, keep them in one folder and choose **Run Disk** on the
-`.d81`. From firmware 1.2.0 it applies the `.cfg` with the same name first, so if
-you rename one, rename both. Those settings stay until the Ultimate is switched
-off or loads others.
+On a C64 Ultimate, keep them in one folder. Choose **Mount Disk** on the `.d81`,
+so that there is somewhere to save, and then run the `.crt`. Without a disk the
+game plays, but says SAVE FAILED!
+
+From firmware 1.2.0 the Ultimate applies the `.cfg` with the same name first, so
+if you rename one, rename them all. Those settings stay until the Ultimate is
+switched off or loads others.
 
 **Building again makes a new disk image and wipes any save on the old one.** Copy
 `ghostwire.d81` somewhere else to play from.

@@ -1,6 +1,8 @@
 ; The disk, through the KERNAL. This and what it reads and writes have to be
 ; outside $E000-$FFFF, where its ROM comes in; the interrupt, the turbo and the
-; sound are off meanwhile, and the serial bus gets its own timing back.
+; sound are off meanwhile, and the serial bus gets its own timing back. So are
+; the sprites: they hold the 6502 up for long enough that the KERNAL misses a bit
+; from the drive, and then waits for it for good.
 
         .setcpu "6502"
         .smart  on
@@ -26,6 +28,7 @@ SETMSG  = $FF90
 _disk_device: .byte 8
 name:   .res 32                 ; S0:NAME,S,R
 name_len: .byte 0               ; as far as the comma
+sprites: .byte 0
 
 ; Loading the pages is done before anything else, by code that then makes room
 ; for variables. The rest is on a page with disk64.c.
@@ -38,6 +41,12 @@ quiet:  sta     name_len
 :       sta     $D400,x
         dex
         bpl     :-
+        lda     $D015
+        sta     sprites
+        inx
+        stx     $D015
+:       bit     $D011           ; one that has begun goes on to its last line
+        bpl     :-
         lda     #$36
         sta     $01
         lda     #0
@@ -45,6 +54,8 @@ quiet:  sta     name_len
 resume: jsr     CLRCHN
         lda     #$35
         sta     $01
+        lda     sprites
+        sta     $D015
         jsr     _turbo_on
         jmp     _irq_start
 .endmacro
