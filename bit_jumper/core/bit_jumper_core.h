@@ -107,7 +107,8 @@
 #define BJ_SYS_COUNT     6
 #define BJ_SYS_MIN_LEVEL 3
 #define BJ_SYS_NEAR      120         /* strikes land this far ahead of the  */
-#define BJ_SYS_FAR       160         /* sprite anchor, and start on screen  */
+#define BJ_SYS_FAR       160         /* sprite anchor, and start on screen. */
+                                     /* Firewalls start just past the pane. */
 #define BJ_MOAT_MAX      4           /* widest pit any strike leaves, cells */
 #define BJ_SURGE_TICKS   150
 #define BJ_WARN_TICKS    50

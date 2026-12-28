@@ -89,6 +89,9 @@ Of the REU, 320K is pages and about 65K is kept pictures, so 512K is enough.
 
 Things that have gone wrong before:
 
+- An `int` is 16 bits here. So `a - b < c` with a `uint16_t` in it is unsigned,
+  and a small negative turns into a huge number. It hid the dash's firewalls.
+  Put the difference in an `int` first. PC tests cannot catch this.
 - The interrupt can only use what never leaves memory. So the song that is
   playing is copied into a buffer as it starts (`load_song()` in `sid_audio.c`),
   and the others stay in the REU.

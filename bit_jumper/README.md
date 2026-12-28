@@ -169,8 +169,9 @@ while (!bj_result.completed) {
 
 ## Sys-Op fairness rules
 
-Casts that change the track land 120-160 px ahead of the sprite, always with
-the first changed cell on screen. So that a run can always be beaten:
+Pits and inversions land 120-160 px ahead of the sprite, always with the first
+changed cell on screen. A firewall goes up just past the right edge and scrolls
+in. So that a run can always be beaten:
 
 - A firewall needs plateau on both sides and 4 cells from any other firewall.
 - A moat is never wider than 4 cells, with 3 cells of ground either side.

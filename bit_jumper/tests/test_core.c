@@ -561,8 +561,8 @@ static int high_ahead(void)
     return n;
 }
 
-/* Every cast over many immortal runs: unlocked at the right level, on screen,
- * fair, and with the pulse count still honest. */
+/* Every cast over many immortal runs: unlocked at the right level, on screen
+ * (a firewall just off it, so that it is seen to come in), fair, and with the pulse count still honest. */
 static void test_sysop(void)
 {
     static const int unlock[BJ_SYS_COUNT] = { 0, 3, 3, 4, 5, 7 };
@@ -612,8 +612,11 @@ static void test_sysop(void)
 
                 ++count[kind];
                 CHECK(sec >= unlock[kind], "kind %d at sec %d", kind, sec);
-                if (kind == BJ_SYS_MOAT || kind == BJ_SYS_WALL ||
-                    kind == BJ_SYS_INVERT) {
+                if (kind == BJ_SYS_WALL) {
+                    CHECK(x >= BJ_PANE_W && x <= BJ_PANE_W + 2 * BJ_CELL_W,
+                          "firewall up at x %d", x);
+                }
+                if (kind == BJ_SYS_MOAT || kind == BJ_SYS_INVERT) {
                     int dist = x - BJ_ANCHOR_X;
 
                     CHECK(dist >= BJ_SYS_NEAR && dist <= BJ_SYS_FAR &&

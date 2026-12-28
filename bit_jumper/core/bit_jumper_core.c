@@ -18,6 +18,8 @@
 #define PATIENCE     100     /* ticks the Sys-Op waits before picking again */
 /* A target cell must start inside the pane, so the player sees it. */
 #define STRIKE_FAR_X (BJ_PANE_W - BJ_CELL_W)
+/* Firewalls go up this far past the pane, and scroll in like the track. */
+#define WALL_REACH   32
 
 BitJumperState bj;
 BitJumperResult bj_result;
@@ -694,6 +696,8 @@ static uint8_t strike(uint8_t kind)
 {
     uint16_t cell;
     uint16_t last;
+    uint8_t near_x = BJ_ANCHOR_X + BJ_SYS_NEAR;
+    uint8_t far_x = STRIKE_FAR_X;
     uint8_t c;
     uint8_t n;
 
@@ -711,9 +715,12 @@ static uint8_t strike(uint8_t kind)
         return 0;
     }
 
-    cell = (uint16_t)((bj.scroll_px + BJ_ANCHOR_X + BJ_SYS_NEAR +
-                       BJ_CELL_W - 1) >> 4);
-    last = (uint16_t)((bj.scroll_px + STRIKE_FAR_X) >> 4);
+    if (kind == BJ_SYS_WALL) {
+        near_x = BJ_PANE_W;
+        far_x = BJ_PANE_W + WALL_REACH;
+    }
+    cell = (uint16_t)((bj.scroll_px + near_x + BJ_CELL_W - 1) >> 4);
+    last = (uint16_t)((bj.scroll_px + far_x) >> 4);
     for (; cell <= last; ++cell) {
         /* Leave the run-in to the .BIN alone. */
         if (cell + BJ_INVERT_CELLS >= bj.goal_cell) {

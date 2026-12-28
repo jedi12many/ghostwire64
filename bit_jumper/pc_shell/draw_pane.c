@@ -240,6 +240,14 @@ static void draw_trace(uint16_t clock)
     }
 }
 
+/* On the C64 a second red would take the whole wall over: black shows less of
+ * the bricks and more of the wall. */
+#ifdef GW_C64
+#define MORTAR C_BLACK
+#else
+#define MORTAR C_RED
+#endif
+
 static void draw_wall(int x, int blocks)
 {
     int block, row, top;
@@ -247,12 +255,14 @@ static void draw_wall(int x, int blocks)
     for (block = 1; block <= blocks; ++block) {
         top = BJ_Y_HIGH - block * BJ_WALL_H;
         prect(x, top, BJ_WALL_W, BJ_WALL_H, C_LRED);
+#ifndef GW_C64
         prect(x, top, BJ_WALL_W, 1, C_WHITE);
+#endif
         for (row = 3; row < BJ_WALL_H; row += 4) {
-            prect(x, top + row, BJ_WALL_W, 1, C_RED);
+            prect(x, top + row, BJ_WALL_W, 1, MORTAR);
         }
         for (row = 0; row < BJ_WALL_H; row += 4) {
-            prect(x + ((row & 4) ? 1 : 4), top + row, 1, 3, C_RED);
+            prect(x + ((row & 4) ? 1 : 4), top + row, 1, 3, MORTAR);
         }
     }
 }
@@ -813,9 +823,13 @@ static void draw_hack(const Shell *sh)
         draw_warning(sh->clock);
     }
 
-    for (i = bj.scroll_px / BJ_CELL_W;
-         i < bj.cell_count && i * BJ_CELL_W - bj.scroll_px < BJ_PANE_W; ++i) {
+    /* x has to be an int before it is compared: the first cell starts left of
+     * the pane, and a uint16_t on the C64 makes that far to the right of it. */
+    for (i = bj.scroll_px / BJ_CELL_W; i < bj.cell_count; ++i) {
         x = i * BJ_CELL_W - bj.scroll_px;
+        if (x >= BJ_PANE_W) {
+            break;
+        }
         if (bj.segments[i] & BJ_CELL_WALL) {
             draw_wall(x + BJ_WALL_DX, bit_jumper_wall_height((uint8_t)i));
         }
