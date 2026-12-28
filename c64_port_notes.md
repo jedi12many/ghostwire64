@@ -174,27 +174,46 @@ is from 2026-12-26:
 
 ## A trial for a stock C64
 
-`make c64-stock` builds `build/c64/ghostfight.crt`, the Sys-Op fight alone, for a
-C64 with no RAM expansion and no turbo (`make c64-stock-run` starts it in VICE).
-It is a test of whether the whole game could run on one. The code is in
-`c64_shell/stock/`.
+`make c64-stock` builds `build/c64/ghoststock.crt`, the Sys-Op fight and Backdoor
+Dash alone, for a C64 with no RAM expansion and no turbo (`make c64-stock-run`
+starts it in VICE). B on either one's menu goes to the other. It is a test of
+whether the whole game could run on one. The code is in `c64_shell/stock/`.
 
-Measured in VICE at 1 MHz on 2026-12-28, over all five Sys-Ops with AUTORUN.SH
-fighting: 44 pictures a second (46 on NTSC), 2.3 frames at the longest. The game
-as it is for the Ultimate manages 1.1 there. What made the difference:
+Pictures a second, measured in VICE at 1 MHz on 2026-12-28, with the game playing
+itself:
 
-* It draws to the screen, and only the cells that change. There is no second
+| Game | PAL | NTSC | As it is for the Ultimate |
+| :--- | :--- | :--- | :--- |
+| Sys-Op fight, all five of them | 44 | 46 | 1.1 |
+| Backdoor Dash, SEC 4 to 10 | 50 | 50 | 1.2 |
+
+The rules run 50 times a second, so the dash shows every step of them.
+
+What made the difference in both:
+
+* They draw to the screen, and only the cells that change. There is no second
   picture to compare or copy.
-* Whatever moves over the place is drawn beforehand, once for each pixel it can
-  be at within a cell, and lies in the cartridge. So do the poses, both ways
-  round. A pose is copied to one of eleven slots when it is first wanted.
-* The cartridge is a Magic Desk one, 22 banks of 8K. It covers memory only while
-  something is being read from it, so the program has $0801 to $BFFF.
-* `core/duel.c` takes half the time it did, with the same results. That helps
-  every version.
+* The cartridge is a Magic Desk one, 26 banks of 8K. It covers memory only while
+  something is being read from it, so a program has $0801 to $BFFF. The two
+  games are two programs, and the first bank copies in the one that is wanted.
 
-It has no saves, story or side panel. The other screens would each need the same
-treatment, and the code pages would have to run from the cartridge.
+In the fight (`fight.c`, `pics.s`), whatever moves over the place is drawn
+beforehand, once for each pixel it can be at within a cell, and lies in the
+cartridge. So do the poses, both ways round. A pose is copied to one of eleven
+slots when it is first wanted. `core/duel.c` takes half the time it did, with the
+same results.
+
+In the dash (`dash.c`, `track.s`), the square wave is drawn a column at a time,
+and most columns are the same as in the picture before. The .BIN, ICE and shots
+are sprites. The drawing begins when the beam has left the track, so that it is
+not seen half done. About one picture in a hundred is late on PAL and one in six
+on NTSC, which has fewer lines to spare, and then the last upright or two can be
+a pixel or two out for one picture. The rules in `bit_jumper_core.c` take about
+half the time they did, and 40,000 dashes gave the same results as before.
+
+Faster rules help every version. The trial has no saves, story or side panel. The
+other screens would each need the same treatment, and the code pages would have
+to run from the cartridge. It has not been tried on a real C64.
 
 ## Checked, and not
 

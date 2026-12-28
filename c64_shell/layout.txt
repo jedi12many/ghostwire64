@@ -117,7 +117,10 @@ page 14592
   _bolt__duel64
   _duel_band
 page 6656
-  _bolt_hits__bit_jumper_core
+  _fly__bit_jumper_core
+  _launch__bit_jumper_core
+  _shot_ice__bit_jumper_core
+  _shot_wall__bit_jumper_core
   _check_ice__bit_jumper_core
   _check_walls__bit_jumper_core
   _update_blaster__bit_jumper_core

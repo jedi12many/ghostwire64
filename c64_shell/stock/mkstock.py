@@ -1,15 +1,17 @@
-"""Builds ghostfight.crt, the Sys-Op fight for a C64 with nothing added: no REU
-and no turbo. It is a trial of how the whole game could run on one.
+"""Builds ghoststock.crt, the Sys-Op fight and Backdoor Dash for a C64 with
+nothing added: no REU and no turbo. It is a trial of how the whole game could
+run on one.
 
 usage, from the top folder: python c64_shell/stock/mkstock.py build/c64
 
 A Magic Desk cartridge, 8K to a bank:
     bank 0       boot.s
-    from bank 1  the program, copied to $0801
-    after it     art, by pages of 256 bytes: for each of duel.bin's figures (see
+    from bank 1  the fight's program, and then the dash's: boot.s copies one of
+                 them to $0801, and each can start the other
+    after them   art, by pages of 256 bytes: for each of duel.bin's figures (see
                  ../duel_art.py), facing right and then left, one page of where
                  its sprites go and one for each pose; the flashes; the places;
-                 and then what is made here
+                 the pictures made here; and the dash's sprites (dashart.py)
 
 Made here are the pictures of all that flies about in a fight. A 1 MHz machine
 has no time to work them out, so there is one for each of the eight places a
@@ -23,12 +25,16 @@ import struct
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True
+import dashart  # noqa: E402
+
 BANK = 0x2000
 HERE = "c64_shell/stock"
 OUT = sys.argv[1]
 WORK = OUT + "/stock"
-SOURCES = ["core/duel.c", "bit_jumper/core/sid_audio.c", HERE + "/main.c",
-           HERE + "/fight.c"]
+BOTH = ["bit_jumper/core/sid_audio.c", HERE + "/shared.c"]
+FIGHT = ["core/duel.c", HERE + "/main.c", HERE + "/fight.c"] + BOTH
+DASH = ["bit_jumper/core/bit_jumper_core.c", HERE + "/dash.c"] + BOTH
 CYAN, LRED, LBLUE, WHITE = 3, 10, 14, 1
 WHITE_, YELLOW, ORANGE, RED = 1, 7, 8, 2
 FIGURES, POSES = 6, 26
@@ -217,6 +223,40 @@ def run(*a):
     subprocess.run(a, check=True)
 
 
+def program(name, sources, config, flags, made, defines):
+    """One that boot.s can start, as whole banks. Its labels are left in
+    name.lbl."""
+    work = WORK + "/" + name
+    os.makedirs(work, exist_ok=True)
+    with open(work + "/made.s", "w") as f:
+        f.write(made)
+    with open(work + "/made.h", "w") as f:
+        f.write("/* By mkstock.py. */\n")
+        for d in defines:
+            f.write("#define %s %u\n" % d)
+    objects = []
+    for path in sources:
+        o = "%s/%s" % (work, os.path.basename(path)[:-2])
+        run("cc65", "-t", "none", "-Or", "-Cl", "-DGW_C64", "-DGW_STOCK",
+            *flags, "-I", "core", "-I", "bit_jumper/core", "-I", HERE,
+            "-I", work, "-I", "bit_jumper/pc_shell", "-o", o + ".s", path)
+        if os.environ.get("NAMES"):           # for a profile: private ones too
+            text = open(o + ".s").read()
+            text = re.sub(r"\n\.proc\t(\w+): near", r"\n\t.export \1\g<0>",
+                          text)
+            open(o + ".s", "w").write(text)
+        run("ca65", "-g", "-o", o + ".o", o + ".s")
+        objects.append(o + ".o")
+    run("ca65", *(["-D", "DASH"] if name == "dash" else []), "-I", HERE,
+        "-o", work + "/low.o", HERE + "/low.s")
+    run("ca65", "-o", work + "/made.o", work + "/made.s")
+    run("ld65", "-C", HERE + "/" + config, "-m", work + ".map",
+        "-Ln", work + ".lbl", "-o", work + ".bin",
+        *objects, work + "/low.o", work + "/made.o", "none.lib")
+    p = open(work + ".bin", "rb").read()
+    return p + bytes(-len(p) % BANK)
+
+
 def main():
     os.makedirs(WORK, exist_ok=True)
     pics, glyphs = things(), font()
@@ -250,70 +290,55 @@ def main():
     duel = figures(open(OUT + "/duel.bin", "rb").read())
     duel += bytes(-len(duel) % BANK)
 
-    def build(first):
+    def bytes_of(name, v):
+        lines = ["\t.export %s\n%s:\n" % (name, name)]
+        for i in range(0, len(v), 16):
+            lines.append("\t.byte %s\n" % ",".join(map(str, v[i:i + 16])))
+        return "".join(lines)
+    letters = '\t.segment "RODATA"\n' + \
+        bytes_of("_font", b"".join(glyphs))
+
+    def fight(first):
         """The program, for art that starts in this bank."""
         at = [first * BANK + len(duel) + t for t in table]
-        with open(WORK + "/made.s", "w") as f:
-            f.write('\t.segment "LOWDATA"\n')
-            for name, v in (("im_bank", [a // BANK for a in at]),
-                            ("im_hi", [0x80 + (a % BANK >> 8) for a in at]),
-                            ("im_lo", [a & 255 for a in at])):
-                f.write("\t.export %s\n%s:\n" % (name, name))
-                for i in range(0, len(v), 16):
-                    f.write("\t.byte %s\n" % ",".join(map(str, v[i:i + 16])))
-            f.write('\t.segment "RODATA"\n\t.export _font\n_font:\n')
-            for g in glyphs:
-                f.write("\t.byte %s\n" % ",".join(map(str, g)))
-        with open(WORK + "/made.h", "w") as f:
-            f.write("/* By mkstock.py. */\n#define ART_PAGE %u\n" %
-                    (first * BANK // 256))
-            for name, n in names.items():
-                f.write("#define IM_%s %d\n" % (name, n))
-        objects = []
-        for path in SOURCES:
-            o = "%s/%s" % (WORK, os.path.basename(path)[:-2])
-            run("cc65", "-t", "none", "-Or", "-Cl", "-DGW_C64", "-DGW_STOCK",
-                "-I", "core", "-I", "bit_jumper/core", "-I", HERE, "-I", WORK,
-                "-I", "bit_jumper/pc_shell",
-                "-o", o + ".s", path)
-            if os.environ.get("NAMES"):      # for a profile: private ones too
-                text = open(o + ".s").read()
-                text = re.sub(r"\n\.proc\t(\w+): near", r"\n\t.export \1\g<0>",
-                              text)
-                open(o + ".s", "w").write(text)
-            run("ca65", "-g", "-o", o + ".o", o + ".s")
-            objects.append(o + ".o")
-        for name in ("low", "made"):
-            src = WORK if name == "made" else HERE
-            run("ca65", "-o", "%s/%s.o" % (WORK, name),
-                "%s/%s.s" % (src, name))
-            objects.append("%s/%s.o" % (WORK, name))
-        run("ld65", "-C", HERE + "/stock.cfg", "-m", WORK + "/stock.map",
-            "-Ln", WORK + "/stock.lbl", "-o", WORK + "/stock.bin",
-            *objects, "none.lib")
-        p = open(WORK + "/stock.bin", "rb").read()
-        return p + bytes(-len(p) % BANK)
+        made = '\t.segment "LOWDATA"\n' + \
+            bytes_of("im_bank", [a // BANK for a in at]) + \
+            bytes_of("im_hi", [0x80 + (a % BANK >> 8) for a in at]) + \
+            bytes_of("im_lo", [a & 255 for a in at])
+        names_ = [("ART_PAGE", first * BANK // 256)]
+        names_ += [("IM_" + name, n) for name, n in names.items()]
+        return program("fight", FIGHT, "stock.cfg", [], made + letters, names_)
 
-    prg = build(4)
-    first = 1 + len(prg) // BANK
-    if first != 4:
-        prg = build(first)
-        assert first == 1 + len(prg) // BANK
-    run("ca65", "-D", "PRG_BANKS=%d" % (len(prg) // BANK), "-o",
+    def dash(first):
+        page = (first * BANK + len(duel) + len(art)) // 256
+        return program("dash", DASH, "dash.cfg", ["-DGW_DASH"],
+                       dashart.tables() + letters, [("SPRITE_PAGE", page)])
+    art += bytes(-len(art) % 256)
+    first = 0
+    while True:                               # until they are as long as thought
+        one, two = fight(first), dash(first)
+        was, first = first, 1 + (len(one) + len(two)) // BANK
+        if was == first:
+            break
+    run("ca65", "-D", "FIGHT_BANKS=%d" % (len(one) // BANK),
+        "-D", "DASH_BANKS=%d" % (len(two) // BANK), "-o",
         WORK + "/boot.o", HERE + "/boot.s")
     run("ld65", "-C", HERE + "/boot.cfg", "-o", WORK + "/boot.bin",
         WORK + "/boot.o")
-    rom = open(WORK + "/boot.bin", "rb").read() + prg + duel + art
+    rom = open(WORK + "/boot.bin", "rb").read() + one + two + duel + art
+    rom += dashart.sprites()
     rom += bytes(-len(rom) % BANK)
     crt = struct.pack(">16sIHHBB6x32s", b"C64 CARTRIDGE   ", 0x40, 0x100, 19,
-                      0, 1, b"GHOSTWIRE SYS-OP TEST")
+                      0, 1, b"GHOSTWIRE STOCK TEST")
     for n in range(len(rom) // BANK):
         crt += struct.pack(">4sIHHHH", b"CHIP", 0x10 + BANK, 0, n, 0x8000,
                            BANK) + rom[n * BANK:(n + 1) * BANK]
-    with open(OUT + "/ghostfight.crt", "wb") as f:
+    with open(OUT + "/ghoststock.crt", "wb") as f:
         f.write(crt)
-    print("%s/ghostfight.crt: %d banks; %d pictures in %dK" %
-          (OUT, len(rom) // BANK, len(table), len(art) // 1024 + 1))
+    print("%s/ghoststock.crt: %d banks, %d of them the fight and %d the dash;"
+          " %d pictures in %dK" %
+          (OUT, len(rom) // BANK, len(one) // BANK, len(two) // BANK,
+           len(table), len(art) // 1024 + 1))
 
 
 if __name__ == "__main__":

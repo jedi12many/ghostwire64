@@ -57,13 +57,15 @@ c64-run: $(C64)/ghostwire.d81
 c64-fast: $(C64)/ghostwire.d81
 	xscpu64 $(VICE_C64)
 
-# A trial: the Sys-Op fight for a C64 with no REU and no turbo.
-c64-stock: $(C64)/ghostfight.crt
-$(C64)/ghostfight.crt: $(wildcard c64_shell/stock/*) $(C64)/duel.bin \
-                       core/duel.c core/duel.h bit_jumper/core/sid_audio.c
+# A trial: the Sys-Op fight and Backdoor Dash for a C64 with no REU and no turbo.
+c64-stock: $(C64)/ghoststock.crt
+$(C64)/ghoststock.crt: $(wildcard c64_shell/stock/*) $(C64)/duel.bin \
+                       core/duel.c core/duel.h bit_jumper/core/sid_audio.c \
+                       bit_jumper/core/bit_jumper_core.c \
+                       bit_jumper/pc_shell/draw_pane.c
 	python c64_shell/stock/mkstock.py $(C64)
-c64-stock-run: $(C64)/ghostfight.crt
-	x64sc -joydev2 1 -cartcrt $(C64)/ghostfight.crt
+c64-stock-run: $(C64)/ghoststock.crt
+	x64sc -joydev2 1 -cartcrt $(C64)/ghoststock.crt
 
 # Which functions share a page, worked out again from a recording of the game
 # playing itself. Worth doing after a change that adds or moves much code.

@@ -9,6 +9,7 @@
 #include "gfx.h"
 #include "low.h"
 #include "made.h"
+#include "shared.h"
 
 #define POSES      26
 #define RUNNER     DS_COUNT              /* the netrunner is after them     */
@@ -21,7 +22,6 @@
 #define BAR_W      88
 #define SPARKS     3
 #define PX(v)      ((unsigned)(v) >> 4)
-#define HIGH(c)    (uint8_t)((c) << 4)
 
 /* As in pc_shell/duel_draw.c, with one more between the two steps. */
 enum Pose {
@@ -47,14 +47,6 @@ static const uint8_t *const where_at[4] = {
 static const Fighter *const both[2] = { &du.f[0], &du.f[1] };
 static unsigned pose_page[4];
 static uint8_t own_ink[2];
-
-void say(uint8_t row, uint8_t color, const char *s)
-{
-    at_row = row;
-    at_ink = HIGH(color);
-    at_col = (uint8_t)((40 - strlen(s)) >> 1);
-    put_text(s);
-}
 
 /* --- the figures ---------------------------------------------------------- */
 

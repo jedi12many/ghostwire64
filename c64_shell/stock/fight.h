@@ -15,6 +15,5 @@ extern FightView view;
 void view_open(void);                    /* after duel_init()               */
 void view_tick(void);                    /* after duel_update()             */
 void view_draw(void);
-void say(uint8_t row, uint8_t color, const char *s);  /* across the screen  */
 
 #endif
