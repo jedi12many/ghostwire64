@@ -1287,7 +1287,7 @@ static void build_gear(HubApp *app, int selected)
     set_title(title[app->kind]);
     add(A_CONDITION, 0, C_CYAN, "CONDITION  < %s >", cond_name[app->cond]);
     BLANK();
-    for (tier = 1; tier <= 5; ++tier) {
+    for (tier = HUB_FROM_TIER(app->kind); tier <= 5; ++tier) {
         uint8_t gear = PG_GEAR(app->kind, tier, app->cond);
         uint32_t price = hub_gear_price(gear);
 

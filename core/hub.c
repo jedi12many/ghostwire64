@@ -560,7 +560,8 @@ uint8_t hub_buy_gear(Campaign *c, uint8_t gear)
 {
     uint8_t i;
 
-    if (!real_gear(gear)) {
+    if (!real_gear(gear) ||
+        PG_GEAR_TIER(gear) < HUB_FROM_TIER(PG_GEAR_KIND(gear))) {
         return HUB_NOT_OWNED;
     }
     for (i = 0; i < CAM_STASH_MAX && c->stash[i]; ++i) {

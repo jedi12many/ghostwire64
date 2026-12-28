@@ -94,6 +94,8 @@ Every procedural or story mission targets one of the **4 Megacorporations**. The
 
 *(Pricing by Condition: `MINT = 100%`, `FAIR = 65%`, `JUNK = 35%`.)*
 
+*(Every merc is hired with the `T1` pistol and vest, so the Shadow-Market sells weapons and armor from `T2`.)*
+
 ### 4.3 Tactical Squad Consumables & Hardware
 * **EMP Pulse Grenade (`¥300`):** `12` EMP DMG (`1.5x` vs. Bots/Turrets) + Stuns robotic targets for `2` ticks.
 * **Thermal-Melter Frag (`¥350`):** `10` AoE DMG + Permanently strips `-2 Armor` from targets in the room.

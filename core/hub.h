@@ -127,6 +127,9 @@ uint16_t hub_garage_price(const Campaign *c, uint16_t price);
 const char *hub_gear_name(uint8_t gear);
 uint32_t hub_gear_price(uint8_t gear);
 uint32_t hub_sell_price(uint8_t gear);          /* half; handouts fetch 0   */
+/* The lowest tier on sale. A merc comes with a tier 1 weapon and armor, so
+ * those start at 2. */
+#define HUB_FROM_TIER(kind) ((kind) == GEAR_DECK ? 1 : 2)
 uint8_t hub_buy_gear(Campaign *c, uint8_t gear);           /* to the stash  */
 uint8_t hub_sell(Campaign *c, uint8_t stash_index);
 

@@ -296,6 +296,16 @@ static void test_shops(void)
     CHECK(!strcmp(hub_gear_name(rifle), "KUROGANE AR-47"));
     CHECK(hub_sell_price(CAM_STARTER_WEAPON) == 0);
 
+    /* What a merc is hired with is not on sale, in any condition. */
+    for (i = BJ_COND_MINT; i <= BJ_COND_JUNK; ++i) {
+        CHECK(hub_buy_gear(&c, PG_GEAR(GEAR_WEAPON, 1, i)) == HUB_NOT_OWNED);
+        CHECK(hub_buy_gear(&c, PG_GEAR(GEAR_ARMOR, 1, i)) == HUB_NOT_OWNED);
+    }
+    CHECK(c.nuyen == CAM_START_NUYEN && !c.stash[0]);
+    CHECK(hub_buy_gear(&c, PG_GEAR(GEAR_DECK, 1, BJ_COND_JUNK)) == HUB_OK);
+    c.stash[0] = 0;
+    c.nuyen = CAM_START_NUYEN;
+
     CHECK(hub_buy_gear(&c, rifle) == HUB_OK);
     CHECK(c.nuyen == CAM_START_NUYEN - 980 && c.stash[0] == rifle);
     CHECK(hub_buy_gear(&c, PG_GEAR(GEAR_DECK, 5, 0)) == HUB_NO_MONEY);
@@ -626,7 +636,11 @@ static void test_screens(void)
     press('m');
     CHECK(app.screen == SCR_SHOPS);
     CHECK(choose("SHADOW-MARKET"));
+    CHECK(choose("ARMOR"));
+    CHECK(!strstr(hub_ui_selected(&app), "T1") && !choose_quietly("KEVLAR"));
+    key(UI_BACK);
     CHECK(choose("WEAPONS"));
+    CHECK(!choose_quietly("10MM PISTOL"));
     CHECK(choose("VIPER"));
     CHECK(app.c.stash[0] == PG_GEAR(GEAR_WEAPON, 2, BJ_COND_MINT));
     key(UI_BACK);
