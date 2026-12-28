@@ -1,0 +1,142 @@
+; The cartridge's first bank (see mkcart.py): puts the pages into the REU and
+; the program where LOAD would have, switches the cartridge off and starts it.
+;
+; The banks after this one are the program, from $0801, and then the REU's
+; contents. Magic Desk: $DE00 picks the bank at $8000, and its bit 7 switches
+; the cartridge off, after which the pages of code have that memory.
+
+        .setcpu "6502"
+
+PRG_BANKS = PRG_LEN             ; both from mkcart.py
+REU_BANKS = REU_LEN
+BUFFER = $2000                  ; the DMA cannot be counted on to see the ROM
+LOADER = $C000                  ; clear of the buffer, the program and the ROM
+from = $FB
+to = $FD
+
+        .org    $8000
+        .addr   cold, cold
+        .byte   $C3, $C2, $CD, "80"
+
+cold:   sei
+        cld
+        ldx     #$FF
+        txs
+        stx     $D016
+        jsr     $FDA3           ; what the KERNAL does at a reset: the CIAs,
+        jsr     $FD50           ; memory,
+        jsr     $FD15           ; vectors,
+        jsr     $FF5B           ; and the screen, and PAL or NTSC in $02A6
+        sei
+        lda     #0
+        sta     $D020
+        sta     $D021
+        ldx     #TEXT_LEN - 1
+@text:  lda     text,x
+        sta     $0400 + 12 * 40 + 1,x
+        lda     #13
+        sta     $D800 + 12 * 40 + 1,x
+        dex
+        bpl     @text
+        ldx     #0
+@move:  lda     image,x
+        sta     LOADER,x
+        lda     image + $100,x
+        sta     LOADER + $100,x
+        inx
+        bne     @move
+        jmp     LOADER
+
+text:   .byte   10, 1, 3, 11, 9, 14, 7, 32, 9, 14, 46, 46, 46   ; JACKING IN...
+TEXT_LEN = * - text
+
+image:
+        .org    LOADER
+        lda     #$8F            ; the turbos: _turbo_on in start.s
+        sta     $D031
+        sta     $D07E
+        sta     $D077
+        sta     $D07F
+        sta     $D07B
+
+        lda     #0
+        sta     $DF09
+        sta     $DF0A
+        ldy     #0
+pages:  tya
+        clc
+        adc     #1 + PRG_BANKS
+        sta     $DE00
+        ldx     #0
+:       .repeat 32, i
+        lda     $8000 + i * 256,x
+        sta     BUFFER + i * 256,x
+        .endrepeat
+        inx
+        beq     :+
+        jmp     :-
+:       lda     #0
+        sta     $DF02
+        sta     $DF04
+        sta     $DF07
+        lda     #>BUFFER
+        sta     $DF03
+        tya                     ; 32 times 256 bytes to a bank
+        asl     a
+        asl     a
+        asl     a
+        asl     a
+        asl     a
+        sta     $DF05
+        lda     #$20
+        sta     $DF08
+        tya
+        lsr     a
+        lsr     a
+        lsr     a
+        sta     $DF06
+        lda     #$90            ; C64 to REU, now
+        sta     $D07A
+        sta     $DF01
+        sta     $D07B
+        iny
+        cpy     #REU_BANKS
+        beq     @done
+        jmp     pages
+@done:
+
+        lda     #<$0801
+        sta     to
+        lda     #>$0801
+        sta     to+1
+        ldx     #1
+program:
+        stx     $DE00
+        lda     #$00
+        sta     from
+        lda     #$80
+        sta     from+1
+        ldy     #0
+:       lda     (from),y
+        sta     (to),y
+        iny
+        bne     :-
+        inc     to+1
+        inc     from+1
+        lda     from+1
+        cmp     #$A0
+        bne     :-
+        inx
+        cpx     #1 + PRG_BANKS
+        bne     program
+        ldx     #90             ; the drive was reset too, and takes a while: a
+@frame: bit     $D011           ; game that looks too soon would see no save
+        bpl     @frame
+:       bit     $D011
+        bmi     :-
+        dex
+        bne     @frame
+        lda     #$80
+        sta     $DE00
+        jmp     $080D
+        .assert * <= LOADER + $200, error, "the loader is over 512 bytes"
