@@ -3,6 +3,7 @@
 
 #include "gfx.h"
 #include "shell64.h"
+#include "tiles.h"
 
 extern const uint8_t gfx_font[65][8];
 
@@ -53,25 +54,171 @@ void gfx_text_big(int x, int y, const char *s, int scale,
     }
 }
 
+uint8_t tile_now[36], tile_at;
+
 /* How bright each colour is, for finding the nearest of two. */
 static const uint8_t luma[16] = {
     0, 32, 10, 20, 12, 16, 8, 24, 12, 8, 16, 10, 15, 24, 15, 20
 };
 
-/* A square picture, each cell in the two colours that suit it best. */
+/* --- sprites --------------------------------------------------------------- */
+
+#ifdef __CC65__
+#define SPR_LOW   ((uint8_t *)0x7F40)    /* three here, next to the picture  */
+#define SPR_HIGH  ((uint8_t *)0x5AC0)    /* and five above the C stack       */
+#define SPR_ENABLE (*(volatile uint8_t *)0xD015)
+#else
+uint8_t spr_room[SPRITES * 64];
+#define SPR_LOW   spr_room
+#define SPR_HIGH  (spr_room + 192)
+static uint8_t SPR_ENABLE;
+#endif
+
+uint8_t *spr_bits(uint8_t i)
+{
+    return i < 3 ? SPR_LOW + i * 64 : SPR_HIGH + (i - 3) * 64;
+}
+
+void spr_off(void)
+{
+    SPR_ENABLE = 0;                          /* before they turn to rubbish */
+    spr_on = spr_big = 0;
+    memset(spr_key, 0, SPRITES);
+}
+
+uint8_t *spr_new(uint8_t i, int x, int y, uint8_t ink)
+{
+    uint8_t bit = (uint8_t)(1 << i);
+
+    x += 24;
+    spr_x[i] = (uint8_t)x;
+    spr_y[i] = (uint8_t)(y + 50);
+    spr_ink[i] = ink;
+    spr_on |= bit;
+    if (x > 255) {
+        spr_hi |= bit;
+    } else {
+        spr_hi &= (uint8_t)~bit;
+    }
+    return spr_bits(i);
+}
+
+/* A box in a colour of its own, over the picture. It goes in a sprite of that
+ * colour that reaches so far, or in a new one, whose left edge is from. What
+ * no sprite is left for is not drawn. */
+void spr_rect(int x, int y, uint8_t w, uint8_t h, uint8_t ink, int from)
+{
+    uint8_t i, j, k, *to;
+    int dx, dy;
+
+    for (j = 0; j < h; ++j) {
+        for (i = 0; i < w; ++i) {
+            for (k = 0; k < SPRITES; ++k) {
+                if (!(spr_on & (1 << k))) {
+                    memset(spr_new(k, i ? x + i : from, y + j, ink), 0, 63);
+                }
+                dx = x + i + 24 - spr_x[k] - (spr_hi & (1 << k) ? 256 : 0);
+                dy = y + j + 50 - spr_y[k];
+                if (spr_ink[k] == ink && dx >= 0 && dx < 24 && dy >= 0 &&
+                    dy < 21) {
+                    to = spr_bits(k) + dy * 3 + (dx >> 3);
+                    *to |= (uint8_t)(0x80 >> (dx & 7));
+                    break;
+                }
+            }
+        }
+    }
+}
+
+/* Colours that a picture's cells had no room for go over it as sprites: each
+ * takes the colour most missed, where the most of it is. What is right already
+ * is DONE in art. A dot of the picture is a dot of a sprite, doubled or not. */
+#define DONE 255
+
+static void patch(int x, int y, uint8_t *art, uint8_t side, uint8_t scale)
+{
+    static uint8_t count[16], within[9];
+    uint8_t n, i, j, k, c, slot, left, top, step = (uint8_t)((side - 24) / 2);
+    uint8_t *p, *to;
+
+    for (n = scale == 2 ? SPRITES : 4; n; --n) {
+        for (slot = 0; slot < SPRITES && spr_on & (1 << slot); ++slot) {
+        }
+        if (slot == SPRITES) {
+            return;
+        }
+        memset(count, 0, sizeof count);
+        for (p = art, j = side; j; --j) {
+            for (i = side; i; --i) {
+                c = *p++;
+                if (c != DONE && count[c] != 255) {
+                    ++count[c];
+                }
+            }
+        }
+        for (c = 0, i = 1; i < 16; ++i) {
+            if (count[i] > count[c]) {
+                c = i;
+            }
+        }
+        if (count[c] < 3) {
+            return;
+        }
+        memset(within, 0, sizeof within);
+        for (p = art, j = 0; j < side; ++j) {
+            for (i = 0; i < side; ++i) {
+                if (*p++ == c) {
+                    for (k = 0; k < 9; ++k) {
+                        left = (uint8_t)(k % 3 * step);
+                        top = (uint8_t)(k / 3 * 5);
+                        if (i >= left && i < left + 24 && j >= top &&
+                            j < top + 21 && within[k] != 255) {
+                            ++within[k];
+                        }
+                    }
+                }
+            }
+        }
+        for (k = 0, i = 1; i < 9; ++i) {
+            if (within[i] > within[k]) {
+                k = i;
+            }
+        }
+        left = (uint8_t)(k % 3 * step);
+        top = (uint8_t)(k / 3 * 5);
+        to = spr_new(slot, x + left * scale, y + top * scale, c);
+        if (scale == 2) {
+            spr_big |= (uint8_t)(1 << slot);
+        }
+        memset(to, 0, 63);
+        p = art + top * side + left;
+        for (j = 0; j < 21 && top + j < side; ++j, p += side - 24) {
+            for (i = 0; i < 24; ++i, ++p) {
+                if (*p == c) {
+                    *p = DONE;
+                    to[i >> 3] |= (uint8_t)(0x80 >> (i & 7));
+                }
+            }
+            to += 3;
+        }
+    }
+}
+
+/* A square picture, each cell in the two colours that suit it best. art is
+ * used up. */
 void gfx_image(int x, int y, const uint8_t *art, int side, int scale)
 {
     static uint8_t count[16], bits[8];
     uint8_t across = (uint8_t)(8 / scale);
     uint8_t cells = (uint8_t)(side / across);
     uint8_t cx, cy, i, j, c, a, b, k, lit;
-    const uint8_t *p, *q;
+    uint8_t *p, *q;
     int col = x >> 3, row = y >> 3;
 
     for (cy = 0; cy < cells; ++cy) {
         for (cx = 0; cx < cells; ++cx) {
             memset(count, 0, sizeof count);
-            p = art + (unsigned)(cy * across) * side + cx * across;
+            p = (uint8_t *)art + (unsigned)(cy * across) * side + cx * across;
             for (q = p, j = 0; j < across; ++j, q += side) {
                 for (i = 0; i < across; ++i) {
                     ++count[q[i]];
@@ -97,8 +244,10 @@ void gfx_image(int x, int y, const uint8_t *art, int side, int scale)
                     c = q[i];
                     if (c == b) {
                         lit = 1;
+                        q[i] = DONE;
                     } else if (c == a) {
                         lit = 0;
+                        q[i] = DONE;
                     } else {
                         uint8_t to_a = luma[c] > luma[a] ? luma[c] - luma[a]
                                                          : luma[a] - luma[c];
@@ -121,6 +270,7 @@ void gfx_image(int x, int y, const uint8_t *art, int side, int scale)
                          (uint8_t)(b << 4 | a));
         }
     }
+    patch(col << 3, row << 3, (uint8_t *)art, (uint8_t)side, (uint8_t)scale);
 }
 
 /* --- not drawing the same thing twice ------------------------------------- */
@@ -174,6 +324,7 @@ void gfx_layout(int id)
         return;
     }
     gfx_now = (uint8_t)id;
+    spr_off();
     for (i = 0; i < PN_COUNT; ++i) {
         shown[i][3] = 0;
     }
@@ -193,6 +344,9 @@ void gfx_take(uint8_t sum[4])
 void gfx_forget(int id)
 {
     if (id >= PN_PANE && id != PN_ROWS) {    /* the pane has three uses */
+        if (id == PN_PANE || shown[PN_PANE][3]) {
+            spr_off();
+        }
         if (id < PN_HEAD || id > PN_ORDERS) {
             shown[PN_HEAD][3] = shown[PN_ORDERS][3] = 0;
         }

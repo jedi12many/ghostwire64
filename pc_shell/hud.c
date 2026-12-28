@@ -58,6 +58,11 @@ void hud_icon(int x, int y, int which, int scale, int color)
     gfx_glyph(x, y, icons[which], scale, color);
 }
 
+uint8_t hud_icon_row(int which, uint8_t row)
+{
+    return icons[which][row];
+}
+
 void hud_box(int x, int y, int w, int h, int color)
 {
     gfx_rect(x, y, w, 1, color);

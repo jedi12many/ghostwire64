@@ -30,6 +30,8 @@ enum HudIcon {
 void hud_icon(int x, int y, int which, int scale, int color);
 /* A 36 x 36 framed icon, for a page about one person or thing. */
 void hud_portrait(int x, int y, int which, int color);
+/* One of its eight rows of bits. */
+uint8_t hud_icon_row(int which, uint8_t row);
 void hud_box(int x, int y, int w, int h, int color);
 void hud_bar(int x, int y, int w, int h, int value, int max, int color);
 int hud_health_color(int hp, int max);

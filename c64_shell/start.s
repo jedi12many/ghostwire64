@@ -4,8 +4,8 @@
 ;   $0334  variables
 ;   $0400  colours of the picture being drawn      $0800  this program
 ;   $5C00  colours of the picture on show          $6000  its bitmap
-;   $7F40  two sprites; $7FC0  variables
-;                                                  $8400  pages of code, from
+;   $7F40  three sprites (five more are at $5AC0); $8000  variables
+;                                                  $8600  pages of code, from
 ;   $C000  bitmap being drawn                             the REU
 ;   $E000  variables
 ; The KERNAL is switched out except for disk work, and the I/O is switched out
@@ -22,6 +22,8 @@
         .import __BSS_RUN__, __BSS_SIZE__, __HIBSS_RUN__, __HIBSS_SIZE__
         .import _gfx_drawn
         .export _body_on, _body_x, _body_y
+        .export _spr_on, _spr_hi, _spr_big, _spr_x, _spr_y, _spr_ink
+        .export _spr_key, _spr_bar
         .export _body_bits := $7F40
         .import __STACK_TOP__, __GAP_RUN__, __GAP_SIZE__
         .import __TAPE_RUN__, __TAPE_SIZE__
@@ -411,22 +413,60 @@ _show:  lda     _gfx_drawn
         bne     @color
         pla
         sta     $01
-        lda     _body_x         ; and the runner, if there is one
+        lda     _body_on        ; the runner, or the eight others
+        beq     @plain
+        lda     _body_x
         sta     $D000
         sta     $D002
         lda     _body_y
         sta     $D001
         sta     $D003
-        lda     _body_on
+        lda     #13             ; light green
+        sta     $D027
+        lda     #3              ; cyan
+        sta     $D028
+        sta     $D01C
         sta     $D015
         lda     #0
+        sta     $D010
+        sta     $D017
+        sta     $D01D
         sta     _body_on
+        rts
+@plain: sta     $D01C
+        lda     _spr_big
+        sta     $D017
+        sta     $D01D
+        lda     _spr_hi
+        sta     $D010
+        ldx     #7
+        ldy     #14
+:       lda     _spr_x,x
+        sta     $D000,y
+        lda     _spr_y,x
+        sta     $D001,y
+        lda     _spr_ink,x
+        sta     $D027,x
+        dey
+        dey
+        dex
+        bpl     :-
+        lda     _spr_on
+        sta     $D015
         rts
 
         .segment "HIBSS"        ; show() runs before the others are there
 _body_on: .res 1
 _body_x: .res 1
 _body_y: .res 1
+_spr_on: .res 1
+_spr_hi: .res 1
+_spr_big: .res 1
+_spr_x: .res 8
+_spr_y: .res 8
+_spr_ink: .res 8
+_spr_key: .res 8
+_spr_bar: .res 8
         .segment "CODE"
 
         .segment "INIT"

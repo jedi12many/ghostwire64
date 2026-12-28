@@ -58,8 +58,8 @@ Where the C64 has to differ, the shared code says `#ifdef GW_C64`.
 
 ## Pages of code
 
-The compiled game is about 312K, far more than a C64 holds, so it is cut into
-223 pages that live in the REU. A call to another page goes through `farcall` in
+The compiled game is about 321K, far more than a C64 holds, so it is cut into
+218 pages that live in the REU. A call to another page goes through `farcall` in
 `start.s`, which copies the page in if it is not there. Each page always goes to
 the same address in the window. `pager.py` checks at build time the things that
 would break this, such as a pointer to a constant on another page.
@@ -77,10 +77,11 @@ rethink the rest.
 | `$0334` | A few variables, up to `$03BF`. The interrupt's stack is above them |
 | `$0400` | Colors of the picture being drawn |
 | `$0801` | The part of the program that stays, then variables |
-| `$5980` | The C stack, 640 bytes |
+| `$5840` | The C stack, 640 bytes |
+| `$5AC0` | Five sprites |
 | `$5C00` | Colors of the picture on show |
-| `$6000` | Bitmap on show; two sprites at `$7F40`, then variables |
-| `$8400` | The window for pages of code |
+| `$6000` | Bitmap on show; three sprites at `$7F40`, then variables |
+| `$8600` | The window for pages of code |
 | `$C000` | Bitmap being drawn, under the I/O |
 | `$E000` | Variables, under the KERNAL |
 
@@ -105,7 +106,24 @@ Things that have gone wrong before:
 ## Graphics
 
 Hires bitmap, two colors to each 8x8 cell. The last thing drawn into a cell
-decides its color. The dash's runner is two multicolor sprites.
+decides its color. So the pictures are made to fit the cells, and what still
+needs more color goes over them as sprites.
+
+| What | How it is drawn |
+| :--- | :--- |
+| Rooms | 16x16 tiles from `c64_shell/tiles.txt`, on whole cells |
+| Crew and enemies | A sprite each: icon, health bar and name. The target's corners are one more |
+| Dead Drop | `c64_shell/bar.txt`: the cells, six sprites over them, and one of rain |
+| Portraits | The best two colors for each cell. Then up to eight sprites for the colors most missed (`patch()` in `draw64.c`) |
+| Vehicles | The PC's shapes, and the `_MORE` lists in `garage.c` as sprites |
+| Dash | The runner is two multicolor sprites |
+
+`tiles.txt` and `bar.txt` are plain text, a letter to a pixel. The build turns
+them into C with `tiles.py`, and stops if a cell has more than two colors.
+
+There are eight sprites, and they belong to one picture at a time. Drawing the
+pane again or changing the screen turns them off, so whatever uses them has to
+put them back when it draws.
 
 What makes it quick enough:
 
@@ -115,14 +133,15 @@ What makes it quick enough:
 - The title, the bar and a room's floor are kept in the REU and copied back.
 - Only cells that changed go from the drawn picture to the one on show.
 
-Pictures a second in VICE, measured on 2026-12-26 and 27:
+Pictures a second in VICE, the title on 2026-12-26 and the rest on
+2026-12-27:
 
 | Screen | 20 MHz (`xscpu64`) | Stock (`x64sc`) |
 | :--- | :--- | :--- |
 | Title | 35 | 1.5 |
-| Phone | 72 | Not measured |
-| Dash | 24 to 30 | Not measured |
-| Mission cam | 10 to 18 | Not measured |
+| Phone | 90 | Not measured |
+| Dash | 25 | Not measured |
+| Mission cam | 13 to 37 | Not measured |
 
 ## Checked, and not
 
@@ -138,8 +157,7 @@ Not checked:
 
 ## Left to do
 
-- In a fight, names and health bars that cross other things still share cells
-  with them, so their colors run together for a moment.
+- In a fight, two people standing close still cover each other's names.
 - Load from the SD card straight into the REU through the Ultimate's command
   interface. For now the pages come off the disk image, or the Ultimate can be
   given `ghostwire.reu` to load first.

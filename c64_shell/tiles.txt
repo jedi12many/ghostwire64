@@ -1,0 +1,1699 @@
+# The C64's rooms, a letter to a pixel. tiles.py turns them into C.
+#
+#   . black   w white   r red     c cyan     p purple   g green
+#   b blue    y yellow  o orange  n brown    l light red
+#   d dark grey   m mid grey   L light grey   G light green   B light blue
+#
+# "tile NAME" is followed by 16 lines of 16, or of 8 to have the right half
+# mirror the left. Each 8x8 quarter may hold two colours and no more.
+# "room PLACE" says what a room is made of:
+#   map     five lines of 12: a letter for the floor under each square
+#   LETTER  which tile that is
+#   walls   a tile: its top half runs along the top, its lower half the bottom
+#   sides   its left half goes down the left, its right half down the right
+#   raised, tall, low    what stands there: one tile, or four to take turns
+#   low COLUMN, tall odd    another tile for that column, or for the odd ones
+#   moves SQUARE  four tiles that take turns on a square of bare floor
+
+tile blank
+........
+........
+........
+........
+........
+........
+........
+........
+........
+........
+........
+........
+........
+........
+........
+........
+
+# --- the alley
+tile cobble1
+...ddd..........
+..d...d.....dd..
+.......d...d....
+................
+................
+d.........ddd...
+.d.......d...d..
+................
+................
+....ddd.........
+...d...d......dd
+.............d..
+................
+.dd.......dd....
+d........d..d...
+................
+tile cobble2
+.........dd.....
+........d..d....
+..dd............
+.d..d...........
+..............dd
+.............d..
+....dd..........
+...d............
+................
+...........ddd..
+..........d...d.
+.dd.............
+d..d............
+................
+......ddd.......
+.....d...d......
+tile puddle1
+................
+......bbbb......
+...bbbbbbbbbb...
+..bbbb...bbbbbb.
+.bbbbbbbbbbbbbb.
+.bbbbbbbbb...bb.
+bbb..bbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbb...bbbbb.
+.bb..bbbbbbbbbb.
+.bbbbbbbbbbbbb..
+..bbbbbbb..bb...
+....bbbbbbbb....
+................
+................
+................
+tile puddle2
+................
+......bbpp......
+...bbbbbpppppp..
+..bbbbbbpp...pp.
+.bb..bbbppppppp.
+.bbbbbbbpppppp..
+bbbbbbb.p..ppppp
+bbbbbbbbpppppppp
+bbb..bbbbbbbbbb.
+.bbbbbbbbb...bb.
+.bbbbbbbbbbbbb..
+..bb..bbbbbbb...
+....bbbbbbbb....
+................
+................
+................
+tile alleywall
+nnnnnnn.nnnnnnn.
+nnnnnnn.nnnnnnn.
+nnnnnnn.nnnnnnn.
+................
+nnn.nnnnnnn.nnnn
+nnn.nnnnnnn.nnnn
+nnn.nnnnnnn.nnnn
+................
+................
+nnnnnnn.nnnnnnn.
+nnnnnnn.nnnnnnn.
+................
+nnn.nnnnnnn.nnnn
+nnn.nnnnnnn.nnnn
+nnn.nnnnnnn.nnnn
+................
+tile alleysides
+.d............d.
+.d............d.
+.d............d.
+ddd..........ddd
+.d............d.
+.d............d.
+.d............d.
+.d............d.
+.d............d.
+.d............d.
+.d............d.
+.d............d.
+.d............d.
+.d............d.
+.d............d.
+.d............d.
+tile dumpster
+GGGGGGGG
+GGgggggg
+GgGGGGGG
+Gggggggg
+GgGGGGGG
+Gggggggg
+GGGGGGGG
+gggggggg
+gggggggg
+g.......
+gg.gg.gg
+gg.gg.gg
+gg.gg.gg
+gg.gg.gg
+gggggggg
+.ggg....
+tile crate
+oooooooo
+onnnnnno
+onoooooo
+onoonnnn
+onoooooo
+onoonnnn
+onoooooo
+oooooooo
+nnnnnnnn
+n......n
+n.nn....
+n..nn...
+n...nn..
+n....nn.
+n.....nn
+nnnnnnnn
+
+# --- the motor pool
+tile concrete1
+................
+................
+..........d.....
+................
+...d............
+................
+................
+.............d..
+................
+................
+......d.........
+................
+................
+..d.........d...
+................
+................
+tile bay
+m...............
+m...............
+m...............
+m...............
+m...............
+m...............
+m...............
+m...............
+m...............
+m...............
+m...............
+m...............
+m...............
+m...............
+m...............
+m...............
+tile aisle
+................
+................
+................
+................
+................
+................
+................
+yyyyyyyyyy......
+yyyyyyyyyy......
+................
+................
+................
+................
+................
+................
+................
+tile blockwall
+dddddddddddddd..
+dddddddddddddd..
+dddddddddddddd..
+dddddddddddddd..
+................
+dddddd..dddddddd
+dddddd..dddddddd
+................
+................
+dddddddddddddd..
+dddddddddddddd..
+dddddddddddddd..
+................
+dddddd..dddddddd
+dddddd..dddddddd
+dddddd..dddddddd
+tile blocksides
+ddddddd.ddddddd.
+ddddddd.ddddddd.
+ddddddd.ddddddd.
+................
+ddd.ddddddd.dddd
+ddd.ddddddd.dddd
+ddd.ddddddd.dddd
+................
+ddddddd.ddddddd.
+ddddddd.ddddddd.
+ddddddd.ddddddd.
+................
+ddd.ddddddd.dddd
+ddd.ddddddd.dddd
+ddd.ddddddd.dddd
+................
+tile garagesides
+ddddddd.yyyyyyyy
+ddddddd.yyyyyyyy
+ddddddd.........
+................
+ddd.ddddyyyyyyyy
+ddd.ddddyyyyyyyy
+ddd.dddd........
+................
+ddddddd.yyyyyyyy
+ddddddd.yyyyyyyy
+ddddddd.........
+................
+ddd.ddddyyyyyyyy
+ddd.ddddyyyyyyyy
+ddd.dddd........
+................
+tile pillar
+LLLLLLLL
+Lmmmmmmm
+LmLLLLLL
+LmLmmmmm
+LmLmmmmm
+LmLmmmmm
+LmLLLLLL
+Lmmmmmmm
+yyyyyyyy
+yyyy...y
+yyy...yy
+yy...yyy
+y...yyyy
+...yyyyy
+yyyyyyyy
+yyyyyyyy
+tile barrier
+........
+.mmmmmmm
+.mmmmmmm
+.m......
+.mmmmmmm
+.mmmmmmm
+.mmmmmmm
+.mmmmmmm
+yyyyyyyy
+yyy...yy
+yy...yyy
+y...yyyy
+yyyyyyyy
+.yy.....
+yyyy....
+........
+tile carfront
+..pppppp
+.ppppppp
+pp...ppp
+p.pppppp
+pppppppp
+pppppppp
+pp.ppppp
+pppppppp
+pppppppp
+ppBBBBBB
+pBBBBBBB
+pBBBBBBB
+pBBBBBBB
+ppBBBBBB
+pppppppp
+pBpppppp
+tile carback
+p.pppppp
+p.pppppp
+p.pppppp
+p.pppppp
+pppppppp
+p.pppppp
+pp......
+pp......
+ppp.....
+pppppppp
+pppppppp
+pp.ppppp
+pppppppp
+p...pppp
+.ppppppp
+..pppppp
+
+# --- the docks
+tile tarmac1
+................
+...d............
+................
+...........d....
+................
+................
+.....d..........
+................
+..............d.
+................
+..d.............
+................
+.........d......
+................
+................
+.....d..........
+tile tarmac2
+................
+................
+.........d......
+..d.............
+................
+.............d..
+................
+......d.........
+................
+...........d....
+................
+.d..............
+................
+................
+.......d....d...
+................
+tile quay
+................
+......d.........
+................
+............d...
+................
+...d............
+................
+................
+................
+................
+................
+................
+yyyy....yyyy....
+.yyyy....yyyy...
+..yyyy....yyyy..
+...yyyy....yyyy.
+tile yardwalls1
+m..m..m..m..m..m
+.mm....mm....mm.
+.mm....mm....mm.
+m..m..m..m..m..m
+.mm....mm....mm.
+.mm....mm....mm.
+m..m..m..m..m..m
+mmmmmmmmmmmmmmmm
+BBBBBBBBBBBBBBBB
+bbbbbbbbbbbbbbbb
+bbBBBbbbbbbbbbbb
+bbbbbbbbbbBBBBbb
+bbbbbbbbbbbbbbbb
+bbbbbBBBbbbbbbbb
+BBbbbbbbbbbbbBBB
+bbbbbbbbbbbbbbbb
+tile containerR1
+llllllll
+lrlrlrlr
+lrlrlrlr
+lrlrlrlr
+lrlrlrlr
+lrlrlrlr
+lrlrlrlr
+llllllll
+rrrrrrrr
+r.r.r.r.
+r.r.r.r.
+r.r.r.r.
+r.r.r.r.
+r.r.r.r.
+r.r.r.r.
+rrrrrrrr
+tile containerO1
+oooooooo
+onononon
+onononon
+onononon
+onononon
+onononon
+onononon
+oooooooo
+nnnnnnnn
+n.n.n.n.
+n.n.n.n.
+n.n.n.n.
+n.n.n.n.
+n.n.n.n.
+n.n.n.n.
+nnnnnnnn
+tile drums
+....BBBBBBBB....
+..BB........BB..
+.BB..BBBBBB..BB.
+.B..BBBBBB.B..B.
+.B..BBBBBBBB..B.
+.BB..BBBBBB..BB.
+.BBBB......BBBB.
+.BBBBBBBBBBBBBB.
+.bbbbbbbbbbbbbb.
+.bbbbbbbbbbbbbb.
+................
+.bbbbbbbbbbbbbb.
+.bbbbbbbbbbbbbb.
+................
+.bbbbbbbbbbbbbb.
+...bbbbbbbbbb...
+
+# --- reception
+tile marble1
+................
+................
+................
+.......d........
+......d.d.......
+.....d...d......
+......d.d.......
+.......d........
+................
+................
+................
+................
+................
+................
+................
+................
+tile marble2
+d.d.d.d.d.d.d.d.
+.d.d.d.d.d.d.d.d
+d.d.d.d.d.d.d.d.
+.d.d.d.d.d.d.d.d
+d.d.d.d.d.d.d.d.
+.d.d.d.d.d.d.d.d
+d.d.d.d.d.d.d.d.
+.d.d.d.d.d.d.d.d
+d.d.d.d.d.d.d.d.
+.d.d.d.d.d.d.d.d
+d.d.d.d.d.d.d.d.
+.d.d.d.d.d.d.d.d
+d.d.d.d.d.d.d.d.
+.d.d.d.d.d.d.d.d
+d.d.d.d.d.d.d.d.
+.d.d.d.d.d.d.d.d
+tile lobbywalls
+bbbbbbbbbbbbbbbb
+bBBBBBbbbBBBBBbb
+bBBbbBbbbBBbbBbb
+bBbbBBbbbBbbBBbb
+bBbBBBbbbBbBBBbb
+bBBBBBbbbBBBBBbb
+bbbbbbbbbbbbbbbb
+BBBBBBBBBBBBBBBB
+pppppppppppppppp
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bppppppbbppppppb
+bpbbbbpbbpbbbbpb
+bppppppbbppppppb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+tile lobbysides
+bBBBBBbbbbppppbb
+bBBbbBbbbbpbbpbb
+bBbbBBbbbbpbbpbb
+bBbBBBbbbbpbbpbb
+bBBBBBbbbbpbbpbb
+bBBBBBbbbbpbbpbb
+bBBBBBbbbbppppbb
+bbbbbbbbbbbbbbbb
+bBBBBBbbbbppppbb
+bBBbbBbbbbpbbpbb
+bBbbBBbbbbpbbpbb
+bBbBBBbbbbpbbpbb
+bBBBBBbbbbpbbpbb
+bBBBBBbbbbpbbpbb
+bBBBBBbbbbppppbb
+bbbbbbbbbbbbbbbb
+tile column
+....LLLLLLLL....
+..LLLLLLLLLLLL..
+.LLLL......LLLL.
+LLLL.LLLLLL.LLLL
+LLLL.LLLLLL.LLLL
+.LLLL......LLLL.
+..LLLLLLLLLLLL..
+....LLLLLLLL....
+..LLLLL.m.mm.m..
+..LLLLL.m.mm.m..
+..LLLLL.m.mm.m..
+..LLLLL.m.mm.m..
+..LLLLL.m.mm.m..
+.LLLLLLLmmmmmmm.
+LLLLLLLLmmmmmmmm
+........mmmmmmmm
+tile planter
+......GGG..G....
+..GG.GGGGGGGG...
+.GGGGG.GGG.GGGG.
+..GGGGGGG.GGGG..
+.GG.GGGGGGGGGGG.
+GGGGGG.GGG.GGG..
+..GG.GGGGGGG.GG.
+....GG.GG.GGG...
+..oooooooooooo..
+..oooooooooooo..
+....oooooooo....
+...oooooooooo...
+...oooooooooo...
+...oooooooooo...
+....oooooooo....
+................
+tile reception
+oooooooooooooooo
+onnnnnnnnnnnnnno
+onnnnnnnnnnnnnno
+onnnnnnnnnnnnnno
+onnnnoooooonnnno
+onnnnnnnnnnnnnno
+onnnnnnnnnnnnnno
+oooooooooooooooo
+nnnnnnnncccccccc
+n.n.n.n.c......c
+nnnnnnnnc.cccc.c
+n.n.n.n.c......c
+nnnnnnnncccccccc
+n.n.n.n.....c...
+nnnnnnnn..ccccc.
+........ccccccc.
+
+# --- the service hall
+tile lino1
+................
+................
+................
+................
+................
+................
+................
+........d.......
+................
+................
+................
+................
+................
+................
+................
+d...............
+tile lamp1
+................
+...m...m...m....
+................
+.m...m...m...m..
+................
+...m...m...m....
+................
+.m...m...m...m..
+................
+...m...m...m....
+................
+.m...m...m...m..
+................
+...m...m...m....
+................
+................
+tile runner
+pppppppppppppppp
+bbbbbbbbbbbbbbbb
+pppppppppppppppp
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbpbbbbbbbpbbb
+bbbpppbbbbbpppbb
+bbpppppbbbpppppb
+bbbpppbbbbbpppbb
+bbbbpbbbbbbbpbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+pppppppppppppppp
+bbbbbbbbbbbbbbbb
+pppppppppppppppp
+tile door
+.oooooooooooooo.
+.o............o.
+.o.oooo..oooo.o.
+.o.oooo..oooo.o.
+.o.oooo..oooo.o.
+.o.oooo..oooo.o.
+.o............o.
+.oooooooooooooo.
+.nnnnnnnnnnnnnn.
+.nnnnnnnnnnnnnn.
+.nn....nn....nn.
+.nn....nn....n..
+.nn....nn....nn.
+.nn....nn....nn.
+.nnnnnnnnnnnnnn.
+.nnnnnnnnnnnnnn.
+tile cart
+................
+.mmmmmmmmmmmmmm.
+.m............m.
+.m.mm.mmm.mmm.m.
+.m.mm.mmm.mmm.m.
+.m............m.
+.mmmmmmmmmmmmmm.
+.mmmmmmmmmmmmmm.
+.LLLLLLLLLLLLLL.
+.L............L.
+.L.LLLL.LLLLL.L.
+.L............L.
+.LLLLLLLLLLLLLL.
+..L..........L..
+.LLL........LLL.
+..L..........L..
+
+# --- the stairs
+tile landing
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+dddddddddddddddd
+tile treads
+mddddddd
+mddddddd
+mddddddd
+mddddddd
+mddddddd
+mddddddd
+mddddddd
+mddddddd
+mddddddd
+mddddddd
+mddddddd
+mddddddd
+mddddddd
+mddddddd
+mddddddd
+mddddddd
+tile halfwall
+..BBBBBB
+..BBBBBB
+..B.....
+..B.BBBB
+..B.BBBB
+..B.....
+..BBBBBB
+..BBBBBB
+..mmmmmm
+..mmmmmm
+..mm.mmm
+..mmmmmm
+..mmmmmm
+..mmm.mm
+..mmmmmm
+..mmmmmm
+
+# --- the trading floor
+tile carpet1
+................
+.d.......d......
+................
+................
+................
+.....d.......d..
+................
+................
+................
+.d.......d......
+................
+................
+................
+.....d.......d..
+................
+................
+tile paper
+................
+....LLLL........
+....LLL.........
+..LLLLLL........
+................
+.....L..........
+................
+................
+................
+.d..............
+................
+................
+.........LLLLL..
+.....d...L..LL..
+.........LLLLL..
+................
+tile officewalls
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+BBBBBBBBBBBBBBBB
+bbBbbbBBbbBbbBbb
+BbbBBbbBbbBBbbbB
+BBBBBBBBBBBBBBBB
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+................
+bbbbbbb.bbbbbbb.
+bbbbbbb.bbbbbbb.
+bbbbbbb.bbbbbbb.
+bbbbbbb.bbbbbbb.
+................
+tile officesides
+bbbbbb....bbbbbb
+bbbbbb....bbbbbb
+bbbbbb....bbbbbb
+bbbbbb....bbbbbb
+bbbbbb....bbbbbb
+bbbbbb....bbbbbb
+bbbbbb....bbbbbb
+................
+bbbbbb....bbbbbb
+bbbbbb....bbbbbb
+bbbbbb....bbbbbb
+bbbbbb....bbbbbb
+bbbbbb....bbbbbb
+bbbbbb....bbbbbb
+bbbbbb....bbbbbb
+................
+tile desk1
+................
+...cccccccccccc.
+...c..........c.
+...c.cccc.ccc.c.
+...c.........cc.
+...c.cc..cccc.c.
+...c..........c.
+...cccccccccccc.
+oooooooooooooooo
+onnnnooooonnnnno
+oooooooooooooooo
+nnnnnnnnnnnnnnnn
+nnnnnnnnnnnnnnnn
+nonnnnnnnnnnnnon
+nonnnnnnnnnnnnon
+nnnnnnnnnnnnnnnn
+tile desk2
+................
+...cccccccccccc.
+...c..........c.
+...c.........cc.
+...c.....c..c.c.
+...c.c..c.cc..c.
+...ccc.cc.....c.
+...cccccccccccc.
+oooooooooooooooo
+onnnnooooonnnnno
+oooooooooooooooo
+nnnnnnnnnnnnnnnn
+nnnnnnnnnnnnnnnn
+nonnnnnnnnnnnnon
+nonnnnnnnnnnnnon
+nnnnnnnnnnnnnnnn
+tile glass
+....BB....BB....
+....BB....BB....
+....BB....BB....
+....BBBBBBBB....
+....BB....BB....
+....BB.B..BB....
+....BB....BB....
+....BB..B.BB....
+....BB....BB....
+....BB.B..BB....
+....BB....BB....
+....BBBBBBBB....
+....BB....BB....
+....BB....BB....
+....BB....BB....
+....BB....BB....
+
+# --- the cleanroom
+tile clean
+dddddddddddddddd
+d...............
+d...............
+d...............
+d...............
+d...............
+d...............
+d...............
+d...............
+d...............
+d...............
+d...............
+d...............
+d...............
+d...............
+d...............
+tile hazard
+................
+................
+................
+................
+yyyyyyyyyyyyyyyy
+yyy..yyy..yyy..y
+yy..yyy..yyy..yy
+y..yyy..yyy..yyy
+..yyy..yyy..yyy.
+yyyyyyyyyyyyyyyy
+................
+................
+................
+................
+................
+................
+tile labwalls
+LLLLLLLLLLLLLLLL
+LLLLLLLLLLLLLLLL
+LmmmmmmLLmmmmmmL
+LmLLLLmLLmLLLLmL
+LmLLLLmLLmLLLLmL
+LmmmmmmLLmmmmmmL
+LLLLLLLLLLLLLLLL
+mmmmmmmmmmmmmmmm
+mmmmmmmmmmmmmmmm
+LLLLLLLLLLLLLLLL
+LLLLLLLLLLLLLLLL
+LLLLLLLLLLLLLLLL
+mmmmmmmmmmmmmmmm
+LLLLLLLLLLLLLLLL
+LLLLLLLLLLLLLLLL
+LLLLLLLLLLLLLLLL
+tile labsides
+LLLLLLmmmmLLLLLL
+LLLLLLmmmmLLLLLL
+LLLLLLmmmmLLLLLL
+LLLLLLmmmmLLLLLL
+LLLLLLmmmmLLLLLL
+LLLLLLmmmmLLLLLL
+LLLLLLmmmmLLLLLL
+mmmmmmmmmmmmmmmm
+LLLLLLmmmmLLLLLL
+LLLLLLmmmmLLLLLL
+LLLLLLmmmmLLLLLL
+LLLLLLmmmmLLLLLL
+LLLLLLmmmmLLLLLL
+LLLLLLmmmmLLLLLL
+LLLLLLmmmmLLLLLL
+mmmmmmmmmmmmmmmm
+tile tank1
+cccccccccccccccc
+cbbbbbbbbbbbbbbc
+cccccccccccccccc
+cbbbbbbbbbbbcbbc
+cbbbbccccbbbbbbc
+cbcbcccccccbbbbc
+cbbbcccccccbbbbc
+cbbbbcccccbbcbbc
+cbbbbbccccbbbbbc
+cbbbbcccccccbbbc
+cbcbbccbcbcccbbc
+cbbbbcbbcbbbcbbc
+cbbbbccbccbbbbbc
+cbbbbbbbbbbbbbbc
+cccccccccccccccc
+bbbbbbbbbbbbbbbb
+tile tank2
+cccccccccccccccc
+cbbbbbbbbbbbbbbc
+cccccccccccccccc
+cbbcbbbbbbbbbbbc
+cbbbbccccbbbcbbc
+cbbbcccccccbbbbc
+cbcbcccccccbbbbc
+cbbbbcccccbbbbbc
+cbbbbbccccbbcbbc
+cbbbbcccccccbbbc
+cbbbbccbcbcccbbc
+cbcbbcbbcbbbcbbc
+cbbbbccbccbbbbbc
+cbbbbbbbbbbbbbbc
+cccccccccccccccc
+bbbbbbbbbbbbbbbb
+tile bench
+wwwwwwwwwwwwwwww
+wLLLLLLLLLLLLLLw
+wLLLLwwLLLLwwLLw
+wLLLwLLwLLLLLwLw
+wLLLwLLwLLwwwwLw
+wLLLLwwLLLLLLLLw
+wLLLLLLLLLLLLLLw
+wwwwwwwwwwwwwwww
+ppppppppgggggggg
+p......pg......g
+p.pp.p.pg.gg.g.g
+p.pp.p.pg.gg.g.g
+p......pg......g
+p......pg......g
+ppppppppgggggggg
+.pp..........gg.
+
+# --- the hotel suite
+tile rug1
+................
+.......p........
+......p.p.......
+.....p.p.p......
+......p.p.......
+.......p........
+................
+................
+................
+...............p
+p.............p.
+.p...........p.p
+p.............p.
+...............p
+................
+................
+tile rug2
+pppppppppppppppp
+p..............p
+p.pppppppppppp.p
+p.p....pp....p.p
+p.p...p..p...p.p
+p.p..p.pp.p..p.p
+p.p.p.p..p.p.p.p
+p.pp.p.pp.p.pp.p
+p.pp.p.pp.p.pp.p
+p.p.p.p..p.p.p.p
+p.p..p.pp.p..p.p
+p.p...p..p...p.p
+p.p....pp....p.p
+p.pppppppppppp.p
+p..............p
+pppppppppppppppp
+tile skyline1
+bbbbbbbbbbbbbbbb
+bb...bbbbbb..bbb
+bb...bb...b..bbb
+bb...bb...b....b
+b....b.........b
+................
+................
+................
+oooooooooooooooo
+nnnnnnnnnnnnnnnn
+noooooonnoooooon
+nonnnnonnonnnnon
+nonnnnonnonnnnon
+noooooonnoooooon
+nnnnnnnnnnnnnnnn
+nnnnnnnnnnnnnnnn
+tile suitesides
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+nnnonnnnnnnnonnn
+tile sofa
+..pppppp
+.ppppppp
+pp......
+pp.ppppp
+pp.ppppp
+pp.ppppp
+pp.ppppp
+pp......
+BBBBBBBB
+B..BBBBB
+B..BBBBB
+B..BBBBB
+B..BBBBB
+B.......
+BBBBBBBB
+.BB.....
+tile bedhead
+LLLLLLLLLLLLLLLL
+L...............
+L.LLLLLL.LLLLLLL
+L.LLLLLL.LLLLLLL
+L.LLLLLL.LLLLLLL
+L.LLLLLL.LLLLLLL
+L........LLLLLLL
+LLLLLLLLLLLLLLLL
+LLLLLLLLLLLLLLLL
+L........LLLLLLL
+L.LLLLLL.LLLLLLL
+L.LLLLLL.LLLLLLL
+L.LLLLLL.LLLLLLL
+L.LLLLLL.LLLLLLL
+L...............
+LLLLLLLLLLLLLLLL
+tile bedfoot
+rrrrrrrrrrrrrrrr
+rlllllllllllllrr
+rlrrrrrrrrrrrlrr
+rlrrrlrrrrlrrlrr
+rlrrlrlrrlrlrlrr
+rlrrrlrrrrlrrlrr
+rlrrrrrrrrrrrlrr
+rlrrrrrrrrrrrlrr
+rlrrrrrrrrrrrlrr
+rlrrrlrrrrlrrlrr
+rlrrlrlrrlrlrlrr
+rlrrrlrrrrlrrlrr
+rlrrrrrrrrrrrlrr
+rlllllllllllllrr
+rrrrrrrrrrrrrrrr
+rrrrrrrrrrrrrrrr
+tile screen
+...B.BBBBBB.B...
+...B.BBBBBB.B...
+...B.B....B.B...
+...B.B.BB.B.B...
+...B.B.BB.B.B...
+...B.B....B.B...
+...B.BBBBBB.B...
+...B.BBBBBB.B...
+...B.BBBBBB.B...
+...B.B....B.B...
+...B.B.BB.B.B...
+...B.B.BB.B.B...
+...B.B....B.B...
+...B.BBBBBB.B...
+...B.BBBBBB.B...
+...B.BBBBBB.B...
+
+# --- the server room
+tile plate1
+b...............
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+................
+b.b.b.b.b.b.b.b.
+tile plate2
+b...............
+................
+...bb.bb.bb.bb..
+................
+...bb.bb.bb.bb..
+................
+...bb.bb.bb.bb..
+................
+................
+...bb.bb.bb.bb..
+................
+...bb.bb.bb.bb..
+................
+................
+................
+b.b.b.b.b.b.b.b.
+tile cold
+BBBBBBBBBBBBBBBB
+................
+BB..BB..BB..BB..
+................
+................
+......BB......BB
+.....BB......BB.
+....BB......BB..
+....BB......BB..
+.....BB......BB.
+......BB......BB
+................
+................
+BB..BB..BB..BB..
+................
+BBBBBBBBBBBBBBBB
+tile serverwalls
+bbbbbbbbbbbbbbbb
+b..b..b..b..b..b
+b..b..b..b..b..b
+b..b..b..b..b..b
+b..b..b..b..b..b
+bbbbbbbbbbbbbbbb
+................
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+................
+bbbbbbbbbbbbbbbb
+b..b..b..b..b..b
+b..b..b..b..b..b
+b..b..b..b..b..b
+bbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbb
+tile serversides
+bbbbbb....bbbbbb
+b...b......b...b
+b...b......b...b
+bbbbb......bbbbb
+bbbbbb....bbbbbb
+b...b......b...b
+b...b......b...b
+bbbbb......bbbbb
+bbbbbb....bbbbbb
+b...b......b...b
+b...b......b...b
+bbbbb......bbbbb
+bbbbbb....bbbbbb
+b...b......b...b
+b...b......b...b
+bbbbb......bbbbb
+tile rack1
+ddddddddcccccccc
+d......dc......c
+d.dd.d.dc.ccc..c
+d......dc......c
+d.ddd..dc.c.cc.c
+d......dc......c
+d.d.dd.dc.cccc.c
+d......dc......c
+G......Gd......d
+G.GG.G.Gd.ddd..d
+G......Gd......d
+G.G.GG.Gd.d.dd.d
+G......Gd......d
+GGGGGGGGdddddddd
+GGGGGGGGdddddddd
+G.G.G.G.d.d.d.d.
+tile rack2
+ccccccccdddddddd
+c......cd......d
+c.cccc.cd.dd.d.d
+c......cd......d
+c.c.cc.cd.ddd..d
+c......cd......d
+c.ccc..cd.d.dd.d
+c......cd......d
+d......dy......y
+d.dd.d.dy.yy.y.y
+d......dy......y
+d.d.dd.dy.y.yy.y
+d......dy......y
+ddddddddyyyyyyyy
+ddddddddyyyyyyyy
+d.d.d.d.y.y.y.y.
+tile rack3
+ddddddddGGGGGGGG
+d......dG......G
+d.dd.d.dG.GG.G.G
+d......dG......G
+d.ddd..dG.G.GG.G
+d......dG......G
+d.d.dd.dG.GGGG.G
+d......dG......G
+c......cl......l
+c.cc.c.cl.ll.l.l
+c......cl......l
+c.c.cc.cl.l.ll.l
+c......cl......l
+ccccccccllllllll
+ccccccccllllllll
+c.c.c.c.l.l.l.l.
+tile terminal
+..GGGGGGGGGGGG..
+..G..........G..
+..G.GG.GGGG..G..
+..G..........G..
+..G.GGG.GG...G..
+..G.G........G..
+..G..........G..
+..GGGGGGGGGGGG..
+.mmmmmmmmmmmmmm.
+.m............m.
+.m.mm.mm.mm.m.m.
+.m............m.
+.mmmmmmmmmmmmmm.
+..mm........mm..
+..mm........mm..
+.mmmm......mmmm.
+
+# --- the roof
+tile gravel1
+................
+..d.............
+...........d....
+................
+.....d..........
+................
+..............d.
+.d..............
+................
+........d.......
+................
+...d........d...
+................
+................
+......d.........
+.............d..
+tile gravel2
+................
+.dddddddddddddd.
+.d............d.
+.d.dddddddddd.d.
+.d............d.
+.d.dddddddddd.d.
+.d............d.
+.d.dddddddddd.d.
+.d............d.
+.d.dddddddddd.d.
+.d............d.
+.d.dddddddddd.d.
+.d............d.
+.dddddddddddddd.
+................
+................
+tile roofwalls
+dddddmdddddmdddd
+dddddmdddddmdddd
+mmmmmmmmmmmmmmmm
+mddddddmmddddddm
+mddddddmmddddddm
+mddddddmmddddddm
+mmmmmmmmmmmmmmmm
+dddddddddddddddd
+mmmmmmmmmmmmmmmm
+mmmmmmmmmmmmmmmm
+dddddddddddddddd
+dddddddmdddddddm
+dddddddmdddddddm
+dddddddmdddddddm
+mmmmmmmmmmmmmmmm
+dddddddddddddddd
+tile roofsides
+..m..m....m..m..
+..m..m....m..m..
+..mmmm....mmmm..
+..m..m....m..m..
+..m..m....m..m..
+..m..m....m..m..
+..mmmm....mmmm..
+..m..m....m..m..
+..m..m....m..m..
+..m..m....m..m..
+..mmmm....mmmm..
+..m..m....m..m..
+..m..m....m..m..
+..m..m....m..m..
+..mmmm....mmmm..
+..m..m....m..m..
+tile fan1
+LLLLLLLLLLLLLLLL
+L....LLLLLL....L
+L..LL..LL..LL..L
+L.LLLL.LL.LLLL.L
+L.LLLLLLLLLLLL.L
+LL.LLLLLLLLLL.LL
+LLL...LLLL...LLL
+LL....LLLL....LL
+mm....mmmm....mm
+mmm...mmmm...mmm
+mm.mmmmmmmmmm.mm
+m.mmmmmmmmmmmm.m
+m.mmmm.mm.mmmm.m
+m..mm..mm..mm..m
+m....mmmmmm....m
+mmmmmmmmmmmmmmmm
+tile fan2
+LLLLLLLLLLLLLLLL
+L....LLLLLL....L
+L..LL.LLLL.LL..L
+L.L....LL....L.L
+L.L....LL....L.L
+LL.L...LL...L.LL
+LLLLLLLLLLLLLLLL
+LLLLLLLLLLLLLLLL
+mmmmmmmmmmmmmmmm
+mmmmmmmmmmmmmmmm
+mm.m...mm...m.mm
+m.m....mm....m.m
+m.m....mm....m.m
+m..mm.mmmm.mm..m
+m....mmmmmm....m
+mmmmmmmmmmmmmmmm
+tile vent
+........
+..LLLLLL
+.LL.....
+.LL.LLLL
+.LL.....
+.LL.LLLL
+.LL.....
+..LLLLLL
+..mmmmmm
+..m.....
+..m.mmmm
+..m.....
+..m.mmmm
+..m.....
+..mmmmmm
+.mmmmmmm
+tile helipad
+mmmmmmmm
+m.......
+m.mmmmmm
+m.m.....
+m.m.....
+m.m.....
+m.m.....
+m.m.....
+m.m.....
+m.m.....
+m.m.....
+m.m.....
+m.m.....
+m.mmmmmm
+m.......
+mmmmmmmm
+
+# --- the vault
+tile steel1
+................
+................
+................
+...............d
+..............d.
+................
+................
+................
+................
+................
+................
+.......d........
+......d.........
+................
+................
+................
+tile lasers1
+................
+..rrrrrrrrrrrr..
+................
+................
+................
+................
+..rrrrrrrrrrrr..
+................
+................
+..rrrrrrrrrrrr..
+................
+................
+................
+................
+..rrrrrrrrrrrr..
+................
+tile vaultwalls
+mmmmmmmmmmmmmmmm
+mddddddddddddddm
+mdmddddddddddmdm
+mddddddddddddddm
+mddddddddddddddm
+mdmddddddddddmdm
+mddddddddddddddm
+mmmmmmmmmmmmmmmm
+mmmmmmmmmmmmmmmm
+mddddddddddddddm
+mdmddddddddddmdm
+mddddddddddddddm
+mddddddddddddddm
+mdmddddddddddmdm
+mddddddddddddddm
+mmmmmmmmmmmmmmmm
+tile vaultsides
+mmmmmmmmmmmmmmmm
+mddddddmmddddddm
+mdmddmdmmdmddmdm
+mddddddmmddddddm
+mddddddmmddddddm
+mddddddmmddddddm
+mddddddmmddddddm
+mddddddmmddddddm
+mddddddmmddddddm
+mddddddmmddddddm
+mddddddmmddddddm
+mddddddmmddddddm
+mddddddmmddddddm
+mdmddmdmmdmddmdm
+mddddddmmddddddm
+mmmmmmmmmmmmmmmm
+tile boxes
+LLLLLLLLLLLLLLLL
+L......LL......L
+L.LLLL.LL.LLLL.L
+L.L..L.LL.L..L.L
+L.L..L.LL.L..L.L
+L.LLLL.LL.LLLL.L
+L......LL......L
+LLLLLLLLLLLLLLLL
+mmmmmmmmmmmmmmmm
+m......mm......m
+m.mmmm.mm.mmmm.m
+m.m..m.mm.m..m.m
+m.mmmm.mm.mmmm.m
+m......mm......m
+mmmmmmmmmmmmmmmm
+................
+
+# --- which goes where
+
+room alley
+map   abaababaabab
+map   babaabaababa
+map   aabcabababab
+map   abababacbaba
+map   babaabaababa
+a cobble1
+b cobble2
+c puddle1
+walls alleywall
+sides alleysides
+tall dumpster
+low crate
+moves 27 puddle1 puddle1 puddle2 puddle1
+moves 43 puddle2 puddle1 puddle1 puddle1
+
+room garage
+map   bbbbbbbbbbbb
+map   bbbbbbbbbbbb
+map   cccccccccccc
+map   bbbbbbbbbbbb
+map   bbbbbbbbbbbb
+b bay
+c aisle
+walls blockwall
+sides garagesides
+tall pillar
+low barrier
+front carfront
+back carback
+
+room yard
+map   abaababaabab
+map   babaabaababa
+map   aababaababab
+map   abababaababa
+map   qqqqqqqqqqqq
+a tarmac1
+b tarmac2
+q quay
+walls yardwalls1
+sides roofsides
+tall containerR1
+tall odd containerO1
+low crate
+low 8 drums
+
+room lobby
+map   abababababab
+map   babababababa
+map   abababababab
+map   babababababa
+map   abababababab
+a marble1
+b marble2
+walls lobbywalls
+sides lobbysides
+tall column
+low reception
+low 8 planter
+
+room hall
+map   aaaaaaaaaaaa
+map   alalaallaala
+map   rrrrrrrrrrrr
+map   alalaallaala
+map   aaaaaaaaaaaa
+a lino1
+l lamp1
+r runner
+walls blockwall
+sides blocksides
+tall door
+low cart
+
+room stairs
+map   aaaaaaaaaaaa
+map   aaaaaaaaaaaa
+map   aaaaaaaaaaaa
+map   aaaaaaaaaaaa
+map   aaaaaaaaaaaa
+a landing
+walls blockwall
+sides blocksides
+raised treads
+low halfwall
+
+room office
+map   aapaaaaaapaa
+map   aaaaapaaaaaa
+map   apaaaaaapaaa
+map   aaaapaaaaaap
+map   apaaaaapaaaa
+a carpet1
+p paper
+walls officewalls
+sides officesides
+tall glass
+low desk1 desk1 desk2 desk1
+
+room lab
+map   aaaaaaaaaaaa
+map   aaaaaaaaaaaa
+map   aaaaaaahhaaa
+map   aaaaaaaaaaaa
+map   aaaaaaaaaaaa
+a clean
+h hazard
+walls labwalls
+sides labsides
+tall tank1 tank2 tank1 tank2
+low bench
+
+room suite
+map   aaaaaaaaaaaa
+map   aaaaaaaaaaaa
+map   aaaaarraaaaa
+map   aaaaarraaaaa
+map   aaaaaaaaaaaa
+a rug1
+r rug2
+walls skyline1
+sides suitesides
+tall screen
+low sofa
+low 6 bedhead
+low 7 bedfoot
+
+room servers
+map   apapapapapap
+map   papapapapapa
+map   cccccccccccc
+map   papapapapapa
+map   apapapapapap
+a plate1
+p plate2
+c cold
+walls serverwalls
+sides serversides
+tall rack1 rack2 rack3 rack2
+low terminal
+
+room roof
+map   aaaaaagaaaaa
+map   aaaaaaaaaaaa
+map   agaaaaaaaaag
+map   aaaaaaaaaaaa
+map   aaaaaagaaaaa
+a gravel1
+g gravel2
+walls roofwalls
+sides roofsides
+raised helipad
+tall fan1 fan2 fan1 fan2
+low vent
+
+room vault
+map   aaaaaaaaaaaa
+map   aaaaaaaaa012
+map   aaaaalaaa345
+map   aaaaaaaaa678
+map   aaaaaaaaaaaa
+a steel1
+l lasers1
+round 0
+walls vaultwalls
+sides vaultsides
+tall boxes
+low barrier
+moves 29 lasers1 lasers1 blank lasers1
+
+# --- the way in and the way on, for every room
+tile doorshut
+yyy.....dddddddd
+.yyy....d......d
+..yyy...dddddddd
+...yyy..d......d
+...yyy..dddddddd
+..yyy...d......d
+.yyy....dddddddd
+yyy.....d......d
+yyy.....dddddddd
+.yyy....d......d
+..yyy...dddddddd
+...yyy..d......d
+...yyy..dddddddd
+..yyy...d......d
+.yyy....dddddddd
+yyy.....d......d
+tile dooropen
+yyy.....GGG.....
+.yyy.....GGG....
+..yyy.....GGG...
+...yyy.....GGG..
+...yyy.....GGG..
+..yyy.....GGG...
+.yyy.....GGG....
+yyy.....GGG.....
+yyy.....GGG.....
+.yyy.....GGG....
+..yyy.....GGG...
+...yyy.....GGG..
+...yyy.....GGG..
+..yyy.....GGG...
+.yyy.....GGG....
+yyy.....GGG.....
+
+room doors
+walls doorshut
+sides dooropen

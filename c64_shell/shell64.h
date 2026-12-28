@@ -35,6 +35,21 @@ void reboot(void);
 extern uint8_t body_bits[128];
 extern uint8_t body_on, body_x, body_y;
 
+/* Otherwise there are eight of one colour each, 24 by 21, for what must not
+ * smear the picture behind it: people on the cam, and the colours a cell has
+ * no room for. A bit each in spr_on, in spr_hi (x is past 255) and in spr_big
+ * (every dot is two by two). show() puts them up. x and y are the picture's. */
+#define SPRITES 8
+extern uint8_t spr_on, spr_hi, spr_big;
+extern uint8_t spr_x[SPRITES], spr_y[SPRITES], spr_ink[SPRITES];
+extern uint8_t spr_key[SPRITES];       /* what is in it, for who drew it    */
+extern uint8_t spr_bar[SPRITES];
+uint8_t *spr_bits(uint8_t i);          /* its 63 bytes                      */
+uint8_t *spr_new(uint8_t i, int x, int y, uint8_t ink);     /* turn it on   */
+void spr_rect(int x, int y, uint8_t w, uint8_t h, uint8_t ink, int from);
+                                       /* a piece of one: see draw64.c      */
+void spr_off(void);                    /* all gone, and nothing is in them  */
+
 /* gfx64.s */
 extern uint8_t gfx_sum[4];
 extern uint8_t gfx_polite;             /* leave cells of two colours alone  */

@@ -12,6 +12,9 @@
 #include "hub.h"
 #include "hud.h"
 #include "portrait.h"
+#ifdef GW_C64
+#include "shell64.h"
+#endif
 
 /* The room on the cam, pane-local. */
 #define ROOM_Y       SCENE_Y
@@ -244,6 +247,7 @@ static int swordsman(const Foe *f)
            (f->archetype == 13 && mission_melee(f->archetype));
 }
 
+#ifndef GW_C64
 /* Held up beside them: hilt, guard and a long edge. */
 static void sword(int x, int y)
 {
@@ -256,6 +260,8 @@ static void sword(int x, int y)
     gfx_rect(x + 2, y + 2, 5, 1, C_YELLOW);
     gfx_rect(x + 3, y + 3, 2, 2, C_BROWN);
 }
+
+#endif
 
 /* A hit throws them off their feet for a moment. */
 static int stagger(const MissionUi *u, int who)
@@ -293,6 +299,171 @@ static void corpses(const MissionUi *u, const Campaign *c)
     }
 }
 
+static int foe_color(const Foe *f)
+{
+    return f->frozen ? C_LBLUE : f->blinded ? C_YELLOW
+         : f->is_tech ? C_CYAN : C_LRED;
+}
+
+#ifdef GW_C64
+/* On the C64 everybody is a sprite: a dot or an icon, their health over it and
+ * their name under it, all in one colour. They smear nothing they walk past. */
+enum { KIND_PLATE = 1, KIND_SWORD = 2, KIND_ICE = 4 };
+
+static void set(uint8_t *to, uint8_t x, uint8_t y)
+{
+    to[y * 3 + (x >> 3)] |= (uint8_t)(0x80 >> (x & 7));
+}
+
+/* icon is IC_COUNT for a dot. */
+static void compose(uint8_t *to, uint8_t bar, const char *name, uint8_t icon,
+                    uint8_t kind)
+{
+    static const uint8_t body[7] = { 0x3E, 0x7F, 0x7F, 0x7F, 0x7F, 0x7F,
+                                     0x3E };
+    uint8_t i, j, x, bits;
+
+    memset(to, 0, 63);
+    for (i = 0; i < 13; ++i) {
+        set(to, (uint8_t)(6 + i), 1);
+        if (i < bar) {
+            set(to, (uint8_t)(6 + i), 0);
+        }
+    }
+    if (icon != IC_COUNT) {
+        for (j = 0; j < 8; ++j) {
+            bits = hud_icon_row(icon, j);
+            for (i = 0; i < 16; ++i) {
+                if (bits & (0x80 >> (i >> 1))) {
+                    set(to, (uint8_t)(4 + i), (uint8_t)(3 + j * 2));
+                    set(to, (uint8_t)(4 + i), (uint8_t)(4 + j * 2));
+                }
+            }
+        }
+        return;
+    }
+    for (j = 0; j < 7; ++j) {
+        for (i = 0; i < 8; ++i) {
+            if (body[j] & (0x80 >> i)) {
+                set(to, (uint8_t)(8 + i), (uint8_t)(3 + j));
+            }
+        }
+    }
+    if (kind & (KIND_PLATE | KIND_ICE)) {              /* a shell round them */
+        for (j = 2; j < 11; ++j) {
+            set(to, 6, j);
+            set(to, 18, j);
+        }
+        for (i = 7; i < 18 && kind & KIND_ICE; ++i) {
+            set(to, i, 10);
+        }
+    }
+    if (kind & KIND_SWORD) {
+        for (i = 0; i < 7; ++i) {
+            set(to, (uint8_t)(17 + i / 2), (uint8_t)(8 - i));
+            set(to, (uint8_t)(18 + i / 2), (uint8_t)(8 - i));
+        }
+        for (i = 16; i < 21; ++i) {
+            set(to, i, 9);
+        }
+    }
+    for (i = 0; i < 6 && name[i]; ++i) {
+    }
+    x = (uint8_t)(12 - i * 2);
+    for (; i && *name; --i, ++name, x += 4) {
+        uint16_t g = glyph3(*name);
+
+        for (j = 0; j < 15; ++j, g <<= 1) {
+            if (g & 0x8000u) {
+                set(to, (uint8_t)(x + j % 3), (uint8_t)(12 + j / 3));
+            }
+        }
+    }
+}
+
+/* Whoever has no sprite is drawn the old way. key says who it is. */
+static void person(uint8_t i, uint8_t key, int x, int y, uint8_t hp,
+                   uint8_t max, const char *name, uint8_t icon, uint8_t kind,
+                   uint8_t ink)
+{
+    uint8_t bar = (uint8_t)(hp * 13u / max);
+    uint8_t *to;
+
+    if (!bar) {
+        bar = 1;
+    }
+    if (i == SPRITES) {
+        dot(PANE_X + x, PANE_Y + y, ink);
+        hud_bar(PANE_X + x - 6, PANE_Y + y - 6, 13, 2, hp, max, ink);
+        tiny(x, y + 6, name, ink);
+        return;
+    }
+    to = spr_new(i, PANE_X + x - 12, PANE_Y + y - (icon == IC_COUNT ? 6 : 11),
+                 ink);
+    bar |= (uint8_t)(kind << 4);
+    if (spr_key[i] != key || spr_bar[i] != bar) {
+        spr_key[i] = key;
+        spr_bar[i] = bar;
+        compose(to, bar & 15, name, icon, kind);
+    }
+    if (icon != IC_COUNT) {
+        tiny(x, y + 10, name, ink);
+    }
+}
+
+/* One that nobody has, or SPRITES. */
+static uint8_t spare(void)
+{
+    uint8_t i;
+
+    for (i = SPRITES; i && spr_on & (1 << (i - 1)); --i) {
+    }
+    return i ? (uint8_t)(i - 1) : SPRITES;
+}
+
+static void people(const MissionUi *u, const Campaign *c)
+{
+    static char label[8];        /* names the other pages of code can read */
+    uint8_t i;
+    int x, y;
+
+    spr_on = 0;
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        const SquadMember *s = &c->squad[i];
+
+        if (!s->level || !u->seat_hp[i]) {
+            continue;
+        }
+        mission_ui_spot(u, (uint8_t)(WHO_SEAT + i), &x, &y);
+        person(i, (uint8_t)(1 + i), x + stagger(u, WHO_SEAT + i), y,
+               u->seat_hp[i], campaign_max_hp(s->level), s->name, IC_COUNT, 0,
+               u->reel[i] > 10 ? C_WHITE
+               : u->m.hiding & (1 << i) ? C_GREEN : C_LGREEN);
+    }
+    for (i = 0; i < MIS_FOES; ++i) {
+        const Foe *f = &u->m.foe[i];
+
+        if (!f->max_hp || !u->foe_hp[i]) {
+            continue;
+        }
+        mission_ui_spot(u, (uint8_t)(WHO_FOE + i), &x, &y);
+        strcpy(label, tag[f->archetype]);
+        person((uint8_t)(CAM_SQUAD_MAX + i), (uint8_t)(16 + f->archetype),
+               x + stagger(u, WHO_FOE + i), y, u->foe_hp[i], f->max_hp,
+               label, !boss(f) ? IC_COUNT : f->is_tech ? IC_MECH : IC_SKULL,
+               (uint8_t)((f->archetype >= PG_BLADES ? KIND_PLATE : 0) |
+                         (swordsman(f) ? KIND_SWORD : 0) |
+                         (f->frozen ? KIND_ICE : 0)),
+               u->reel[WHO_FOE + i] > 10 ? C_WHITE : foe_color(f));
+    }
+    if (u->m.vip_max && u->vip_hp) {
+        mission_ui_spot(u, WHO_VIP, &x, &y);
+        strcpy(label, "VIP");
+        person(spare(), 9, x + stagger(u, WHO_VIP), y, u->vip_hp,
+               u->m.vip_max, label, IC_COUNT, 0, C_YELLOW);
+    }
+}
+#else
 static void crew_marks(const MissionUi *u, const Campaign *c)
 {
     int i, x, y;
@@ -320,12 +491,6 @@ static void crew_marks(const MissionUi *u, const Campaign *c)
         hud_bar(PANE_X + x - 6, PANE_Y + y - 6, 13, 2, u->vip_hp,
                 u->m.vip_max, C_YELLOW);
     }
-}
-
-static int foe_color(const Foe *f)
-{
-    return f->frozen ? C_LBLUE : f->blinded ? C_YELLOW
-         : f->is_tech ? C_CYAN : C_LRED;
 }
 
 static void foe_marks(const MissionUi *u)
@@ -367,6 +532,8 @@ static void foe_marks(const MissionUi *u)
         }
     }
 }
+
+#endif
 
 static int stash_color(const MissionUi *u)
 {
@@ -417,7 +584,10 @@ static void fixtures(const MissionUi *u)
 /* Every name goes on after every mark, so that names stay readable. */
 static void name_tags(const MissionUi *u, const Campaign *c)
 {
-    int i, x, y;
+    int x, y;
+
+#ifndef GW_C64                           /* there they are on the sprites */
+    int i;
 
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         char short_name[7];
@@ -444,6 +614,9 @@ static void name_tags(const MissionUi *u, const Campaign *c)
         mission_ui_spot(u, (uint8_t)(WHO_FOE + i), &x, &y);
         tiny(x, y + (boss(f) ? 10 : 5), tag[f->archetype], foe_color(f));
     }
+#else
+    (void)c;
+#endif
     if (u->stash_mark != STASH_HIDDEN) {
         tiny(SCENE_CELL_X(u->m.stash_cell),
              SCENE_CELL_Y(u->m.stash_cell) - 11,
@@ -688,6 +861,33 @@ static void target_marks(const MissionUi *u)
     mission_ui_spot(u, u->target < MIS_FOES ? (uint8_t)(WHO_FOE + u->target)
                                          : WHO_TURRET, &x, &y);
     half = u->target == MIS_TGT_TURRET || boss(&u->m.foe[u->target]) ? 10 : 6;
+#ifdef GW_C64
+    i = spare();
+    if (i < SPRITES) {
+        uint8_t *to = spr_new((uint8_t)i, PANE_X + x - 10, PANE_Y + y - 10,
+                              C_YELLOW);
+        /* outside the health bar and clear of the name */
+        uint8_t j, big = half == 10, west = (uint8_t)(big ? 0 : 1);
+        uint8_t east = (uint8_t)(20 - west), top = (uint8_t)(big ? 0 : 2);
+        uint8_t low = (uint8_t)(big ? 20 : 14);
+
+        if (spr_key[i] != 60 + half) {
+            spr_key[i] = (uint8_t)(60 + half);
+            memset(to, 0, 63);
+            for (j = 0; j < 3; ++j) {
+                set(to, west + j, top);
+                set(to, west, top + j);
+                set(to, east - j, top);
+                set(to, east, top + j);
+                set(to, west + j, low);
+                set(to, west, low - j);
+                set(to, east - j, low);
+                set(to, east, low - j);
+            }
+        }
+        return;
+    }
+#endif
     for (i = 0; i < 4; ++i) {                         /* four corners */
         int cx = PANE_X + x + (i & 1 ? half : -half);
         int cy = PANE_Y + y + (i & 2 ? half : -half);
@@ -768,8 +968,12 @@ static void draw_cam(const MissionUi *u, const Campaign *c, uint8_t place)
     scene_back(place, u->ground, u->sh.clock, &u->damage,
                m->phase == MIS_CLEARED || m->phase == MIS_WON);
     corpses(u, c);
+#ifdef GW_C64
+    people(u, c);
+#else
     crew_marks(u, c);
     foe_marks(u);
+#endif
     fixtures(u);
     uploads(u);
     name_tags(u, c);

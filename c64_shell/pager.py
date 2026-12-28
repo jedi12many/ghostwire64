@@ -26,11 +26,11 @@ import sys
 import asmunits
 
 OUT = "build/c64"
-WINDOW, WINDOW_END, GRAIN, PAGE_MAX = 0x8400, 0xC000, 256, 2048
+WINDOW, WINDOW_END, GRAIN, PAGE_MAX = 0x8600, 0xC000, 256, 2048
 HIGH, HIGH_END = 0xE000, 0xFFF9
-GAP, GAP_END = 0x7FC0, WINDOW    # between the sprites and the pages
+GAP, GAP_END = 0x8000, WINDOW    # between the sprites and the pages
 TAPE, TAPE_END = 0x0334, 0x03C0  # tape buffer; the rest is start.s's IRQ_STACK
-LOW, LOW_END = 0x0801, 0x5C00
+LOW, LOW_END = 0x0801, 0x5AC0    # five sprites, then the colours on show
 STACK = 0x280
 LAYOUT = "c64_shell/layout.txt"
 
@@ -42,6 +42,7 @@ pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c
 pc_shell/scene.c pc_shell/deaddrop.c pc_shell/garage.c pc_shell/hud.c
 pc_shell/portrait.c pc_shell/title.c bit_jumper/pc_shell/draw_pane.c
 c64_shell/main64.c c64_shell/disk64.c c64_shell/draw64.c
+build/c64/tiles.c
 """.split()
 INCLUDES = ["core", "bit_jumper/core", "pc_shell", "bit_jumper/pc_shell",
             "c64_shell"]

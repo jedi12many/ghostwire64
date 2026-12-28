@@ -896,7 +896,8 @@ static void open_room(MissionUi *u, const Campaign *c)
     memset(&u->damage, 0, sizeof u->damage);
     for (i = 0; i < MIS_BODIES; ++i) {
         u->x[i] = (int16_t)(i <= WHO_VIP ? 5 : SCENE_CELL_X(u->at[i]));
-        u->y[i] = (int16_t)(i <= WHO_VIP ? 54 : SCENE_CELL_Y(u->at[i]));
+        u->y[i] = (int16_t)(i <= WHO_VIP ? SCENE_ROW + 32
+                                       : SCENE_CELL_Y(u->at[i]));
         u->pace[i] = 1;
         u->reel[i] = 0;
     }

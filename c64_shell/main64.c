@@ -136,6 +136,8 @@ static uint8_t wanted_track(void)
 
 static void picture_on(void)
 {
+    uint8_t i;
+
     gfx_noclip();
     /* show() writes only what is new, by what the CPU reads. A SuperCPU reads
      * its own copy, so clear what the VIC sees outright, once. */
@@ -148,17 +150,16 @@ static void picture_on(void)
         ((*(volatile uint8_t *)0xDD00 & 0xFC) | 2);      /* $4000-$7FFF */
     VIC(0x18) = 0x78;                    /* colours $5C00, bits $6000 */
     VIC(0x15) = 0;
-    *(volatile uint8_t *)0x5FF8 = 0xFD;  /* the runner, at $7F40 and $7F80 */
-    *(volatile uint8_t *)0x5FF9 = 0xFE;
+    for (i = 0; i < 8; ++i) {            /* sprites: $7F40 and $5AC0 */
+        ((volatile uint8_t *)0x5FF8)[i] = (uint8_t)(i < 3 ? 0xFD + i
+                                                          : 0x6B - 3 + i);
+    }
     VIC(0x10) = 0;
     VIC(0x17) = 0;
     VIC(0x1B) = 0;
     VIC(0x1D) = 0;
-    VIC(0x1C) = 3;
     VIC(0x25) = C_BLACK;
     VIC(0x26) = C_WHITE;
-    VIC(0x27) = C_LGREEN;
-    VIC(0x28) = C_CYAN;
     VIC(0x16) = 0xC8;
     VIC(0x20) = 0;
     VIC(0x21) = 0;

@@ -21,7 +21,11 @@ c64: $(C64)/ghostwire.d81
 $(C64):
 	mkdir $(subst /,\,$(C64))
 
-$(C64)/ghostwire.prg: $(C64_SRCS) | $(C64)
+$(C64)/tiles.c: c64_shell/tiles.txt c64_shell/bar.txt \
+              c64_shell/tiles.py | $(C64)
+	python c64_shell/tiles.py $@
+
+$(C64)/ghostwire.prg: $(C64_SRCS) $(C64)/tiles.c | $(C64)
 	python c64_shell/pager.py build
 
 # The number of page files changes with the size of the game.
@@ -46,8 +50,8 @@ PLAYED   = $(wildcard core/*.c) pc_shell/hub_ui.c pc_shell/mission_ui.c \
            pc_shell/mission_draw.c pc_shell/scene.c pc_shell/deaddrop.c \
            pc_shell/garage.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
            bit_jumper/core/bit_jumper_core.c bit_jumper/core/sid_audio.c \
-           bit_jumper/pc_shell/draw_pane.c c64_shell/draw64.c
-c64-layout: | $(C64)
+           bit_jumper/pc_shell/draw_pane.c c64_shell/draw64.c $(C64)/tiles.c
+c64-layout: $(C64)/tiles.c | $(C64)
 	$(CC) $(PROFILE) -O2 -c -o $(C64)/psave.o pc_shell/savefile.c
 	$(CC) $(PROFILE) -O0 -g -finstrument-functions -w -o $(C64)/profile.exe \
 	    c64_shell/profile.c $(PLAYED) $(C64)/psave.o

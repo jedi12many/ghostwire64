@@ -96,16 +96,18 @@ static unsigned hash2(unsigned a, unsigned b)
  * share black and white. */
 static void draw_body(int x, int top, uint8_t frame)
 {
-    static uint8_t made = 0xFF;
     uint8_t *to = body_bits, row, col, file = 0, legs = 0;
 
     body_x = (uint8_t)(24 + PANE_X + x);
     body_y = (uint8_t)(50 + PANE_Y + top);
     body_on = 3;
-    if (frame == made) {
+    if (spr_on) {
+        spr_off();
+    }
+    if (spr_key[0] == 100 + frame) {
         return;
     }
-    made = frame;
+    spr_key[0] = (uint8_t)(100 + frame);
     for (row = 0; row < BJ_SPRITE_H; ++row) {
         const char *line = row < 13 ? runner_top[row]
                                     : runner_legs[frame][row - 13];

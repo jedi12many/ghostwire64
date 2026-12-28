@@ -7,6 +7,10 @@
 #include "mission.h"
 #include "shell.h"
 #include "ui_state.h"
+#ifdef GW_C64
+#include "shell64.h"
+#include "tiles.h"
+#endif
 
 #define W      BJ_PANE_W
 #define TOP    SCENE_Y
@@ -41,6 +45,7 @@ static void px(int x, int y, int color)
     box(x, y, 1, 1, color);
 }
 
+#ifndef GW_C64                   /* there the rooms are tiles.txt */
 static void frame(int x, int y, int w, int h, int color)
 {
     box(x, y, w, 1, color);
@@ -66,6 +71,7 @@ static void word(int x, int y, const char *s, int color)
 {
     gfx_text(PANE_X + x, PANE_Y + y, s, color);
 }
+#endif
 
 /* A fixed scatter: the same dots every frame. */
 static unsigned grain(unsigned i)
@@ -87,6 +93,7 @@ static void scatter(int n, unsigned salt, int x, int y, int w, int h,
     }
 }
 
+#ifndef GW_C64
 static void bricks(int x, int y, int w, int h, int face, int mortar)
 {
     int i, j;
@@ -110,6 +117,8 @@ static void walls(int face, int mortar)
     bricks(W - 4, TOP + 5, 4, SCENE_TALL - 12, face, mortar);
 }
 
+#endif
+
 static void flame(int x, int y, unsigned clock, int wide)
 {
     int i;
@@ -127,6 +136,7 @@ static void flame(int x, int y, unsigned clock, int wide)
     }
 }
 
+#ifndef GW_C64
 /* --- the floor and walls of each ------------------------------------------ */
 
 /* On the floor, unless something stands there. */
@@ -672,6 +682,8 @@ static void car(int x, int y, int col, int hits)
     box(x + 10, y + 30, 2, 1, C_RED);
 }
 
+#endif
+
 /* How whole the car is whose front is at c, r, or 0 if there is none. */
 static int car_at(uint8_t place, const uint8_t *ground, int c, int r)
 {
@@ -688,6 +700,7 @@ static int car_at(uint8_t place, const uint8_t *ground, int c, int r)
     return (back < front ? back : front) - CELL_COVER + 1;
 }
 
+#ifndef GW_C64
 /* What moves on one of them. */
 static void busy(uint8_t place, const uint8_t *ground, int c, int r,
                  unsigned clock)
@@ -744,6 +757,8 @@ static void things(uint8_t place, const uint8_t *ground, int turned,
     }
 }
 
+#endif
+
 /* --- together ------------------------------------------------------------- */
 
 static void mark(const SceneDamage *d, int i)
@@ -782,6 +797,7 @@ static void mark(const SceneDamage *d, int i)
     }
 }
 
+#ifndef GW_C64
 /* The bare room. Some have two looks that come and go: state is which. */
 static void floor_of(uint8_t place, unsigned state, const SceneDamage *d)
 {
@@ -856,14 +872,179 @@ static void busy_things(uint8_t place, const uint8_t *ground, unsigned clock)
     }
 }
 
+#else
+/* The square in tile_now, at a cell of the room. hits: how much of it has been
+ * shot away. A thing is only ever hurt by what shows its darker colour. */
+static void lay(uint8_t col, uint8_t row, uint8_t hits)
+{
+    static const uint8_t crack[2][32] = {
+        { 0, 0, 0, 8, 4, 6, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0x40, 0x60, 0x20, 0x30, 0x10, 0x20, 0, 0 },
+        { 0, 0x18, 0x0C, 8, 4, 6, 3, 1, 0x1F, 0x0E, 0x0C, 4, 0x08, 0x10, 0x20,
+          0x40,
+          2, 4, 0x0C, 8, 0x70, 0xE0, 0xF0, 0xF0,
+          0x80, 0x60, 0x30, 0x30, 0x18, 0x0C, 0x0E, 0x1F }
+    };
+    uint8_t i;
+
+    if (hits && hits < COVER_HITS) {
+        for (i = 0; i < 32; ++i) {
+            tile_now[i] &= (uint8_t)~crack[2 - hits][i];
+        }
+    }
+    for (i = 0; i < 4; ++i) {
+        gfx_cell_put(PANE_X / 8 + col + (i & 1),
+                     (PANE_Y + SCENE_Y) / 8 + row + (i >> 1),
+                     tile_now + i * 8, tile_now[32 + i]);
+    }
+}
+
+/* One cell of tile_now. */
+static void lay_one(uint8_t col, uint8_t row, uint8_t which)
+{
+    gfx_cell_put(PANE_X / 8 + col, (PANE_Y + SCENE_Y) / 8 + row,
+                 tile_now + which * 8, tile_now[32 + which]);
+}
+
+static void floor_of(uint8_t place)
+{
+    uint8_t i, col = 1, row = 1;
+
+    tile_fetch(place, TILE_WALLS, 0, 0);
+    for (i = 0; i < W / 8; ++i) {
+        lay_one(i, 0, i & 1);
+        lay_one(i, SCENE_TALL / 8 - 1, (uint8_t)(2 + (i & 1)));
+    }
+    tile_fetch(place, TILE_SIDES, 0, 0);
+    for (i = 1; i < SCENE_TALL / 8 - 1; ++i) {
+        lay_one(0, i, (uint8_t)(i & 1 ? 0 : 2));
+        lay_one(W / 8 - 1, i, (uint8_t)(i & 1 ? 1 : 3));
+    }
+    for (i = 0; i < FIELD_CELLS; ++i) {
+        tile_fetch(place, TILE_FLOOR, i, 0);
+        lay(col, row, 0);
+        if ((col += 2) > FIELD_COLS * 2) {
+            col = 1;
+            row += 2;
+        }
+    }
+    if (place == PLACE_STAIRS) {
+        gfx_cells(PANE_X / 8 + 2, (PANE_Y + SCENE_Y) / 8, " 12F ", C_WHITE,
+                  C_BLUE);
+    }
+}
+
+/* What cannot be walked over, where it reaches into the box from x0, y0 to
+ * x1, y1. turn is 0 for all of it as it is kept, or 1 to 3 for those that
+ * move. */
+static void things(uint8_t place, const uint8_t *ground, uint8_t turn,
+                   int x0, int y0, int x1, int y1)
+{
+    static const uint8_t paint[4] = { C_PURPLE, C_CYAN, C_ORANGE, C_BLUE };
+    const uint8_t *at = ground;
+    uint8_t c, r, i, here, hits, what, ink;
+    int x, y;
+
+    for (r = 0, y = SCENE_ROW - 8; r < FIELD_ROWS; ++r, y += 16) {
+        for (c = 0, x = 8; c < FIELD_COLS; ++c, x += 16) {
+            here = *at++;
+            if (here == CELL_FLOOR || x > x1 || x + 15 < x0 || y > y1 ||
+                y + 31 < y0) {
+                continue;
+            }
+            hits = 0;
+            what = here == CELL_HIGH ? TILE_RAISED
+                 : c & 1 ? TILE_TALL_ODD : TILE_TALL;
+            if (here >= CELL_COVER) {
+                hits = (uint8_t)(here - CELL_COVER + 1);
+                what = TILE_LOW;
+                if (r && car_at(place, ground, c, r - 1)) {
+                    continue;                  /* drawn with its front */
+                }
+                if ((i = (uint8_t)car_at(place, ground, c, r)) != 0) {
+                    ink = i == 1 ? C_DGREY : paint[(c + r) & 3];
+                    for (what = TILE_FRONT; what <= TILE_BACK; ++what) {
+                        tile_fetch(place, what, c, 0);
+                        for (here = 32; here < 36; ++here) {
+                            if (tile_now[here] >> 4 == C_PURPLE) {
+                                tile_now[here] = (uint8_t)
+                                    ((tile_now[here] & 15) | ink << 4);
+                            }
+                            if ((tile_now[here] & 15) == C_PURPLE) {
+                                tile_now[here] = (uint8_t)
+                                    ((tile_now[here] & 0xF0) | ink);
+                            }
+                        }
+                        lay((uint8_t)(1 + c * 2), (uint8_t)
+                            (1 + r * 2 + (what == TILE_BACK) * 2), i);
+                    }
+                    continue;
+                }
+            }
+            tile_fetch(place, what, c, (uint8_t)(turn ? turn + c + r : 0));
+            lay((uint8_t)(1 + c * 2), (uint8_t)(1 + r * 2), hits);
+        }
+    }
+}
+
+/* What moves about a room: some of what stands there, and on its floor. */
+static void moves(uint8_t place, const uint8_t *ground, unsigned clock)
+{
+    uint8_t i, c, r, turn = (uint8_t)(clock >> 3);
+
+    if (place == PLACE_OFFICE || place == PLACE_LAB ||
+        place == PLACE_SERVERS || place == PLACE_ROOF) {
+        things(place, ground, (uint8_t)(1 + turn % 251), 0, 0, W, BOT);
+    }
+    for (i = 0; ; ++i) {
+        tile_fetch(place, TILE_MOVE, i, (uint8_t)(turn >> 1));
+        if (tile_at >= FIELD_CELLS) {
+            break;
+        }
+        if (ground[tile_at] == CELL_FLOOR) {
+            lay((uint8_t)(1 + tile_at % FIELD_COLS * 2),
+                (uint8_t)(1 + tile_at / FIELD_COLS * 2), 0);
+        }
+    }
+    if (place == PLACE_GARAGE) {
+        for (r = 0; r < 4; r += 3) {
+            for (c = 0; c < FIELD_COLS; ++c) {
+                if (car_at(place, ground, c, r) == 1) {
+                    flame(16 + c * 16, SCENE_ROW + 10 + r * 16, clock, 4);
+                }
+            }
+        }
+    } else if (place == PLACE_ALLEY) {
+        gfx_cells(PANE_X / 8 + 15, (PANE_Y + SCENE_Y) / 8,
+                  clock % 190 < 14 && (clock & 4) ? " RA EN " : " RAMEN ",
+                  C_LRED, C_BLACK);
+    } else if (place == PLACE_STAIRS) {        /* the alarm */
+        gfx_cells(PANE_X / 8 + 8, (PANE_Y + SCENE_Y) / 8, " ", C_BLACK,
+                  clock % 80 < 40 ? C_RED : C_BLACK);
+    }
+}
+
+/* The way in, and the way on. */
+static void doors(int open)
+{
+    uint8_t row = SCENE_ROW / 16 * 4 + 1, i;
+
+    tile_fetch(TILE_DOORS, open ? TILE_SIDES : TILE_WALLS, 0, 0);
+    for (i = 0; i < 2; ++i) {
+        lay_one(0, (uint8_t)(row + i), (uint8_t)(i * 2));
+        lay_one(W / 8 - 1, (uint8_t)(row + i), (uint8_t)(i * 2 + 1));
+    }
+}
+#endif
+
 #ifdef GW_C64
-/* The room is kept twice in each of its looks: its floor with the marks on
- * it, and that with what stands on it. A new mark goes onto both; when
- * something is shot to pieces the second is made again from the first. */
+/* The room is kept twice: its floor with the marks on it, and that with what
+ * stands on it. A new mark goes onto both; when something is shot to pieces
+ * the second is made again from the first. */
 static uint8_t was_place, was_open, was_broken, was_n;
 static uint8_t was_ground[FIELD_CELLS];
-static uint8_t have_floor[2], have_room[2];
-static uint8_t next_floor[2], next_room[2];      /* the first mark not on it */
+static uint8_t have_floor, have_room;
+static uint8_t next_floor, next_room;            /* the first mark not on it */
 
 static uint8_t after(uint8_t i)
 {
@@ -873,58 +1054,59 @@ static uint8_t after(uint8_t i)
 void scene_back(uint8_t place, const uint8_t *ground, unsigned clock,
                 const SceneDamage *d, int open)
 {
-    unsigned state = state_of(place, clock);
-    uint8_t v = (uint8_t)(state & 1), i;
+    uint8_t i;
 
     if (place != was_place || d->broken != was_broken || d->n < was_n) {
-        have_floor[0] = have_floor[1] = have_room[0] = have_room[1] = 0;
+        have_floor = have_room = 0;
         was_place = place;
         was_broken = d->broken;
     }
     was_n = d->n;
     if (open != was_open || memcmp(ground, was_ground, FIELD_CELLS)) {
-        have_room[0] = have_room[1] = 0;
+        have_room = 0;
         was_open = (uint8_t)open;
         memcpy(was_ground, ground, FIELD_CELLS);
     }
-    if (have_room[v]) {
-        gfx_recall(KEEP_ROOM + v);
-        if (next_room[v] != d->next) {
-            for (i = next_room[v]; i != d->next; i = after(i)) {
+    if (have_room) {
+        gfx_recall(KEEP_ROOM);
+        if (next_room != d->next) {
+            for (i = next_room; i != d->next; i = after(i)) {
                 mark(d, i);
-                things(place, ground, v, d->x[i] - 12, d->y[i] - 8,
+                things(place, ground, 0, d->x[i] - 12, d->y[i] - 8,
                        d->x[i] + 12, d->y[i] + 9);
             }
-            gfx_keep(KEEP_ROOM + v);
+            gfx_keep(KEEP_ROOM);
         }
     } else {
-        if (have_floor[v]) {
-            gfx_recall(KEEP_FLOOR + v);
+        if (have_floor) {
+            gfx_recall(KEEP_FLOOR);
         } else {
-            gfx_rect(PANE_X, PANE_Y + 8, W, 96, C_BLACK);
-            floor_of(place, v, d);
-            next_floor[v] = 0;
+            floor_of(place);
+            if (d->broken) {                   /* the window, shot out */
+                box(88, TOP, 48, 8, C_BLACK);
+                scatter(30, 111, 88, TOP, 48, 8, C_LBLUE);
+            }
+            next_floor = 0;
             if (d->n == SCENE_MARKS) {
                 mark(d, d->next);
-                next_floor[v] = after(d->next);
+                next_floor = after(d->next);
             }
         }
-        if (!have_floor[v] || next_floor[v] != d->next) {
-            for (i = next_floor[v]; i != d->next; i = after(i)) {
+        if (!have_floor || next_floor != d->next) {
+            for (i = next_floor; i != d->next; i = after(i)) {
                 mark(d, i);
             }
-            next_floor[v] = d->next;
-            gfx_keep(KEEP_FLOOR + v);
-            have_floor[v] = 1;
+            next_floor = d->next;
+            gfx_keep(KEEP_FLOOR);
+            have_floor = 1;
         }
-        things(place, ground, v, 0, 0, W, BOT);
+        things(place, ground, 0, 0, 0, W, BOT);
         doors(open);
-        gfx_keep(KEEP_ROOM + v);
-        have_room[v] = 1;
+        gfx_keep(KEEP_ROOM);
+        have_room = 1;
     }
-    next_room[v] = d->next;
-    floor_moves(place, clock, ground);
-    busy_things(place, ground, clock);
+    next_room = d->next;
+    moves(place, ground, clock);
 }
 #else
 void scene_back(uint8_t place, const uint8_t *ground, unsigned clock,
@@ -950,6 +1132,9 @@ void scene_front(uint8_t place, unsigned clock)
 {
     int i;
 
+#ifdef GW_C64
+    gfx_polite = 1;                      /* only where there is room for it */
+#endif
     if (place == PLACE_ALLEY) {                        /* rain */
         static uint8_t x0[DROPS], y0[DROPS];           /* at clock 0 */
         int left = W - (int)(clock % W);
@@ -984,6 +1169,9 @@ void scene_front(uint8_t place, unsigned clock)
                 C_MGREY);
         }
     }
+#ifdef GW_C64
+    gfx_polite = 0;
+#endif
 }
 
 void scene_hurt(SceneDamage *d, uint8_t place, int x, int y, int kind)

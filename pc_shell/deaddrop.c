@@ -4,6 +4,12 @@
 #include <stdint.h>
 
 #include "gfx.h"
+#ifdef GW_C64
+#include <string.h>
+
+#include "shell64.h"
+#include "tiles.h"
+#endif
 
 static int ox, oy;                              /* top left of the picture  */
 
@@ -17,6 +23,7 @@ static void px(int x, int y, int color)
     gfx_px(ox + x, oy + y, color);
 }
 
+#ifndef GW_C64                   /* there the picture is bar.txt */
 /* Old brick, mostly in the dark. */
 static void wall(void)
 {
@@ -250,3 +257,53 @@ void deaddrop_draw(int x, int y, unsigned clock)
     }
     bustle(clock);
 }
+#else
+/* Rain on the window: a sprite of its own, over the street and under all. */
+static void rain(unsigned clock)
+{
+    uint8_t i, x = 3, y = (uint8_t)(clock / 3 % 18);
+    uint8_t *to = spr_new(7, ox + 4, oy + 1, C_LBLUE);
+
+    spr_big |= 0x80;
+    memset(to, 0, 63);
+    for (i = 0; i < 11; ++i) {
+        to[y * 3 + (x >> 3)] |= (uint8_t)(0x80 >> (x & 7));
+        if (y < 17 && x) {
+            to[y * 3 + 3 + ((x - 1) >> 3)] |=
+                (uint8_t)(0x80 >> ((x - 1) & 7));
+        }
+        if ((x += 11) >= 24) {
+            x -= 23;
+        }
+        if ((y += 7) >= 18) {
+            y -= 18;
+        }
+    }
+}
+
+void deaddrop_draw(int x, int y, unsigned clock)
+{
+    uint8_t i, k = (uint8_t)(clock / 10 & 3);
+
+    ox = x;
+    oy = y;
+    if (!gfx_recall(KEEP_BAR)) {
+        bar_cells((uint8_t)(x >> 3), (uint8_t)(y >> 3));
+        gfx_keep(KEEP_BAR);
+    }
+    if (!spr_on) {
+        bar_sprites(x, y);
+    }
+    rain(clock);
+    /* the last letter, on a tube that is on its way out */
+    gfx_text(ox + 160, oy, "P", (clock / 7) % 29 == 17 ? C_DGREY : C_LRED);
+    for (i = 0; i < 6; ++i) {                    /* the dead feed           */
+        px(98 + (uint8_t)(clock / 3 + i * 5) % 10,
+           18 + (uint8_t)(clock / 5 + i * 3) % 4, C_MGREY);
+    }
+    for (i = 0; i < 3; ++i) {                    /* the terminal            */
+        box(162, 27 + i * 2, 11, 1, C_BLACK);
+        box(162, 27 + i * 2, 3 + ((k + i * 3) & 3) * 2, 1, C_LGREEN);
+    }
+}
+#endif

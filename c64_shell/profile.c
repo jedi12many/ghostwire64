@@ -67,6 +67,8 @@ const uint8_t gfx_font[65][8] = { { 0x5A } };
 const uint8_t chunk_count = 20;
 uint8_t gfx_sum[4], gfx_polite, gfx_now;
 uint8_t body_on, body_x, body_y, body_bits[128];
+uint8_t spr_on, spr_hi, spr_big, spr_x[8], spr_y[8], spr_ink[8];
+uint8_t spr_key[8], spr_bar[8];
 
 uint8_t blk_col, blk_row, blk_cols, blk_rows;
 unsigned blk_page;

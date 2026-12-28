@@ -12,13 +12,21 @@
 
 #include "field.h"
 
-/* The cam's part of the pane, pane-local. */
+/* The cam's part of the pane, pane-local. On the C64 it lies on whole cells of
+ * the screen, walls and all. */
+#ifdef GW_C64
+#define SCENE_Y     8
+#define SCENE_TALL  96
+#define SCENE_ROW   24
+#else
 #define SCENE_Y     9
 #define SCENE_TALL  94
+#define SCENE_ROW   22
+#endif
 
 /* The middle of a cell, pane-local. */
 #define SCENE_CELL_X(c)  (16 + 16 * ((c) % FIELD_COLS))
-#define SCENE_CELL_Y(c)  (22 + 16 * ((c) / FIELD_COLS))
+#define SCENE_CELL_Y(c)  (SCENE_ROW + 16 * ((c) / FIELD_COLS))
 
 /* What a fight leaves on a room. Zero it for a fresh one. */
 enum SceneMarkKind { MARK_HOLE = 1, MARK_SCORCH, MARK_BLOOD, MARK_OIL,

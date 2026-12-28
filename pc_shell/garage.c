@@ -6,6 +6,9 @@
 
 #include "campaign.h"
 #include "gfx.h"
+#ifdef GW_C64
+#include "shell64.h"
+#endif
 
 #define CAR_X 56                 /* the back bumper                         */
 
@@ -120,6 +123,58 @@ static const Look look[4] = {
     { STEALTH, 2, { 16, 80, 0 },  20,  8, 32, 16, 32, 32, 48 },
     { APC,     3, { 8, 48, 88 },  24, 12, 40, 24,  8, 16, 24 }
 };
+
+#ifdef GW_C64
+/* What the cells have no room for goes over them on sprites, up to eight, of
+ * 24 by 21 and one colour each. */
+static const Slab SEDAN_MORE[] = {
+    { 38, 19,  2,  5, C_LBLUE,  -4, -4 },      /* a glint, and the glass    */
+    { 57, 19,  2,  5, C_LBLUE,  -3, -3 },
+    { 35, 19, 13,  5, C_BLUE,   -6,  0 },
+    { 53, 19, 13,  5, C_BLUE,    0,  7 },
+    { 23, 39,  2,  2, C_WHITE,   0,  0 },      /* hub caps                  */
+    { 87, 39,  2,  2, C_WHITE,   0,  0 },
+    END
+};
+static const Slab CARGO_MORE[] = {
+    { 77, 12,  1, 11, C_LBLUE,  -4, -4 },
+    { 88, 12,  1, 11, C_LBLUE,  -4, -4 },
+    { 73, 12,  6, 11, C_BLUE,    0,  0 },
+    { 83, 12,  4, 11, C_BLUE,    0, 10 },
+    { 32, 25,  4,  3, C_LRED,    0,  0 },      /* the stripe, mended        */
+    { 37, 25,  3,  3, C_LRED,    0,  0 },
+    { 64, 25,  4,  3, C_LRED,    0,  0 },
+    { 69, 25, 11,  3, C_LRED,    0,  0 },
+    { 23, 39,  2,  2, C_WHITE,   0,  0 },
+    { 87, 39,  2,  2, C_WHITE,   0,  0 },
+    END
+};
+static const Slab STEALTH_MORE[] = {
+    { 66, 19, 32,  1, C_CYAN,    0,  0 },      /* a light along the visor   */
+    { 70, 14,  8,  1, C_BLUE,    0,  0 },
+    { 68, 16,  6,  1, C_BLUE,    0,  0 },
+    { 56, 25, 20,  1, C_PURPLE,  0,  0 },
+    { 22, 38,  4,  4, C_PURPLE,  0,  0 },
+    { 86, 38,  4,  4, C_PURPLE,  0,  0 },
+    END
+};
+static const Slab APC_MORE[] = {
+    { 52, 19,  2,  2, C_WHITE,   0,  0 },      /* a star on the hull        */
+    { 49, 21,  8,  1, C_WHITE,   0,  0 },
+    { 51, 22,  4,  1, C_WHITE,   0,  0 },
+    { 50, 23,  6,  1, C_WHITE,   0,  0 },
+    { 76, 17, 10,  2, C_CYAN,    0,  2 },
+    { 15, 39,  2,  2, C_LGREY,   0,  0 },
+    { 55, 39,  2,  2, C_LGREY,   0,  0 },
+    { 95, 39,  2,  2, C_LGREY,   0,  0 },
+    END
+};
+static const Slab BAY_MORE[] = {               /* the face behind the mask  */
+    { 37, 27,  4,  3, C_ORANGE,  0,  0 },
+    { 45, 34,  2,  2, C_ORANGE,  0,  0 },
+    END
+};
+#endif
 
 static const Slab BAY[] = {
     {  0, 47, 208, 1, C_DGREY,   0,  0 },      /* the floor                 */
@@ -237,6 +292,23 @@ static void fit(uint8_t chassis, uint8_t mods)
             }
         }
     }
+#ifdef GW_C64
+    for (part = 0; part < 2; ++part) {
+        s = part ? BAY_MORE
+          : l->slab == SEDAN ? SEDAN_MORE : l->slab == CARGO ? CARGO_MORE
+          : l->slab == STEALTH ? STEALTH_MORE : APC_MORE;
+        x = (uint8_t)(part ? 0 : CAR_X);
+        for (; s->w; ++s) {
+            for (i = 0; i < s->h; ++i) {
+                a = s->h > 1 ? s->left * i / (s->h - 1) : 0;
+                b = s->h > 1 ? s->right * i / (s->h - 1) : 0;
+                spr_rect(ox + x + s->x + a, oy + s->y + i,
+                         (uint8_t)(s->w - a + b), 1, s->ink,
+                         ox + x + s->x + (s->left < 0 ? s->left : 0));
+            }
+        }
+    }
+#endif
     gfx_text(ox + 172, oy + 5, "OPEN", C_LRED);
     if (mods & VAN_FARADAY_HULL) {               /* crossed wires            */
         box(CAR_X + l->mesh_x, l->mesh_y, l->mesh_w, 8, C_BLACK);

@@ -577,7 +577,9 @@ The letter keys are the same as on the PC.
 
 How it differs from the PC:
 
-- Each 8x8 block of the picture holds two colors, so some details lose theirs.
+- Each 8x8 block of the picture holds two colors, and sprites add more only
+  where they matter most. The rooms and the Dead Drop have art of their own, in
+  `c64_shell/tiles.txt` and `c64_shell/bar.txt`.
 - There are no window, scanline or CRT options.
 - Saves go to the disk the game came from. They are not meant to move between PC
   and C64: the two store text in different character codes.
