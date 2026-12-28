@@ -118,9 +118,10 @@ A pad has no letters, so Left and Right on **Handle** pick a ready-made one.
 
 Both screens in `ghostwire_64_pc_c64_title_screens.html` are drawn natively at
 320x200: the PC shell one by default, the C64 one if you pick it under Options.
-On either, 1, 2, 3 (or F1, F3, F5) pick New, Load and Options; W, S and Space
-also work. Options sets the difficulty a new game starts with, the title tune,
-scanlines and which title screen to show, and holds Quit. They are kept in
+On either, 1 to 4 (or F1, F3, F5, F7) pick New, Load, Training and Options; W, S
+and Space also work. **Training** is the two minigames on their own (see below).
+Options sets the difficulty a new game starts with, the title tune, scanlines
+and which title screen to show, and holds Quit. They are kept in
 `savegame.dat.cfg`. Run the program with `--mute` for no sound.
 
 The theme, `COBALT_WALK.SID`, plays there and around the Dead Drop. It follows
@@ -308,6 +309,14 @@ Fire is Space, F or Enter. The shot and the last three use power, the thin bar.
 
 The rules are in `core/duel.c` and the picture in `pc_shell/duel_draw.c`. Both
 sides run on one brain, which presses the same buttons as you.
+
+### Training
+
+On the title screen: Backdoor Dash or a fight with any Sys-Op, with no job and no
+crew. Pick the Sys-Op, the security level, the difficulty and the deck: your own
+from the saved game, or a loaner of any tier with every daemon it can run and
+`AUTORUN.SH` V3. A fight goes straight from round to round. Nothing earned or
+lost there counts, and it never writes to your save.
 
 ### Payloads
 

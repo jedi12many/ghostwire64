@@ -130,6 +130,7 @@ typedef struct {
     uint8_t deaf;        /* ignore the press that opened the deck           */
     uint8_t due;         /* frames the Sys-Op has been kept waiting         */
     uint8_t numb;        /* frames left of ignoring OK, after a round       */
+    uint8_t drill;       /* training: the deck alone, and nothing counts    */
 #ifndef GW_C64
     DuelView dv;
 #endif
@@ -141,6 +142,10 @@ void mission_ui_begin(MissionUi *u, Campaign *c);
  * AUTORUN.SH do it. u->done comes up when the player is through with it, and
  * u->pending stays DO_COUNT. */
 void mission_ui_backdoor(MissionUi *u, Campaign *c, uint8_t quick);
+/* The same with nothing at stake, against security level c->job.sec: a dash,
+ * or with 1 + DS_* a fight, best of three. u->done again, and then it is
+ * bj_result, or u->m.rounds_won and _lost, that say how it went. */
+void mission_ui_drill(MissionUi *u, Campaign *c, uint8_t sysop);
 /* key is an enum UiKey. Settling up changes *c and sets the tally view. */
 void mission_ui_key(MissionUi *u, Campaign *c, int key, char ch);
 void mission_ui_click(MissionUi *u, Campaign *c, int x, int y);

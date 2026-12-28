@@ -921,7 +921,9 @@ static void open_deck(MissionUi *u, Campaign *c, uint8_t pending)
     u->tapped = 0;
     u->mark = 0;
     say(u, "PUSH UP TO JACK IN. ESC BACKS OUT.");
-    if (sh->cfg.dash) {
+    if (u->drill) {
+        say(u, "TRAINING. NOTHING HERE COUNTS.");
+    } else if (sh->cfg.dash) {
         say(u, "ESC JACKS OUT CLEAN. A CRASH IS TRACED.");
     }
 }
@@ -945,9 +947,24 @@ static void go_inside(MissionUi *u, Campaign *c)
     say(u, "PICK TARGETS, THEN RUN THE CLOCK.");
 }
 
+static void open_duel(MissionUi *u, Campaign *c);
+
 /* A round is over: back to the cam, and see how the crew holds out. */
 static void end_round(MissionUi *u, Campaign *c, uint8_t won, uint16_t ticks)
 {
+    if (u->drill) {                          /* no crew: straight on */
+        if (won) {
+            ++u->m.rounds_won;
+        } else {
+            ++u->m.rounds_lost;
+        }
+        if (u->m.rounds_won < MIS_ROUNDS && u->m.rounds_lost < MIS_ROUNDS) {
+            open_duel(u, c);
+        } else {
+            u->done = 1;
+        }
+        return;
+    }
     finish_playback(u, c);
     remember_names(u);
     mission_round(&u->m, c, won, ticks);
@@ -970,7 +987,9 @@ static void close_deck(MissionUi *u, Campaign *c)
     r = bj_result;
     u->tapped = 0;
     if (u->pending == DO_COUNT) {
-        mission_backdoor(c, &r);
+        if (!u->drill) {
+            mission_backdoor(c, &r);
+        }
         u->done = 1;
     } else {
         end_round(u, c, r.ram_discount_pct != 0, MIS_HOLD_TICKS);
@@ -990,8 +1009,10 @@ static void deck_resolved(MissionUi *u)
     if (u->sh.cfg.dash) {
         say(u, "DATA %u%%: %u OF %u MARKS BANKED.", r->reach,
             r->reach / BJ_MARK_PCT, BJ_MARKS);
-        say(u, "QUICK-HACKS %+d. TRACE +%u%%.", r->wave_skill_bonus,
-            r->trace_delta);
+        if (!u->drill) {
+            say(u, "QUICK-HACKS %+d. TRACE +%u%%.", r->wave_skill_bonus,
+                r->trace_delta);
+        }
         return;
     }
     say(u, "D20:%d CPU+%d PRG+%d WAV%+d CND%+d VAN%+d", r->raw_d20,
@@ -1124,6 +1145,7 @@ static void open_duel(MissionUi *u, Campaign *c)
     snprintf(v->name, sizeof v->name, "%s", c->netrunner.handle);
     portrait_runner(c->netrunner.handle, &v->eyes, &v->skin);
     v->card = first;                 /* the moves, before the first round */
+    v->drill = u->drill;
     v->won = u->m.rounds_won;
     v->lost = u->m.rounds_lost;
     v->odds = duel_odds(&cfg);
@@ -1222,7 +1244,9 @@ static void duel_tick(MissionUi *u, Campaign *c)
         if (tapped & (BJ_IN_UP | BJ_IN_DOWN)) {
             v->halt ^= 3;
         } else if (tapped & BJ_IN_FIRE) {
-            if (v->halt == 2) {
+            if (v->halt == 2 && u->drill) {
+                u->done = 1;
+            } else if (v->halt == 2) {
                 u->view = MV_MENU;
                 u->tab = UI_MODE_CAM;
                 u->numb = 40;
@@ -1258,7 +1282,8 @@ static void duel_tick(MissionUi *u, Campaign *c)
 /* Not const, so that on the C64 it stays put while the pane reads it. */
 static char go_on[] = "UP/FIRE: CONTINUE";
 
-void mission_ui_backdoor(MissionUi *u, Campaign *c, uint8_t quick)
+/* At the deck, with no site to look at. */
+static void deck_alone(MissionUi *u, Campaign *c)
 {
     memset(u, 0, sizeof *u);
     u->m.story = c->job.story;
@@ -1269,9 +1294,28 @@ void mission_ui_backdoor(MissionUi *u, Campaign *c, uint8_t quick)
     u->target = MIS_NONE;
     u->sh.result_hint = go_on;
     catch_up(u, c);
+}
+
+void mission_ui_backdoor(MissionUi *u, Campaign *c, uint8_t quick)
+{
+    deck_alone(u, c);
     open_deck(u, c, DO_COUNT);
     if (quick) {
         autorun(u);
+    }
+}
+
+void mission_ui_drill(MissionUi *u, Campaign *c, uint8_t sysop)
+{
+    deck_alone(u, c);
+    u->m.story = 0;                      /* whatever your own game is up to */
+    u->drill = 1;
+    if (sysop) {
+        u->m.sysop = sysop;
+        u->pending = CMD_DUEL;
+        open_duel(u, c);
+    } else {
+        open_deck(u, c, DO_COUNT);
     }
 }
 

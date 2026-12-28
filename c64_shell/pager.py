@@ -56,7 +56,8 @@ DISK_FILE = "disk64"
 # Variables used only between pictures: they go where the next picture is
 # drawn, which also keeps the disk's buffer out from under the KERNAL.
 SCRATCH = {"_disk_buf__disk64", "_io_campaign__campaign",
-           "M0001__payload_size__campaign", "M0001__hub_ui_init"}
+           "M0001__payload_size__campaign", "M0001__hub_ui_init",
+           "_filed__hub_ui"}
 SCRATCH_AT, SCRATCH_SIZE = 0xC000, 0x1000
 # Variables that lie in another, larger one, as the two are never needed at once:
 # a run starts the dash from nothing, and no portrait is drawn during one. The

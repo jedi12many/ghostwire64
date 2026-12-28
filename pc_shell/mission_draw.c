@@ -71,7 +71,8 @@ static void top_bar(const MissionUi *u, const Campaign *c)
     } else {
         snprintf(right, sizeof right, "SEC%u", u->m.def.sec_level % 100u);
     }
-    hud_top(c, right, u->view == MV_TALLY ? "LEDGER"
+    hud_top(c, right, u->drill ? "TRAINING"
+                      : u->view == MV_TALLY ? "LEDGER"
                                           : title[u->tab % UI_MODE_COUNT]);
 }
 

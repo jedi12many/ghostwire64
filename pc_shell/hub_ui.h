@@ -29,6 +29,7 @@ enum UiScreen {
     SCR_WHEELS,              /* drivers to call back                       */
     SCR_PAYLOAD,             /* what a full dash installs                  */
     SCR_RUNNER,              /* the netrunner's own page                   */
+    SCR_TRAIN,               /* the two minigames on their own             */
     SCR_COUNT
 };
 
@@ -62,6 +63,11 @@ typedef struct {
     uint8_t skill;           /* BJ_SKILL_*                                  */
     uint8_t difficulty;
 
+    /* training, which borrows c: Load and New Game fill it afresh */
+    uint8_t training;        /* c is not a game, so it is never saved       */
+    uint8_t loaner;          /* deck tier, or 0 for the saved game's own    */
+    uint8_t rival;           /* enum DuelStyle                              */
+
     /* options, kept beside the save */
     uint8_t title_style;     /* TITLE_*                                     */
     uint8_t title_track;     /* title and hub tune; SFX_ONLY is off         */
@@ -78,6 +84,7 @@ typedef struct {
     uint32_t save_nuyen;
     char note[24];           /* replaces the title status line              */
     uint32_t tick;           /* 60 Hz, for the animation                    */
+    uint8_t deaf;            /* ticks left of ignoring OK, after a bout     */
 
     MissionUi mission;       /* SCR_MISSION                                 */
     uint8_t pad_held;        /* BJ_IN_*, set by the platform every frame,   */

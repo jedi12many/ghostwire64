@@ -8,7 +8,7 @@
 
 #include "hub_ui.h"
 
-#define TITLE_ITEMS 3        /* new game, load game, options                */
+#define TITLE_ITEMS 4        /* new game, load game, training, options      */
 
 /* Not fresh: only what moves has to be drawn over the last picture. */
 void title_draw(const HubApp *app, int selected, int fresh);

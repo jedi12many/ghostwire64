@@ -371,6 +371,8 @@ static void read_input(void)
             hub_ui_key(&app, UI_CHAR, '2');
         } else if (IsKeyPressed(KEY_F5)) {
             hub_ui_key(&app, UI_CHAR, '3');
+        } else if (IsKeyPressed(KEY_F7)) {
+            hub_ui_key(&app, UI_CHAR, '4');
         }
     }
     if ((GetMouseDelta().x != 0 || GetMouseDelta().y != 0) && pointed(&x, &y)) {

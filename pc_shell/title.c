@@ -21,31 +21,32 @@
 #define PC_ITEM_X    24
 #define PC_ITEM_W    272
 #ifdef GW_C64
-enum { PC_BOX_X = 16, PC_BOX_Y = 80, PC_BOX_W = 288, PC_BOX_H = 84,
+enum { PC_BOX_X = 16, PC_BOX_Y = 80, PC_BOX_W = 288, PC_BOX_H = 92,
        PC_ITEM_Y = 88, PC_ITEM_H = 16, PC_ITEM_TEXT = 4, PC_HINT_IN = 8,
-       PC_RULE = 139, PC_SAYS_X = 24, PC_SAYS_1 = 144, PC_SAYS_2 = 152,
-       PC_FOOT_1 = 184, PC_FOOT_2 = 192, PC_WAVE = 171 };
-enum { C64_BOX_X = 46, C64_BOX_Y = 110, C64_BOX_W = 228, C64_BOX_H = 60,
-       C64_HEAD = 114, C64_RULE = 154, C64_ITEM_X = 56, C64_ITEM_W = 208,
-       C64_ITEM_Y = 128, C64_ITEM_H = 8, C64_ITEM_TEXT = 0, C64_SAYS_X = 56,
+       PC_RULE = 155, PC_SAYS_X = 24, PC_SAYS_1 = 160,
+       PC_FOOT_1 = 184, PC_FOOT_2 = 192, PC_WAVE = 179 };
+enum { C64_BOX_X = 46, C64_BOX_Y = 104, C64_BOX_W = 228, C64_BOX_H = 66,
+       C64_HEAD = 112, C64_HEAD_LINE = 119,
+       C64_RULE = 154, C64_ITEM_X = 56, C64_ITEM_W = 208,
+       C64_ITEM_Y = 120, C64_ITEM_H = 8, C64_ITEM_TEXT = 0, C64_SAYS_X = 56,
        C64_SAYS = 160, C64_CUR_X = 256, C64_CUR_Y = 160, C64_CUR_W = 8,
        C64_CUR_H = 8 };
 #define C64_HEAD_RULE C_CYAN             /* it shares the heading's cells */
 #else
-enum { PC_BOX_X = 20, PC_BOX_Y = 81, PC_BOX_W = 280, PC_BOX_H = 79,
-       PC_ITEM_Y = 87, PC_ITEM_H = 13, PC_ITEM_TEXT = 2, PC_HINT_IN = 4,
-       PC_RULE = 129, PC_SAYS_X = 26, PC_SAYS_1 = 134, PC_SAYS_2 = 145,
+enum { PC_BOX_X = 20, PC_BOX_Y = 81, PC_BOX_W = 280, PC_BOX_H = 82,
+       PC_ITEM_Y = 86, PC_ITEM_H = 12, PC_ITEM_TEXT = 2, PC_HINT_IN = 4,
+       PC_RULE = 136, PC_SAYS_X = 26, PC_SAYS_1 = 140, PC_SAYS_2 = 150,
        PC_FOOT_1 = 179, PC_FOOT_2 = 190, PC_WAVE = 170 };
-enum { C64_BOX_X = 44, C64_BOX_Y = 106, C64_BOX_W = 232, C64_BOX_H = 64,
-       C64_HEAD = 111, C64_RULE = 155, C64_ITEM_X = 52, C64_ITEM_W = 216,
-       C64_ITEM_Y = 126, C64_ITEM_H = 9, C64_ITEM_TEXT = 1, C64_SAYS_X = 52,
-       C64_SAYS = 159, C64_CUR_X = 260, C64_CUR_Y = 158, C64_CUR_W = 6,
+enum { C64_BOX_X = 44, C64_BOX_Y = 104, C64_BOX_W = 232, C64_BOX_H = 67,
+       C64_HEAD = 108, C64_HEAD_LINE = 118, C64_RULE = 157, C64_ITEM_X = 52, C64_ITEM_W = 216,
+       C64_ITEM_Y = 120, C64_ITEM_H = 9, C64_ITEM_TEXT = 1, C64_SAYS_X = 52,
+       C64_SAYS = 160, C64_CUR_X = 260, C64_CUR_Y = 159, C64_CUR_W = 6,
        C64_CUR_H = 9 };
 #define C64_HEAD_RULE C_BLUE
 #endif
 
 static const char *item_name[TITLE_ITEMS] = {
-    "NEW GAME", "LOAD GAME", "OPTIONS"
+    "NEW GAME", "LOAD GAME", "TRAINING", "OPTIONS"
 };
 static const char *roman[] = { "", "I", "II", "III", "IV", "V" };
 static const char *difficulty_name[DIFF_COUNT] = {
@@ -276,11 +277,20 @@ static void pc_status(const HubApp *app, int selected, char *a, char *b,
             snprintf(b, cap, "  ARC %s // " GLYPH_YEN "%s // CREW %u",
                      roman[app->save_act], money, app->save_crew);
         }
+    } else if (selected == 2) {
+        snprintf(a, cap, "> TRAINING: NOTHING AT STAKE");
+        snprintf(b, cap, "  NO JOB, NO CREW, NO SAVE");
     } else {
         snprintf(a, cap, "> OPTIONS: SOUND AND SCREEN");
         snprintf(b, cap, "  DIFFICULTY [%s]",
                  difficulty_name[app->difficulty]);
     }
+#ifdef GW_C64                          /* room for one line: the saved game's */
+    if (selected == 1 && b[0]) {
+        b[0] = '>';
+        strcpy(a, b);
+    }
+#endif
 }
 
 #ifdef GW_C64
@@ -355,6 +365,12 @@ static void menu_box(const HubApp *app, int selected)
                 hint = slot;
             }
         } else if (i == 2) {
+#ifdef GW_C64
+            hint = "BACKDOOR DASH";
+#else
+            hint = "DASH / FIGHT";
+#endif
+        } else if (i == 3) {
             hint = "AUDIO / DIFF";
         }
         if (on) {
@@ -376,7 +392,9 @@ static void menu_box(const HubApp *app, int selected)
     gfx_rect(26, PC_RULE, 268, 1, C_BLUE);
     pc_status(app, selected, line_a, line_b, sizeof line_a);
     gfx_text(PC_SAYS_X, PC_SAYS_1, line_a, C_YELLOW);
+#ifndef GW_C64
     gfx_text(PC_SAYS_X, PC_SAYS_2, line_b, C_YELLOW);
+#endif
 
     snprintf(line_a, sizeof line_a, "SID ENGINE: 8580 [%s]",
              track_name[app->title_track]);
@@ -475,9 +493,12 @@ static void draw_c64(const HubApp *app, int selected, int fresh)
 {
     static const char *status[TITLE_ITEMS] = {
         "NEW SYNDICATE BOOT...", "LOAD \"SAVE\",8,1...",
+        "RUN \"TRAINING\"...",
         "CONFIG SID & DIFF..."
     };
-    static const char *fkey[TITLE_ITEMS] = { "[F1]", "[F3]", "[F5]" };
+    static const char *fkey[TITLE_ITEMS] = {
+        "[F1]", "[F3]", "[F5]", "[F7]"
+    };
     char line[32];
     const char *says = app->note[0] ? app->note : status[selected];
     int i;
@@ -495,7 +516,7 @@ static void draw_c64(const HubApp *app, int selected, int fresh)
     gfx_rect(C64_BOX_X, C64_BOX_Y, C64_BOX_W, C64_BOX_H, C_BLACK);
     frame(C64_BOX_X, C64_BOX_Y, C64_BOX_W, C64_BOX_H, 2, C_YELLOW);
     text_centered(C64_HEAD, "== SELECT BOOT VECTOR ==", C_CYAN);
-    gfx_rect(50, 122, 220, 1, C64_HEAD_RULE);
+    gfx_rect(50, C64_HEAD_LINE, 220, 1, C64_HEAD_RULE);
     for (i = 0; i < TITLE_ITEMS; ++i) {
         int y = C64_ITEM_Y + i * C64_ITEM_H;
         int on = i == selected;
@@ -515,7 +536,7 @@ static void draw_c64(const HubApp *app, int selected, int fresh)
         gfx_rect(C64_CUR_X, C64_CUR_Y, C64_CUR_W, C64_CUR_H, C_LBLUE);
     }
 
-    text_centered(173, "JOYSTICK PORT 2 OR [1-3]", C_YELLOW);
+    text_centered(173, "JOYSTICK PORT 2 OR [1-4]", C_YELLOW);
     text_centered(183, "(C) 1984-2084 DEAD DROP SOFT", C_YELLOW);
 }
 

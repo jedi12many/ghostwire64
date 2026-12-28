@@ -55,7 +55,10 @@ enum {
     A_RECRUIT, A_DRIVER, A_CALL, A_CALL_DRIVER, A_INSTALL,
     A_MERC, A_DECK, A_DISMISS, A_SWAP,   /* arg: GEAR_*                     */
     A_TRAIT,                 /* arg: driver trait, picked to read about it  */
-    A_EQUIP                  /* arg: stash slot                             */
+    A_EQUIP,                 /* arg: stash slot                             */
+    A_TRAIN,
+    A_DRILL,                 /* arg: 0 the dash, 1 the fight                */
+    A_RIVAL, A_LEVEL, A_LOANER, A_PACE
 };
 
 typedef struct {
@@ -385,6 +388,9 @@ static int sysop_line(const Campaign *c, const Offer *o, uint8_t marks,
     return 1;
 }
 
+#ifdef __CC65__                         /* no room to keep these for good */
+#pragma static-locals(push, off)
+#endif
 static void sysop_info(const Campaign *c, const Offer *o)
 {
     char buf[COLS + 1];
@@ -394,6 +400,9 @@ static void sysop_info(const Campaign *c, const Offer *o)
         info(color, "%s", buf);
     }
 }
+#ifdef __CC65__
+#pragma static-locals(pop)
+#endif
 
 /* --- the screens ---------------------------------------------------------- */
 
@@ -403,7 +412,64 @@ static void build_title(void)
     set_title("");
     add(A_NEW, 0, C_WHITE, "NEW GAME");
     add(A_LOAD, 0, C_WHITE, "LOAD GAME");
+    add(A_TRAIN, 0, C_WHITE, "TRAINING");
     add(A_GO, SCR_OPTIONS, C_WHITE, "OPTIONS");
+}
+
+/* The two minigames with nothing round them. The set-up is all in app->c. */
+static void build_train(const HubApp *app, int selected)
+{
+    const Campaign *c = &app->c;
+#ifndef GW_C64
+    const Row *r;
+#endif
+
+    set_title("TRAINING");
+    add(A_DRILL, 0, C_WHITE, "BACKDOOR DASH");
+#ifndef GW_C64                      /* no fight there yet */
+    add(A_DRILL, 1, C_WHITE, "FIGHT THE SYS-OP");
+#endif
+    BLANK();
+#ifndef GW_C64
+    add(A_RIVAL, 0, C_WHITE, "SYS-OP      < %s >", DUEL_NAME[app->rival]);
+#endif
+    add(A_LEVEL, 0, C_WHITE, "SECURITY    < SEC %u >", c->job.sec);
+    if (app->loaner) {
+        add(A_LOANER, 0, C_WHITE, "DECK        < LOANER, TIER %u >",
+            app->loaner);
+    } else {
+        add(A_LOANER, 0, C_WHITE, "DECK        < YOUR OWN, TIER %u >",
+            campaign_deck_tier(c));
+    }
+    add(A_PACE, 0, C_WHITE, "DIFFICULTY  < %s >",
+        difficulty_name[c->difficulty]);
+    BLANK();
+    BACK();
+
+#ifdef GW_C64
+    (void)selected;
+#else
+    r = &menu.row[selected];
+    if (r->act == A_DRILL ? r->arg != 0 : r->act == A_RIVAL) {
+        static const char *const odds[3] = {
+            "GOOD ODDS", "EVEN ODDS", "BAD ODDS"
+        };
+        static const uint8_t shade[3] = { C_LGREEN, C_YELLOW, C_LRED };
+        uint8_t how = mission_duel_odds(c, (uint8_t)(1 + app->rival),
+                                        app->rival == DS_ARCHITECT
+                                            ? 10 : c->job.sec, 0);
+
+        info(C_WHITE, "%s: %s", DUEL_NAME[app->rival],
+             DUEL_HABIT[app->rival]);
+        info(shade[how], "%s FOR THIS DECK", odds[how]);
+        if (app->rival == DS_ARCHITECT) {
+            info(C_ORANGE, "ALWAYS FIGHTS AT SEC 10");
+        }
+        return;
+    }
+#endif
+    info(C_WHITE, "RUN THE BUS TO THEIR CORE.");
+    info(C_MGREY, "NO JOB, NO CREW, AND NOTHING IS SAVED.");
 }
 
 static void build_options(HubApp *app, int selected)
@@ -1896,10 +1962,12 @@ static void build(HubApp *app)
         memset(&menu, 0, sizeof menu);
         menu.width = app->screen == SCR_CREATE ||
                      app->screen == SCR_OPTIONS ||
+                     app->screen == SCR_TRAIN ||
                      app->screen == SCR_TITLE ? COLS : PANE_COLS;
         switch (app->screen) {
         case SCR_TITLE:    build_title(); break;
         case SCR_OPTIONS:  build_options(app, sel); break;
+        case SCR_TRAIN:    build_train(app, sel); break;
         case SCR_CREATE:   build_create(app, sel); break;
         case SCR_PHONE:    build_phone(app, sel); break;
         case SCR_FIXER:    build_fixer(app, sel); break;
@@ -2033,6 +2101,9 @@ static void load_options(HubApp *app)
 
 static void save(HubApp *app)
 {
+    if (app->training) {
+        return;
+    }
     if (savefile_write(app->save_path, &app->c)) {
         summarize(app, &app->c);
     } else {
@@ -2114,6 +2185,7 @@ static void back(HubApp *app)
     /* cc65 has no designated initializers, so the C64 needs pairs. */
     static const uint8_t parent[][2] = {
         { SCR_CREATE, SCR_TITLE }, { SCR_OPTIONS, SCR_TITLE },
+        { SCR_TRAIN, SCR_TITLE },
         { SCR_FIXER, SCR_PHONE }, { SCR_BRIEF, SCR_FIXER },
         { SCR_SHOPS, SCR_PHONE }, { SCR_MARKET, SCR_SHOPS },
         { SCR_GARAGE, SCR_SHOPS }, { SCR_PATCH, SCR_SHOPS },
@@ -2151,8 +2223,88 @@ static void back(HubApp *app)
     }
 }
 
+/* --- training ------------------------------------------------------------- */
+
+/* A deck to train with: the saved game's, or a loaner with all it can hold.
+ * A pace of DIFF_COUNT is whatever that game is played at. */
+static void fit_out(HubApp *app, uint8_t sec, uint8_t pace)
+{
+    Campaign *c = &app->c;
+    uint8_t i;
+
+    if (!app->loaner && savefile_read(app->save_path, c) != CAM_LOAD_OK) {
+        app->loaner = 1;
+    }
+    if (pace == DIFF_COUNT) {
+        pace = app->loaner ? app->difficulty : c->difficulty;
+    }
+    if (app->loaner) {
+        campaign_new(c, app->handle, app->skill, pace, app->new_seed);
+        c->deck.gear = PG_GEAR(GEAR_DECK, app->loaner, BJ_COND_MINT);
+        c->deck.autorun_tier = 3;
+        for (i = 0; i < BJ_DMN_COUNT; ++i) {
+            c->deck.roms |= (uint16_t)(1u << (ROM_GROUND_SLAM + i));
+            c->deck.daemon_slots[i] = 1;
+        }
+    }
+    memset(&c->job, 0, sizeof c->job);
+    c->job.sec = sec;
+    c->difficulty = pace;
+}
+
+static void open_training(HubApp *app)
+{
+    Campaign *c = &app->c;
+
+    if (!app->training) {                /* to suit your own game, if any */
+        app->training = 1;
+        app->loaner = !app->has_save;
+        app->rival = DS_BULWARK;
+        fit_out(app, 1, DIFF_COUNT);
+        c->job.sec = (uint8_t)(2 * c->netrunner.level);
+    }
+    go(app, SCR_TRAIN);
+}
+
+static void start_drill(HubApp *app, uint8_t fight)
+{
+    /* A new run each time, not the one the save would give. */
+    app->c.seed = (uint16_t)(app->c.seed + app->tick * 2u + 1u);
+    mission_ui_drill(&app->mission, &app->c,
+                     fight ? (uint8_t)(1 + app->rival) : 0);
+    app->mission.speed = app->speed;
+    app->screen = SCR_MISSION;
+}
+
+/* Back from a dash or a fight, with word of how it went. */
+static void end_drill(HubApp *app)
+{
+    const MissionUi *u = &app->mission;
+
+    app->mission.done = 0;
+    app->deaf = 40;                      /* still hammering the button */
+    app->screen = SCR_TRAIN;
+    if (u->pending == DO_COUNT) {
+        if (bj_result.completed) {
+            say(app, "DASH: %u%% OF THE DATA%s", bj_result.reach,
+                bj_result.reach >= 100 ? ". ALL THE WAY!" : ".");
+        }
+        return;
+    }
+#ifndef GW_C64
+    if (u->m.rounds_won >= MIS_ROUNDS) {
+        say(app, "YOU BEAT %s, %u-%u.", DUEL_NAME[app->rival],
+            u->m.rounds_won, u->m.rounds_lost);
+    } else if (u->m.rounds_lost >= MIS_ROUNDS) {
+        say(app, "%s BEAT YOU, %u-%u.", DUEL_NAME[app->rival],
+            u->m.rounds_lost, u->m.rounds_won);
+    }
+#endif
+}
+
 static void start_game(HubApp *app)
 {
+    app->training = 0;
     campaign_new(&app->c, app->handle, app->skill, app->difficulty,
                  app->new_seed);
     memset(app->cursor, 0, sizeof app->cursor);
@@ -2166,6 +2318,7 @@ static void load_game(HubApp *app)
 {
     int result = savefile_read(app->save_path, &app->c);
 
+    app->training = 0;
     if (result != CAM_LOAD_OK) {
         app->has_save = 0;
         snprintf(app->note, sizeof app->note, "SAVE IS UNREADABLE");
@@ -2222,6 +2375,23 @@ static int adjust(HubApp *app, int act, int step)
     case A_CONDITION:
         app->cond = (uint8_t)((app->cond + 3 + step) % 3);
         return 1;
+    case A_RIVAL:
+        app->rival = (uint8_t)((app->rival + DS_COUNT + step) % DS_COUNT);
+        return 1;
+    case A_LEVEL:
+        app->c.job.sec = (uint8_t)((app->c.job.sec + 9 + step) % 10 + 1);
+        return 1;
+    case A_PACE:
+        app->c.difficulty = (uint8_t)((app->c.difficulty + DIFF_COUNT +
+                                       step) % DIFF_COUNT);
+        return 1;
+    case A_LOANER:
+        app->loaner = (uint8_t)((app->loaner + 6 + step) % 6);
+        if (!app->loaner && !app->has_save) {      /* no deck of your own */
+            app->loaner = (uint8_t)(step > 0 ? 1 : 5);
+        }
+        fit_out(app, app->c.job.sec, app->c.difficulty);
+        return 1;
     case A_PROGRAM:
         hub_next_program(&app->c);
         save(app);
@@ -2266,6 +2436,12 @@ static void activate(HubApp *app, const Row *r)
         break;
     case A_QUIT:
         app->quit = 1;
+        break;
+    case A_TRAIN:
+        open_training(app);
+        break;
+    case A_DRILL:
+        start_drill(app, r->arg);
         break;
     case A_HANDLE:
         ++app->cursor[SCR_CREATE];
@@ -2439,7 +2615,8 @@ static void activate(HubApp *app, const Row *r)
 static int framed(int screen)
 {
     return screen != SCR_TITLE && screen != SCR_CREATE &&
-           screen != SCR_OPTIONS && screen != SCR_MISSION;
+           screen != SCR_OPTIONS && screen != SCR_TRAIN &&
+           screen != SCR_MISSION;
 }
 
 /* The squad list, 0-5: the deck, the four mercs and the driver. */
@@ -2585,6 +2762,12 @@ static void after_mission(HubApp *app, uint8_t view_before)
 {
     const Tally *t = &app->mission.tally;
 
+    if (app->mission.drill) {
+        if (app->mission.done) {
+            end_drill(app);
+        }
+        return;
+    }
     if (app->mission.speed != app->speed) {   /* they changed the clock */
         app->speed = app->mission.speed;
         save_options(app);
@@ -2691,6 +2874,9 @@ void hub_ui_key(HubApp *app, int key, char ch)
         return;
     }
 
+    if (app->deaf && key == UI_OK) {
+        return;
+    }
     build(app);
     sel = app->cursor[app->screen];
     r = &menu.row[sel];
@@ -2737,7 +2923,7 @@ void hub_ui_key(HubApp *app, int key, char ch)
         break;
     case UI_CHAR:
         if (app->screen == SCR_TITLE) {
-            /* 1-3 pick a line outright; W, S and space also work. */
+            /* 1-4 pick a line outright; W, S and space also work. */
             if (ch >= '1' && ch < '1' + TITLE_ITEMS) {
                 app->cursor[SCR_TITLE] = (uint8_t)(ch - '1');
                 hub_ui_key(app, UI_OK, 0);
@@ -2775,7 +2961,8 @@ void hub_ui_key(HubApp *app, int key, char ch)
     case UI_DEBUG_CASH:
     case UI_DEBUG_CRED:
         if (!app->debug || app->screen == SCR_TITLE ||
-            app->screen == SCR_CREATE || app->screen == SCR_OPTIONS) {
+            app->screen == SCR_CREATE || app->screen == SCR_OPTIONS ||
+            app->screen == SCR_TRAIN) {
             break;
         }
         if (key == UI_DEBUG_WIN) {
@@ -2814,6 +3001,9 @@ void hub_ui_hover(HubApp *app, int x, int y)
 void hub_ui_tick(HubApp *app)
 {
     ++app->tick;
+    if (app->deaf) {
+        --app->deaf;
+    }
     if (app->screen == SCR_MISSION) {
         uint8_t before = app->mission.view;
 

@@ -16,6 +16,7 @@ typedef struct {
     uint8_t eyes, skin;      /* and their looks, from portrait_runner()     */
     uint8_t card;            /* the moves are up, waiting to start          */
     uint8_t halt;            /* stopped: 1 fight on, 2 pull the crew out    */
+    uint8_t drill;           /* training: there is no crew, and no job      */
     uint8_t autorun;         /* it is to have the next round as well        */
     uint8_t won, lost;       /* rounds                                      */
     uint8_t odds;            /* enum DuelOdds                               */

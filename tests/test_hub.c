@@ -465,6 +465,10 @@ static void test_title(void)
         hub_ui_key(&app, UI_CHAR, 'w');
         CHECK(strstr(hub_ui_selected(&app), "NEW"));
         hub_ui_key(&app, UI_CHAR, '3');
+        CHECK(app.screen == SCR_TRAIN);
+        key(UI_BACK);
+        CHECK(app.screen == SCR_TITLE);
+        hub_ui_key(&app, UI_CHAR, '4');
         CHECK(app.screen == SCR_OPTIONS);
         key(UI_BACK);
         CHECK(app.screen == SCR_TITLE);
@@ -472,12 +476,12 @@ static void test_title(void)
 
     /* The mouse, on the C64 screen and then the PC one. */
     app.cursor[SCR_TITLE] = 0;
-    hub_ui_hover(&app, 160, 136);
+    hub_ui_hover(&app, 160, 133);
     CHECK(app.cursor[SCR_TITLE] == 1);
     app.title_style = TITLE_PC;
     hub_ui_hover(&app, 5, 5);
     CHECK(app.cursor[SCR_TITLE] == 1);
-    hub_ui_click(&app, 160, 115);
+    hub_ui_click(&app, 160, 127);
     CHECK(app.screen == SCR_OPTIONS);
 
     /* Options stick. */
@@ -491,7 +495,7 @@ static void test_title(void)
     hub_ui_init(&app, SAVE, 99);
     CHECK(app.difficulty == DIFF_HARD && app.scanlines == SCAN_HEAVY);
     CHECK(app.title_track == BJ_SID_BLACK_ICE);
-    hub_ui_key(&app, UI_CHAR, '3');
+    hub_ui_key(&app, UI_CHAR, '4');
     for (style = 0; style < BJ_SID_HANDSHAKE - BJ_SID_BLACK_ICE; ++style) {
         CHECK(choose("SID TRACK"));
     }
@@ -1725,6 +1729,163 @@ static void test_frame(void)
     remove(SAVE ".cfg");
 }
 
+/* What is on disk, byte for byte. */
+static size_t on_disk(uint8_t *buf, size_t cap)
+{
+    FILE *f = fopen(SAVE, "rb");
+    size_t n = f ? fread(buf, 1, cap, f) : 0;
+
+    if (f) {
+        fclose(f);
+    }
+    return n;
+}
+
+/* A bout on the training page, to the end, with every round going one way. */
+static void bout(uint8_t winner)
+{
+    MissionUi *u = &app.mission;
+    int i;
+
+    CHECK(choose("FIGHT THE SYS-OP"));
+    CHECK(app.screen == SCR_MISSION && u->view == MV_DUEL && u->dv.card);
+    CHECK(du.cfg.style == app.rival);
+    frames(3);
+    tap(BJ_IN_FIRE);
+    CHECK(!u->dv.card);
+    for (i = 0; i < 6000 && app.screen == SCR_MISSION; ++i) {
+        if (!du.outro) {
+            du.f[winner].hp = 60;
+            du.f[!winner].hp = 1;
+        }
+        if (!du.running) {
+            press('r');
+        }
+        frames(1);
+    }
+    CHECK(app.screen == SCR_TRAIN);
+}
+
+/* Training: both minigames, on a loaner and on your own deck, and nothing of
+ * it finds its way into the saved game. */
+static void test_training(void)
+{
+    static uint8_t before[CAM_SAVE_MAX + 64], after[CAM_SAVE_MAX + 64];
+    static Campaign own;
+    MissionUi *u = &app.mission;
+    size_t n;
+    uint16_t seed;
+    int i;
+
+    /* With no game to its name. */
+    remove(SAVE);
+    remove(SAVE ".cfg");
+    hub_ui_init(&app, SAVE, 5);
+    CHECK(choose("TRAINING"));
+    CHECK(app.screen == SCR_TRAIN && app.loaner == 1 && app.c.job.sec == 2);
+    CHECK(!hub_ui_clipped(&app) && !hub_ui_mixed(&app));
+    for (i = 0; i < 7; ++i) {                  /* there is no deck of yours */
+        CHECK(choose("DECK "));
+        CHECK(app.loaner >= 1 && app.loaner <= 5 &&
+              campaign_deck_tier(&app.c) == app.loaner);
+    }
+    while (app.loaner != 1) {
+        key(UI_LEFT);
+    }
+    key(UI_LEFT);
+    CHECK(app.loaner == 5);
+    CHECK(choose("SECURITY"));
+    CHECK(choose("DIFFICULTY"));
+    CHECK(app.c.job.sec == 3 && app.c.difficulty == DIFF_HARD);
+    CHECK(app.difficulty == DIFF_NORMAL);      /* a new game's is its own */
+    CHECK(choose("DECK "));
+    CHECK(app.c.job.sec == 3 && app.c.difficulty == DIFF_HARD);
+
+    /* The dash: backed out of, crashed, and left half way. */
+    CHECK(choose("BACKDOOR DASH"));
+    CHECK(app.screen == SCR_MISSION && u->view == MV_HACK && u->sh.cfg.dash);
+    CHECK(u->sh.cfg.sec_level == 3);
+    seed = u->sh.cfg.prng_seed;
+    key(UI_BACK);
+    frames(1);
+    CHECK(app.screen == SCR_TRAIN);
+    key(UI_OK);                                /* still hammering it */
+    CHECK(app.screen == SCR_TRAIN);
+    frames(60);
+    key(UI_OK);
+    CHECK(app.screen == SCR_MISSION && u->sh.cfg.prng_seed != seed);
+    frames(2);
+    tap(BJ_IN_UP);
+    CHECK(u->sh.phase == PHASE_RUN);
+    for (i = 0; i < 8000 && u->sh.phase == PHASE_RUN; ++i) {
+        frames(1);
+    }
+    CHECK(u->sh.phase == PHASE_RESULT);
+    frames(120);
+    key(UI_OK);
+    CHECK(app.screen == SCR_TRAIN && strstr(app.log[2], "DASH: "));
+    frames(60);
+
+    /* Every Sys-Op, to a win and to a loss, straight from round to round. */
+    for (i = 0; i < DS_COUNT; ++i) {
+        CHECK(app.rival == i);
+        CHECK(!hub_ui_clipped(&app));
+        bout(i & 1 ? DU_SYSOP : DU_YOU);
+        CHECK(strstr(app.log[2], i & 1 ? "BEAT YOU, 2-0" : "YOU BEAT"));
+        CHECK(!app.c.trace);
+        frames(60);
+        CHECK(choose("SYS-OP      <"));
+    }
+    CHECK(app.rival == DS_BULWARK);
+
+    /* Leaving in the middle of one. */
+    CHECK(choose("FIGHT THE SYS-OP"));
+    frames(3);
+    key(UI_BACK);
+    tap(BJ_IN_DOWN);
+    tap(BJ_IN_FIRE);
+    CHECK(app.screen == SCR_TRAIN);
+    frames(60);
+    CHECK(on_disk(before, sizeof before) == 0);          /* still no save */
+
+    /* With a game: its own deck, and the file is left alone. */
+    key(UI_BACK);
+    CHECK(app.screen == SCR_TITLE);
+    CHECK(choose("NEW GAME"));
+    CHECK(!app.training || app.screen == SCR_CREATE);
+    CHECK(choose("JACK IN"));
+    CHECK(!app.training && app.screen == SCR_PHONE);
+    app.c.deck.gear = PG_GEAR(GEAR_DECK, 3, BJ_COND_WORN);
+    app.c.netrunner.level = 3;
+    app.c.netrunner.xp = 0;
+    app.c.job.seed = 0;
+    key(UI_DOWN);
+    CHECK(choose("SAVE AND QUIT"));
+    CHECK(app.screen == SCR_TITLE && saved_matches());
+    own = app.c;
+    n = on_disk(before, sizeof before);
+    CHECK(n);
+    CHECK(choose("TRAINING"));
+    CHECK(!app.loaner && app.c.job.sec == 6 &&
+          app.c.deck.gear == own.deck.gear);
+    CHECK(choose("BACKDOOR DASH"));
+    frames(2);
+    press('a');
+    frames(60);
+    key(UI_OK);
+    CHECK(app.screen == SCR_TRAIN);
+    frames(60);
+    bout(DU_YOU);
+    frames(60);
+    CHECK(on_disk(after, sizeof after) == n && !memcmp(before, after, n));
+    key(UI_BACK);
+    CHECK(choose("LOAD GAME"));
+    CHECK(app.screen == SCR_PHONE && !app.training && saved_matches());
+    CHECK(app.c.day == own.day && app.c.nuyen == own.nuyen);
+    remove(SAVE);
+    remove(SAVE ".cfg");
+}
+
 /* Mash keys and clicks; every state reached must still save and load. */
 static void test_random_play(void)
 {
@@ -1743,7 +1904,7 @@ static void test_random_play(void)
     hub_ui_init(&app, SAVE, 3);
     app.debug = 1;
     srand(1);
-    for (i = 0; i < 60000; ++i) {   /* the shops are three doors in */
+    for (i = 0; i < 100000; ++i) {  /* the shops are three doors in */
         int k = keys[rand() % (sizeof keys / sizeof keys[0])];
 
         if (rand() % 20 == 0 && app.screen != SCR_CREATE) {
@@ -1762,6 +1923,7 @@ static void test_random_play(void)
                 hub_ui_tick(&app);
             }
         }
+        hub_ui_tick(&app);
         app.quit = 0;
         /* Random thumbs never reach .BIN: hand them a full dash. */
         if (app.screen == SCR_PREP && app.c.job.active && rand() % 8 == 0) {
@@ -1854,6 +2016,7 @@ int main(void)
     test_cyber_pages();
     test_options();
     test_pad();
+    test_training();
     test_random_play();
     if (failures) {
         printf("%d hub checks failed\n", failures);

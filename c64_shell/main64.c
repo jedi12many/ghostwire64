@@ -97,7 +97,13 @@ static void press(uint8_t code)
             ui = UI_PREV_TAB;
         }
         break;
-    case 3:  ui = UI_NEXT_TAB; break;
+    case 3:
+        if (app.screen == SCR_TITLE) {
+            ch = '4';
+        } else {
+            ui = UI_NEXT_TAB;
+        }
+        break;
     default: ch = code < 64 ? key_char[code] : 0; break;
     }
     if (ui != UI_CHAR || ch) {

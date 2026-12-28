@@ -734,7 +734,11 @@ static void card(const DuelView *v)
         middle(y + 5, du.cfg.autorun ? "FIRE: FIGHT  R: AUTORUN"
                                      : "FIRE: FIGHT", C_LGREEN);
     }
-    middle(y + 14, "LOSE, AND THE JOB IS OVER", C_LRED);
+    if (v->drill) {
+        middle(y + 14, "NOTHING HERE COUNTS", C_MGREY);
+    } else {
+        middle(y + 14, "LOSE, AND THE JOB IS OVER", C_LRED);
+    }
 }
 
 static void calls(const DuelView *v)
@@ -761,8 +765,11 @@ static void calls(const DuelView *v)
 /* Stopped, with two ways on. */
 static void halted(const DuelView *v)
 {
-    static const char *const way[2] = { "FIGHT ON", "PULL THE CREW OUT" };
+    const char *way[2];
     int i;
+
+    way[0] = "FIGHT ON";
+    way[1] = v->drill ? "END TRAINING" : "PULL THE CREW OUT";
 
     rect(18, 52, BJ_PANE_W - 36, 46, C_LGREY);
     rect(19, 53, BJ_PANE_W - 38, 44, C_BLACK);
