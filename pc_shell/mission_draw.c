@@ -1639,35 +1639,25 @@ static void draw_frame(const MissionUi *u, const Campaign *c,
     }
 }
 
-void mission_ui_draw(MissionUi *u, const Campaign *c)
+/* Work the orders out again if anything they hang on has changed, and add them
+ * up in page. */
+static void mix_orders(MissionUi *u, const Campaign *c, const uint8_t sum[4],
+                       uint8_t page[4])
 {
-    static uint8_t place;                    /* for as long as the heading */
-    uint8_t sum[4], page[4];
-
-    gfx_layout(LY_FRAME);
-    gfx_mix(c, sizeof *c);
-    gfx_take(sum);
-    if (u->view != MV_HACK && u->view != MV_DUEL) {
+    mix_pages(u, sum);
+    gfx_take(page);
+    gfx_mix(page, 4);
+    if (gfx_panel(PN_ROWS)) {
+        mission_ui_commands(u, c);
         mix_pages(u, sum);
         gfx_take(page);
-        gfx_mix(page, sizeof page);
-        if (gfx_panel(PN_ROWS)) {
-            mission_ui_commands(u, c);
-            mix_pages(u, sum);
-            gfx_take(page);
-        }
     }
-    draw_frame(u, c, sum);
-    if (u->view == MV_HACK) {
-        draw_pane(&u->sh);
-        return;
-    }
-#ifndef GW_C64
-    if (u->view == MV_DUEL) {
-        duel_draw(&u->dv);
-        return;
-    }
-#endif
+}
+
+/* The van's pages. page is the sum of the orders on it. */
+static void draw_van(MissionUi *u, const Campaign *c, const uint8_t page[4])
+{
+    static uint8_t place;                    /* for as long as the heading */
 
     if (u->view != MV_TALLY && u->tab == UI_MODE_CAM) {
         gfx_mix(&u->m.room, sizeof u->m.room);
@@ -1687,14 +1677,14 @@ void mission_ui_draw(MissionUi *u, const Campaign *c)
 #endif
         draw_cam(u, c, place);
         gfx_noclip();
-        gfx_mix(page, sizeof page);
+        gfx_mix(page, 4);
         if (gfx_panel(PN_ORDERS)) {
             target_line(u);
             commands(u);
         }
         return;
     }
-    gfx_mix(page, sizeof page);
+    gfx_mix(page, 4);
     if (!gfx_panel(PN_PANE)) {
         return;
     }
@@ -1710,4 +1700,25 @@ void mission_ui_draw(MissionUi *u, const Campaign *c)
         draw_deck(u, c);
     }
     gfx_noclip();
+}
+
+void mission_ui_draw(MissionUi *u, const Campaign *c)
+{
+    uint8_t sum[4], page[4];
+
+    gfx_layout(LY_FRAME);
+    gfx_mix(c, sizeof *c);
+    gfx_take(sum);
+    if (u->view == MV_HACK || u->view == MV_DUEL) {
+        draw_frame(u, c, sum);
+        if (u->view == MV_HACK) {
+            draw_pane(&u->sh);
+        } else {
+            duel_draw(&u->dv);
+        }
+        return;
+    }
+    mix_orders(u, c, sum, page);
+    draw_frame(u, c, sum);
+    draw_van(u, c, page);
 }

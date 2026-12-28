@@ -131,9 +131,7 @@ typedef struct {
     uint8_t due;         /* frames the Sys-Op has been kept waiting         */
     uint8_t numb;        /* frames left of ignoring OK, after a round       */
     uint8_t drill;       /* training: the deck alone, and nothing counts    */
-#ifndef GW_C64
     DuelView dv;
-#endif
 } MissionUi;
 
 /* Start the job on the books. */

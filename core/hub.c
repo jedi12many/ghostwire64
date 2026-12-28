@@ -374,7 +374,7 @@ void hub_recruit(const Campaign *c, uint8_t i, Recruit *out)
                 campaign_specialty(merc_names[name]))) {
         ++k;
     }
-    out->name = merc_names[(name + k) % MERC_NAMES];
+    strcpy(out->name, merc_names[(name + k) % MERC_NAMES]);
     out->level = (uint8_t)(hub_recruit_low(c) + roll(c, ROLL_LEVEL, i) % 2);
     out->taken = k >= MERC_NAMES || ((c->hired_today >> i) & 1u) ||
                  on_crew(c, out->name);

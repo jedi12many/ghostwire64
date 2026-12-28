@@ -369,11 +369,6 @@ static int sysop_line(const Campaign *c, const Offer *o, uint8_t marks,
     if (!who) {
         return 0;
     }
-#ifdef GW_C64                           /* no fight there yet */
-    (void)marks;
-    snprintf(buf, (size_t)size, "A SYS-OP HAS THE SYSTEM.");
-    *color = C_ORANGE;
-#else
     {
         static const char *const odds[3] = { "GOOD", "EVEN", "BAD" };
         static const uint8_t shade[3] = { C_LGREEN, C_YELLOW, C_LRED };
@@ -384,7 +379,6 @@ static int sysop_line(const Campaign *c, const Offer *o, uint8_t marks,
                  strlen(name) < 9 ? ":" : "", odds[how]);
         *color = shade[how];
     }
-#endif
     return 1;
 }
 
@@ -420,19 +414,13 @@ static void build_title(void)
 static void build_train(const HubApp *app, int selected)
 {
     const Campaign *c = &app->c;
-#ifndef GW_C64
     const Row *r;
-#endif
 
     set_title("TRAINING");
     add(A_DRILL, 0, C_WHITE, "BACKDOOR DASH");
-#ifndef GW_C64                      /* no fight there yet */
     add(A_DRILL, 1, C_WHITE, "FIGHT THE SYS-OP");
-#endif
     BLANK();
-#ifndef GW_C64
     add(A_RIVAL, 0, C_WHITE, "SYS-OP      < %s >", DUEL_NAME[app->rival]);
-#endif
     add(A_LEVEL, 0, C_WHITE, "SECURITY    < SEC %u >", c->job.sec);
     if (app->loaner) {
         add(A_LOANER, 0, C_WHITE, "DECK        < LOANER, TIER %u >",
@@ -446,9 +434,6 @@ static void build_train(const HubApp *app, int selected)
     BLANK();
     BACK();
 
-#ifdef GW_C64
-    (void)selected;
-#else
     r = &menu.row[selected];
     if (r->act == A_DRILL ? r->arg != 0 : r->act == A_RIVAL) {
         static const char *const odds[3] = {
@@ -467,7 +452,6 @@ static void build_train(const HubApp *app, int selected)
         }
         return;
     }
-#endif
     info(C_WHITE, "RUN THE BUS TO THEIR CORE.");
     info(C_MGREY, "NO JOB, NO CREW, AND NOTHING IS SAVED.");
 }
@@ -567,10 +551,8 @@ static void build_create(HubApp *app, int selected)
      * picked. */
     TEXT(C_MGREY, "  YOUR PERK ON %s:", edges[edge_index(app->skill)].where);
     TEXT(C_YELLOW, "  %s", edges[edge_index(app->skill)].perk);
-#ifndef GW_C64                       /* the fight is not over there yet */
     TEXT(C_MGREY, "  AND IN A FIGHT WITH A SYS-OP:");
     TEXT(C_YELLOW, "  %s", edges[edge_index(app->skill)].fight);
-#endif
     add(A_DIFFICULTY, 0, C_WHITE, "DIFFICULTY  < %s >",
         difficulty_name[app->difficulty]);
     BLANK();
@@ -1767,9 +1749,7 @@ static void build_runner(HubApp *app)
     p = edge_index(c->netrunner.skill_flags);
     TEXT(C_YELLOW, "EDGE: %s", edges[p].name);
     TEXT(C_WHITE, "%s", edges[p].brief);
-#ifndef GW_C64                       /* the fight is not over there yet */
     TEXT(C_WHITE, "%s", edges[p].fight);
-#endif
     add(A_GO, SCR_LOADOUT, C_WHITE, "DECK LOADOUT");
     add(A_DECK, 0, C_WHITE, "SWAP THE DECK");
     BACK();
@@ -2291,7 +2271,6 @@ static void end_drill(HubApp *app)
         }
         return;
     }
-#ifndef GW_C64
     if (u->m.rounds_won >= MIS_ROUNDS) {
         say(app, "YOU BEAT %s, %u-%u.", DUEL_NAME[app->rival],
             u->m.rounds_won, u->m.rounds_lost);
@@ -2299,7 +2278,6 @@ static void end_drill(HubApp *app)
         say(app, "%s BEAT YOU, %u-%u.", DUEL_NAME[app->rival],
             u->m.rounds_lost, u->m.rounds_won);
     }
-#endif
 }
 
 static void start_game(HubApp *app)

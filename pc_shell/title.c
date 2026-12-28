@@ -365,11 +365,7 @@ static void menu_box(const HubApp *app, int selected)
                 hint = slot;
             }
         } else if (i == 2) {
-#ifdef GW_C64
-            hint = "BACKDOOR DASH";
-#else
             hint = "DASH / FIGHT";
-#endif
         } else if (i == 3) {
             hint = "AUDIO / DIFF";
         }

@@ -98,7 +98,7 @@ uint8_t hub_story_offer(const Campaign *c, Offer *out);
 #define HUB_DRIVERS  3
 
 typedef struct {
-    const char *name;
+    char name[CAM_NAME_LEN];
     uint8_t level;
     uint8_t taken;           /* signed today                                */
 } Recruit;

@@ -4,9 +4,8 @@
 ;   $0334  variables
 ;   $0400  colours of the picture being drawn      $0800  this program
 ;   $5C00  colours of the picture on show          $6000  its bitmap
-;   $7F40  three sprites (five more are at $5AC0); $8000  variables
-;                                                  $8600  pages of code, from
-;   $C000  bitmap being drawn                             the REU
+;   $7F40  three sprites (five more are at $5AC0)
+;   $8000  pages of code, from the REU             $C000  bitmap being drawn
 ;   $E000  variables
 ; The KERNAL is switched out except for disk work, and the I/O is switched out
 ; wherever the bitmap under it is touched.
@@ -23,9 +22,9 @@
         .import _gfx_drawn
         .export _body_on, _body_x, _body_y
         .export _spr_on, _spr_hi, _spr_big, _spr_x, _spr_y, _spr_ink
-        .export _spr_key, _spr_bar
+        .export _spr_key, _spr_bar, _spr_multi, _spr_show, _reu_at
         .export _body_bits := $7F40
-        .import __STACK_TOP__, __GAP_RUN__, __GAP_SIZE__
+        .import __STACK_TOP__
         .import __TAPE_RUN__, __TAPE_SIZE__
         .import page_at, page_len_lo, page_len_hi, page_from_lo, page_from_hi
         .importzp c_sp, sreg, ptr1, ptr2, ptr3
@@ -108,12 +107,6 @@ to:     .res 2
         ldy     #<__TAPE_SIZE__
         sty     ptr2
         ldy     #>__TAPE_SIZE__
-        jsr     clear
-        lda     #<__GAP_RUN__
-        ldx     #>__GAP_RUN__
-        ldy     #<__GAP_SIZE__
-        sty     ptr2
-        ldy     #>__GAP_SIZE__
         jsr     clear
         jsr     _main
 @halt:  jmp     @halt
@@ -315,7 +308,7 @@ load:   sty     lp
         rts
 
 ; void reu_get(void *to, unsigned from_page, unsigned len): from_page counts
-; 256 bytes. And the other way.
+; 256 bytes, and reu_at is how far into it. And the other way.
         .import popax
 _reu_put:
         ldy     #$90
@@ -331,8 +324,9 @@ _reu_get:
         jsr     popax
         sta     $DF02
         stx     $DF03
-        lda     #0
+        lda     _reu_at
         sta     $DF04
+        lda     #0
         sta     $DF09
         sta     $DF0A
         sta     $D07A
@@ -433,7 +427,12 @@ _show:  lda     _gfx_drawn
         sta     $D01D
         sta     _body_on
         rts
-@plain: sta     $D01C
+@plain:                         ; and on into
+
+; void spr_show(void): put the eight sprites where they are said to be.
+_spr_show:
+        lda     _spr_multi
+        sta     $D01C
         lda     _spr_big
         sta     $D017
         sta     $D01D
@@ -462,6 +461,8 @@ _body_y: .res 1
 _spr_on: .res 1
 _spr_hi: .res 1
 _spr_big: .res 1
+_spr_multi: .res 1
+_reu_at: .res 1
 _spr_x: .res 8
 _spr_y: .res 8
 _spr_ink: .res 8

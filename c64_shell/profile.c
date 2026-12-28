@@ -65,9 +65,11 @@ QUIET void __cyg_profile_func_exit(void *f, void *from)
  * Nothing is drawn, but draw64.c still finds out what would have to be. */
 const uint8_t gfx_font[65][8] = { { 0x5A } };
 const uint8_t chunk_count = 20;
-uint8_t gfx_sum[4], gfx_polite, gfx_now;
+const unsigned duel_page = 0;
+uint8_t gfx_sum[4], gfx_polite, gfx_now, gfx_drawn;
 uint8_t body_on, body_x, body_y, body_bits[128];
-uint8_t spr_on, spr_hi, spr_big, spr_x[8], spr_y[8], spr_ink[8];
+uint8_t spr_on, spr_hi, spr_big, spr_multi, reu_at;
+uint8_t spr_x[8], spr_y[8], spr_ink[8];
 uint8_t spr_key[8], spr_bar[8];
 
 uint8_t blk_col, blk_row, blk_cols, blk_rows;
@@ -82,6 +84,15 @@ QUIET void gfx_mix(const void *what, unsigned len)
         gfx_sum[1] = (uint8_t)(gfx_sum[1] * 3 ^ gfx_sum[0]);
         gfx_sum[2] = (uint8_t)(gfx_sum[2] + gfx_sum[1]);
     }
+}
+QUIET void spr_show(void) { }
+QUIET void reu_get(void *to, unsigned page, unsigned len)
+{
+    (void)to; (void)page; (void)len;
+}
+QUIET void reu_put(const void *from, unsigned page, unsigned len)
+{
+    (void)from; (void)page; (void)len;
 }
 QUIET void gfx_block(uint8_t way) { (void)way; }
 QUIET void gfx_fill(const uint8_t *t, uint8_t c) { (void)t; (void)c; }
@@ -211,6 +222,26 @@ static QUIET void dash(void)
     }
 }
 
+/* A round with the Sys-Op, or more. AUTORUN.SH takes turns with nobody, which
+ * is as good as you are. */
+static QUIET void duel(void)
+{
+    int i;
+
+    frames(20);
+    type('r');
+    for (i = 0; i < 9000 && app.mission.view == MV_DUEL &&
+                app.screen == SCR_MISSION; ++i) {
+        if (i % 1000 == 500) {
+            type('r');
+        }
+        frames(1);
+        if (i % 3 == 0) {
+            picture();
+        }
+    }
+}
+
 static uint8_t been[PLACE_COUNT];
 
 /* Somewhere new to fight in, so that every kind of room gets its turn. */
@@ -240,7 +271,9 @@ static QUIET void fight(void)
     int i;
 
     for (i = 0; i < 400 && app.mission.view != MV_TALLY; ++i) {
-        if (app.mission.view == MV_HACK) {
+        if (app.mission.view == MV_DUEL) {
+            duel();
+        } else if (app.mission.view == MV_HACK) {
             dash();
         } else if (app.mission.m.phase == MIS_COMBAT) {
             if (app.mission.paused) {
@@ -328,6 +361,13 @@ QUIET int main(int argc, char **argv)
         if (app.screen == SCR_TITLE) {
             choose("LOAD GAME");
         }
+    }
+    hub_ui_init(&app, SAVE, 77);
+    choose("TRAINING");
+    for (i = 0; i < 4 * DS_COUNT; ++i) {     /* the one that has to be quick */
+        choose("SYS-OP  ");
+        choose("FIGHT");
+        duel();
     }
     hub_ui_init(&app, SAVE, 77);
     choose("LOAD GAME");

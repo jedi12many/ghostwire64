@@ -52,14 +52,15 @@ what is underneath:
 | `pager.py`, `asmunits.py` | Cut the compiled code into pages and link them |
 | `layout.txt` | Which functions share a page. Written by `make c64-layout` |
 | `profile.c`, `place.c` | Record the game playing, and work out that layout |
+| `duel64.c`, `duel_art.py` | The Sys-Op fight's screen, and the pictures for it |
 | `mkdisk.py` | Makes the disk image |
 
 Where the C64 has to differ, the shared code says `#ifdef GW_C64`.
 
 ## Pages of code
 
-The compiled game is about 321K, far more than a C64 holds, so it is cut into
-218 pages that live in the REU. A call to another page goes through `farcall` in
+The compiled game is about 362K, far more than a C64 holds, so it is cut into
+239 pages that live in the REU. There can be no more than 255. A call to another page goes through `farcall` in
 `start.s`, which copies the page in if it is not there. Each page always goes to
 the same address in the window. `pager.py` checks at build time the things that
 would break this, such as a pointer to a constant on another page.
@@ -67,8 +68,13 @@ would break this, such as a pointer to a constant on another page.
 Pages that are used together have to fit in the window together, or the machine
 spends its time copying. `make c64-layout` plays the game on the PC, records
 which functions each picture uses, and places them to suit. Run it after adding
-or moving much code. An ordinary build gives new code a page but does not
+or or moving much code. An ordinary build gives new code a page but does not
 rethink the rest.
+
+Copying is what costs the most in a fight, so the functions it needs are kept
+small: what is used now and then is a function of its own, and stays away until
+it is wanted. The recording plays every Sys-Op four times over for the same
+reason.
 
 ## Memory
 
@@ -81,17 +87,28 @@ rethink the rest.
 | `$5AC0` | Five sprites |
 | `$5C00` | Colors of the picture on show |
 | `$6000` | Bitmap on show; three sprites at `$7F40`, then variables |
-| `$8600` | The window for pages of code |
+| `$8000` | The window for pages of code |
 | `$C000` | Bitmap being drawn, under the I/O |
 | `$E000` | Variables, under the KERNAL |
 
-Of the REU, 320K is pages and about 65K is kept pictures, so 512K is enough.
+Of the REU, 362K is pages, 58K is the pictures for the fight and about 65K is
+kept pictures. That is nearly all of 512K: the build stops when it no longer
+fits.
+
+cc65 is told to keep local variables at fixed addresses, which is quicker.
+`pager.py` lets functions that can never be running at the same time use the same
+addresses for theirs (`overlay()`). That turned 4,397 bytes into about 520. It
+works out who calls whom from the compiled code, and stops the build if a
+function's address is handed on, because then it cannot tell.
 
 Things that have gone wrong before:
 
 - An `int` is 16 bits here. So `a - b < c` with a `uint16_t` in it is unsigned,
   and a small negative turns into a huge number. It hid the dash's firewalls.
   Put the difference in an `int` first. PC tests cannot catch this.
+- A name copied as a pointer, not as text, points into a page that may be gone a
+  moment later. New hires came out as `??`. A function that fills in a struct has
+  to copy the text into it; `pager.py` now looks for the ones that do not.
 - The interrupt can only use what never leaves memory. So the song that is
   playing is copied into a buffer as it starts (`load_song()` in `sid_audio.c`),
   and the others stay in the REU.
@@ -120,9 +137,17 @@ needs more color goes over them as sprites.
 | Portraits | The best two colors for each cell. Then up to eight sprites for the colors most missed (`patch()` in `draw64.c`) |
 | Vehicles | The PC's shapes, and the `_MORE` lists in `garage.c` as sprites |
 | Dash | The runner is two multicolor sprites |
+| Sys-Op fight | Up to four multicolor sprites to a fighter, over a painted place for each Sys-Op |
 
 `tiles.txt` and `bar.txt` are plain text, a letter to a pixel. The build turns
 them into C with `tiles.py`, and stops if a cell has more than two colors.
+
+`duel_art.py` draws the fight. It reads the poses from `pc_shell/duel_draw.c`, so
+both versions have the same ones, dresses the netrunner and the five Sys-Ops, and
+cuts each picture into sprites. The five places behind them are painted there
+too. Fighters facing left are turned round when a fight starts. Shots, hits and
+sparks are cells; only the rows they touch are put back from the REU. When a blow
+lands or is guarded, the fighter behind gives up a sprite for the flash.
 
 There are eight sprites, and they belong to one picture at a time. Drawing the
 pane again or changing the screen turns them off, so whatever uses them has to
@@ -136,21 +161,24 @@ What makes it quick enough:
 - The title, the bar and a room's floor are kept in the REU and copied back.
 - Only cells that changed go from the drawn picture to the one on show.
 
-Pictures a second in VICE, the title on 2026-12-26 and the rest on
-2026-12-27:
+Pictures a second in VICE on 2026-12-28, but for the title at stock speed, which
+is from 2026-12-26:
 
 | Screen | 20 MHz (`xscpu64`) | Stock (`x64sc`) |
 | :--- | :--- | :--- |
-| Title | 35 | 1.5 |
+| Title | 36 | 1.5 |
 | Phone | 90 | Not measured |
-| Dash | 25 | Not measured |
-| Mission cam | 13 to 37 | Not measured |
+| Dash | 31 | Not measured |
+| Mission cam | 21 to 40 | Not measured |
+| Sys-Op fight | 34 to 47 | Not measured |
 
 ## Checked, and not
 
 Checked in VICE on both machines: loading, making a netrunner, the dash, fights,
 and saving, restarting and loading. On the 20 MHz one, also moving on to a job's
-second room.
+second room, and on 2026-12-28 the Sys-Op fight: all five of them, the stick,
+`AUTORUN.SH`, the hold menu, winning and losing one on a job, and whole matches
+from Training.
 
 Not checked:
 
@@ -160,10 +188,6 @@ Not checked:
 
 ## Left to do
 
-- The Sys-Op fight. `core/duel.c` compiles with cc65 (13K of code, 119 bytes of
-  data) and `make check6502` compares it with the PC, but nothing draws it yet.
-  Until then each round is a run at the deck, decided by its roll, best of three,
-  and Training on the title screen has only the dash.
 - In a fight, two people standing close still cover each other's names.
 - Load from the SD card straight into the REU through the Ultimate's command
   interface. For now the pages come off the disk image, or the Ultimate can be

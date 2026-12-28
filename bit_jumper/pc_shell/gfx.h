@@ -49,10 +49,12 @@ enum GfxLayout { LY_NONE, LY_TITLE, LY_PLAIN, LY_FRAME };
 enum GfxPanel { PN_SCREEN, PN_TOP, PN_RAIL, PN_BOTTOM, PN_PANE, PN_HEAD,
                 PN_ORDERS,
                 PN_FUEL, PN_BUS,     /* the dash's readouts */
+                PN_BARS, PN_STAGE, PN_FOOT,          /* the fight, all of it */
                 PN_ROWS,     /* no picture: the list of orders, to work out */
                 PN_COUNT };
 enum GfxKept { KEEP_CITY, KEEP_TITLE, KEEP_BAR, KEEP_FLOOR,
-               KEEP_ROOM = KEEP_FLOOR + 2, KEEP_COUNT = KEEP_ROOM + 2 };
+               KEEP_ROOM = KEEP_FLOOR + 2, KEEP_STAGE = KEEP_ROOM + 2,
+               KEEP_COUNT };
 
 /* Start a picture. A change of layout, or on the PC every picture, starts
  * from black. */

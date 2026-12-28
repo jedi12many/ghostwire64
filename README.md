@@ -627,6 +627,8 @@ In both, the numeric keypad is the joystick.
 | Previous and next tab | | F5 and F7 |
 | Jump and thrust, slam, slip, dash | Up, down, left, right | W, S, A, D or the cursor keys |
 | Fire the blaster | Fire | SPACE, F or RETURN |
+| Hand a Sys-Op fight to `AUTORUN.SH` | | R |
+| Put a Sys-Op fight on hold | | Left arrow or RUN/STOP |
 
 The letter keys are the same as on the PC.
 
@@ -635,6 +637,8 @@ How it differs from the PC:
 - Each 8x8 block of the picture holds two colors, and sprites add more only
   where they matter most. The rooms and the Dead Drop have art of their own, in
   `c64_shell/tiles.txt` and `c64_shell/bar.txt`.
+- In the Sys-Op fight the fighters are sprites, and each Sys-Op has a painted
+  place of their own behind them. The rules, moves and odds are the same.
 - There are no window, scanline or CRT options.
 - Saves go to the disk the game came from. They are not meant to move between PC
   and C64: the two store text in different character codes.

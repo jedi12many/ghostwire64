@@ -67,11 +67,12 @@ static const uint8_t luma[16] = {
 #define SPR_LOW   ((uint8_t *)0x7F40)    /* three here, next to the picture  */
 #define SPR_HIGH  ((uint8_t *)0x5AC0)    /* and five above the C stack       */
 #define SPR_ENABLE (*(volatile uint8_t *)0xD015)
+#define SPR_BEHIND (*(volatile uint8_t *)0xD01B)
 #else
 uint8_t spr_room[SPRITES * 64];
 #define SPR_LOW   spr_room
 #define SPR_HIGH  (spr_room + 192)
-static uint8_t SPR_ENABLE;
+static uint8_t SPR_ENABLE, SPR_BEHIND;
 #endif
 
 uint8_t *spr_bits(uint8_t i)
@@ -82,7 +83,8 @@ uint8_t *spr_bits(uint8_t i)
 void spr_off(void)
 {
     SPR_ENABLE = 0;                          /* before they turn to rubbish */
-    spr_on = spr_big = 0;
+    spr_on = spr_big = spr_multi = 0;
+    SPR_BEHIND = 0;
     memset(spr_key, 0, SPRITES);
 }
 
@@ -291,8 +293,13 @@ static const Area area[PN_COUNT] = {
     { 1, 15, 26, 6 },                        /*   and its orders, or        */
     { 1, 18, 26, 2 },                        /*   the dash's readouts       */
     { 1, 20, 26, 1 },
+    { 1, 2, 26, 3 },                         /*   the fight's bars,         */
+    { 1, 5, 26, 14 },                        /*   the place, and            */
+    { 1, 19, 26, 2 },                        /*   the words at the foot     */
     { 0, 0, 0, 0 }
 };
+/* The pane has four uses, and what is drawn for one is gone for the others. */
+static const uint8_t use[PN_COUNT] = { 0, 0, 0, 0, 1, 2, 2, 3, 3, 4, 4, 4, 0 };
 static uint8_t shown[PN_COUNT][4];
 
 /* Kept in the REU after the pages of code, a row of cells at a time: one or
@@ -301,10 +308,11 @@ static const Area kept_area[KEEP_COUNT] = {
     { 0, 0, 40, 25 }, { 0, 0, 40, 25 },      /* the title, twice            */
     { 1, 3, 26, 7 },                         /* the bar                     */
     { 1, 3, 26, 12 }, { 1, 3, 26, 12 },      /* a room's floor              */
-    { 1, 3, 26, 12 }, { 1, 3, 26, 12 }       /* and with what is on it      */
+    { 1, 3, 26, 12 }, { 1, 3, 26, 12 },      /* and with what is on it      */
+    { 1, 5, 26, 14 }                         /* where the fight is          */
 };
-static const uint8_t kept_page[KEEP_COUNT] = {
-    0, 75, 150, 164, 188, 212, 236
+static const uint16_t kept_page[KEEP_COUNT] = {
+    0, 75, 150, 164, 188, 212, 236, 260      /* 288 in all: see pager.py    */
 };
 static uint8_t kept[KEEP_COUNT];
 
@@ -343,17 +351,18 @@ void gfx_take(uint8_t sum[4])
 
 void gfx_forget(int id)
 {
-    if (id >= PN_PANE && id != PN_ROWS) {    /* the pane has three uses */
-        if (id == PN_PANE || shown[PN_PANE][3]) {
+    uint8_t i, mine = use[id], change = id == PN_PANE;
+
+    if (mine) {
+        for (i = PN_PANE; i < PN_COUNT; ++i) {
+            if (use[i] != mine && shown[i][3] && use[i]) {
+                shown[i][3] = 0;
+                change = 1;
+            }
+        }
+        if (change) {
             spr_off();
         }
-        if (id < PN_HEAD || id > PN_ORDERS) {
-            shown[PN_HEAD][3] = shown[PN_ORDERS][3] = 0;
-        }
-        if (id < PN_FUEL) {
-            shown[PN_FUEL][3] = shown[PN_BUS][3] = 0;
-        }
-        shown[PN_PANE][3] = 0;
     }
     shown[id][3] = 0;
 }
@@ -388,8 +397,21 @@ static void block(int id, uint8_t way)
     blk_row = a->row;
     blk_cols = a->cols;
     blk_rows = a->rows;
-    blk_page = ((unsigned)chunk_count << 6) + kept_page[id];
+    blk_page = KEPT_AT + kept_page[id];
     gfx_block(way);
+}
+
+/* Some of its rows, for those that are no more than 32 cells across. */
+void gfx_recall_rows(int id, uint8_t from, uint8_t rows)
+{
+    const Area *a = &kept_area[id];
+
+    blk_col = a->col;
+    blk_row = (uint8_t)(a->row + from);
+    blk_cols = a->cols;
+    blk_rows = rows;
+    blk_page = KEPT_AT + kept_page[id] + from * 2;
+    gfx_block(1);
 }
 
 int gfx_recall(int id)
@@ -405,6 +427,14 @@ void gfx_keep(int id)
 {
     kept[id] = 1;
     block(id, 0);
+}
+
+uint8_t gfx_borrow_city(void)
+{
+    uint8_t was = kept[KEEP_CITY];
+
+    kept[KEEP_CITY] = 0;
+    return !was;
 }
 
 void gfx_tile(int col, int row, int cols, int rows, const uint8_t *tile,

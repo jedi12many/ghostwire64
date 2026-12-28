@@ -11,11 +11,13 @@ the same address, so what is on it can point at the rest of it. A call to
 another page goes through a stub in the program (start.s, farcall). What has
 to hold for that to work is checked here:
 
-  * Variables never leave memory.
+  * Variables never leave memory. Those that a function only needs while it
+    runs share their place with those of functions it can never meet (overlay).
   * A constant's address must not reach another page. The functions that take
     strings and such are either copied into every page that calls them (CLONES)
     or stay in memory (RESIDENT).
-  * Functions that return a string have it copied by their stub.
+  * Functions that return a string have it copied by their stub. One that
+    leaves it in a struct has to copy it there itself.
 """
 import glob
 import os
@@ -26,23 +28,26 @@ import sys
 import asmunits
 
 OUT = "build/c64"
-WINDOW, WINDOW_END, GRAIN, PAGE_MAX = 0x8600, 0xC000, 256, 2048
+WINDOW, WINDOW_END, GRAIN, PAGE_MAX = 0x8000, 0xC000, 256, 2560
 HIGH, HIGH_END = 0xE000, 0xFFF9
-GAP, GAP_END = 0x8000, WINDOW    # between the sprites and the pages
 TAPE, TAPE_END = 0x0334, 0x03C0  # tape buffer; the rest is start.s's IRQ_STACK
 LOW, LOW_END = 0x0801, 0x5AC0    # five sprites, then the colours on show
 STACK = 0x280
 LAYOUT = "c64_shell/layout.txt"
+DUEL = OUT + "/duel.bin"         # the fight's art, after the pages in the REU
+# What draw64.c keeps behind it all, by 256 bytes; the last few of 512K are
+# where start.s tries out how large the REU is.
+KEPT, REU_END = 288, 2040
 
 SOURCES = """
-core/campaign.c core/field.c core/hub.c core/mission.c core/procgen.c
-core/risk.c core/story.c core/story_maps.c core/talk.c
+core/campaign.c core/duel.c core/field.c core/hub.c core/mission.c core/procgen.c
+core/risk.c core/story.c core/story_maps.c core/sysop.c core/talk.c
 bit_jumper/core/bit_jumper_core.c bit_jumper/core/sid_audio.c
 pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c
-pc_shell/scene.c pc_shell/deaddrop.c pc_shell/garage.c pc_shell/hud.c
+pc_shell/duel_draw.c pc_shell/scene.c pc_shell/deaddrop.c pc_shell/garage.c pc_shell/hud.c
 pc_shell/portrait.c pc_shell/title.c bit_jumper/pc_shell/draw_pane.c
 c64_shell/main64.c c64_shell/disk64.c c64_shell/draw64.c
-build/c64/tiles.c
+c64_shell/duel64.c build/c64/tiles.c
 """.split()
 INCLUDES = ["core", "bit_jumper/core", "pc_shell", "bit_jumper/pc_shell",
             "c64_shell"]
@@ -81,6 +86,7 @@ _text_right__title _text_strip__title _blocks__title
 _word__scene _money__mission_draw _level_up__mission_draw
 _crew_line__mission_draw _icon__mission_draw _face__mission_draw
 _portrait__mission_draw _tiny__mission_draw _hud_top _hud_tabs
+_text__duel_draw _middle__duel_draw _title__duel_draw
 """.split())
 CLONE_MAX = 60                  # anything this small is worth copying
 RETURN_STRINGS = set("""
@@ -96,11 +102,24 @@ _seat_name__mission_ui _no_hack__mission_ui _fail_text__draw_pane
 CHECKED = {("_runner__portrait", "_body__portrait"),
            ("_runner__portrait", "_mouth__portrait"),
            ("_campaign_ram", "_campaign_cyber")}
+LOCAL = re.compile(r"M[0-9A-F]{4}__(\w+)$")
 
 
 def run(*cmd):
     if subprocess.run(cmd).returncode:
         raise SystemExit("failed: " + " ".join(cmd[:6]))
+
+
+def lasting(src):
+    """The functions with variables that C calls static and that start at 0.
+    All locals are (-Cl), so in the assembly they look the same."""
+    got, tag = set(), os.path.basename(src)[:-2]
+    text = re.sub(r"/\*.*?\*/", "", open(src).read(), flags=re.S)
+    for m in re.finditer(r"^[a-z][^;{}()]*?\b(\w+)\([^;{]*?\)\n\{(.*?)\n\}",
+                         text, re.M | re.S):
+        if re.search(r"\bstatic\s+(?!const\b)[^=;]*;", m.group(2)):
+            got |= {m.group(1), "%s__%s" % (m.group(1), tag)}
+    return got
 
 
 def compile_all():
@@ -126,7 +145,13 @@ def compile_all():
     for path in paths:
         units += asmunits.parse(path)
     asmunits.measure(units, OUT)
-    return {u.name: u for u in units}
+    keep = set().union(*(lasting(src) for src in SOURCES))
+    units = {u.name: u for u in units}
+    for u in units.values():
+        m = LOCAL.match(u.name)
+        u.brief = bool(m and u.kind == "bss" and m.group(1) not in keep and
+                       u.name not in SCRATCH)
+    return units
 
 
 class Program:
@@ -177,6 +202,79 @@ class Program:
         for n in {name} | self.wants(name):
             got |= {r for r in self.u[n].refs if r in self.paged_set}
         return got
+
+
+def overlay(prog):
+    """{variable: where}, and the size of it all. A function's own variables go
+    after those of everything that can be waiting for it to return."""
+    u, brief = prog.u, {}
+    apart = set(INIT)                   # the interrupt's, and before there is
+    todo = ["_sid_audio_tick"] + sorted(INIT)               # any memory
+    while todo:
+        n = todo.pop()
+        if n in prog.code:
+            apart.add(n)
+            todo += [r for r in u[n].refs if r not in apart]
+    for v in prog.vars:
+        if v.brief:
+            f = "_" + LOCAL.match(v.name).group(1)
+            if f in prog.code and f not in apart:
+                brief.setdefault(f, []).append(v)
+    calls = {}
+    for n in prog.code:
+        got, todo = set(), [n]          # by way of tables of functions too
+        while todo:
+            for r in u[todo.pop()].refs:
+                if r in prog.code:
+                    got.add(r)
+                elif r in u and u[r].kind in ("ro", "data") and r not in got:
+                    got.add(r)
+                    todo.append(r)
+        calls[n] = {r for r in got if r in prog.code}
+        for line in u[n].lines:
+            m = re.search(r"#[<>]\((_\w+)", line)
+            if m and m.group(1) in prog.code:
+                raise SystemExit("%s hands on %s: overlay cannot tell who "
+                                 "calls it" % (n, m.group(1)))
+    # Functions that call each other round in a ring count as one.
+    order, low, ring, stack, ring_of = {}, {}, set(), [], {}
+
+    def visit(n):
+        order[n] = low[n] = len(order)
+        stack.append(n)
+        ring.add(n)
+        for r in calls[n]:
+            if r not in order:
+                visit(r)
+                low[n] = min(low[n], low[r])
+            elif r in ring:
+                low[n] = min(low[n], order[r])
+        if low[n] == order[n]:
+            some = []
+            while not some or some[-1] != n:
+                some.append(stack.pop())
+                ring.discard(some[-1])
+            for r in some:
+                ring_of[r] = tuple(sorted(some))
+            rings.append(ring_of[n])
+    rings = []
+    sys.setrecursionlimit(10000)
+    for n in sorted(prog.code):
+        if n not in order:
+            visit(n)
+    start, where, most = {}, {}, 0
+    for some in reversed(rings):        # callers first
+        at = start.get(some, 0)
+        for n in some:
+            for v in sorted(brief.get(n, []), key=lambda v: v.name):
+                where[v.name] = at
+                at += v.size
+        most = max(most, at)
+        for n in some:
+            for r in calls[n]:
+                if ring_of[r] != some:
+                    start[ring_of[r]] = max(start.get(ring_of[r], 0), at)
+    return where, most
 
 
 def read_layout(prog):
@@ -244,8 +342,22 @@ def check(prog, page_of):
                         print("%s may pass a constant to %s" % (m, r))
                         bad += 1
                     const = False
+    for src in SOURCES:
+        for m in re.finditer(r"^.*(?:->|\.)(?:%s)(?:\[[^]]*\])? = \w+_names?\[.*"
+                             % "|".join(string_fields()), open(src).read(),
+                             re.M):
+            print("%s hands on a constant: %s" % (src, m.group(0).strip()))
+            bad += 1
     if bad:
         raise SystemExit("%d calls would break: see CLONES in pager.py" % bad)
+
+
+def string_fields():
+    """The fields of structs that point at strings."""
+    text = "".join(open(f).read() for d in INCLUDES
+                   for f in glob.glob(d + "/*.h"))
+    return sorted(set(re.findall(r"^ +const char \*(\w+)(?:\[\w+\])?;", text,
+                                 re.M)))
 
 
 def take_constants(prog):
@@ -329,34 +441,37 @@ def write_program(prog, pages):
     out("resident", "".join(text))
 
     room = HIGH_END - HIGH - 800 - 64           # start.s and gfx64.s have some
-    low, high, scratch, gap, tape = [], [], [], [], []
-    gap_room, tape_room = GAP_END - GAP, TAPE_END - TAPE
+    low, high, scratch, tape = [], [], [], []
+    tape_room = TAPE_END - TAPE
     first = {r for n in INIT for r in u[n].refs}
+    brief, most = overlay(prog)
+    print("%d bytes of passing variables in %d" %
+          (sum(u[n].size for n in brief), most))
     for v in sorted(prog.vars, key=lambda v: (v.name not in first, -v.size,
                                               v.name)):
-        if v.name in SHARE:
+        if v.name in SHARE or v.name in brief:
             continue
         if v.name in SCRATCH:
             scratch.append(v)
         elif v.kind == "bss" and v.size <= room:
             high.append(v)
             room -= v.size
-        elif v.kind == "bss" and v.name not in first and v.size <= gap_room:
-            gap.append(v)
-            gap_room -= v.size
         elif v.kind == "bss" and v.name not in first and v.size <= tape_room:
             tape.append(v)
             tape_room -= v.size
         else:
             low.append(v)
     text = []
-    for seg, some in (("HIBSS", high), ("SCRATCH", scratch), ("GAP", gap),
+    for seg, some in (("HIBSS", high), ("SCRATCH", scratch),
                       ("TAPE", tape),
                       ("BSS", [v for v in low if v.kind == "bss"]),
                       ("DATA", [v for v in low if v.kind == "data"])):
         text.append('\t.segment "%s"\n' % seg)
         for v in some:
             text.append("\t.export %s\n%s" % (v.name, v.text()))
+    text.append('\t.segment "BSS"\noverlay:\t.res %d\n' % most)
+    text += ["\t.export %s\n%s = overlay + %d\n" % (n, n, at)
+             for n, at in sorted(brief.items())]
     size = {v.name: v.size for v in prog.vars}
     for name, other in SHARE.items():
         if size[name] > size[other]:
@@ -385,13 +500,19 @@ def write_program(prog, pages):
     where = [0]                                 # in the REU, by 256 bytes
     for s in sizes:
         where.append(where[-1] + (s + 255) // 256)
+    duel = where[-1]
+    chunks = -(-(duel + os.path.getsize(DUEL) // 256) // 64)
+    if chunks * 64 + KEPT > REU_END:
+        raise SystemExit("too much for a 512K REU: %dK of pages and art" %
+                         (chunks * 16))
     out("tables", '\t.segment "RODATA"\n' +
         table("page_at", [0] + [(WINDOW + at) >> 8 for at, _ in pages]) +
         table("page_len_lo", [s & 255 for s in sizes]) +
         table("page_len_hi", [s >> 8 for s in sizes]) +
         table("page_from_lo", [f & 255 for f in where]) +
         table("page_from_hi", [f >> 8 for f in where]) +
-        table("_chunk_count", [-(-where[-1] // 64)]))
+        table("_chunk_count", [chunks]) +
+        "\t.export _duel_page\n_duel_page:\t.word %d\n" % duel)
 
     config(pages)
     for path in objects:
@@ -408,8 +529,9 @@ def write_program(prog, pages):
         "none.lib")
     image(sizes, where)
     end = 0x801 + os.path.getsize(OUT + "/ghostwire.prg") - 2
-    print("program to $%04X, %d pages, %dK of REU" %
-          (end, len(pages), where[-1] // 4 + 1))
+    print("program to $%04X, %d pages, %dK of REU, and %dK of art" %
+          (end, len(pages), where[-1] // 4 + 1,
+           os.path.getsize(DUEL) // 1024))
 
 
 def config(pages):
@@ -424,11 +546,10 @@ MEMORY {
     VARS: start = __INIT_RUN__, size = $%04X - __INIT_RUN__;
     HIGH: start = $%04X, size = $%04X;
     PLAY: start = $%04X, size = $%04X;
-    GAPS: start = $%04X, size = $%04X;
     DECK: start = $%04X, size = $%04X;
 """ % (LOW_END, LOW, LOW_END - LOW - STACK, LOW_END - STACK, HIGH,
-       HIGH_END - HIGH, SCRATCH_AT, SCRATCH_SIZE, GAP,
-       GAP_END - GAP, TAPE, TAPE_END - TAPE))
+       HIGH_END - HIGH, SCRATCH_AT, SCRATCH_SIZE,
+       TAPE, TAPE_END - TAPE))
         for i, (at, _) in enumerate(pages):
             f.write('    PAGE%d: start = $%04X, size = $%04X, '
                     'file = "%s/pages/%d.bin";\n' %
@@ -448,7 +569,6 @@ SEGMENTS {
     INIT:     load = MAIN, type = ro, define = yes;
     BSS:      load = VARS, type = bss, define = yes;
     SCRATCH:  load = PLAY, type = bss;
-    GAP:      load = GAPS, type = bss, define = yes;
     TAPE:     load = DECK, type = bss, define = yes;
     HIBSS:    load = HIGH, type = bss, define = yes;
 """)
@@ -459,7 +579,9 @@ SEGMENTS {
 
 def image(sizes, where):
     """The REU, as whole 16K files. The first bytes say whose it is."""
-    data = bytearray(-(-where[-1] // 64) * 16384)
+    art = open(DUEL, "rb").read()
+    data = bytearray(-(-(where[-1] + len(art) // 256) // 64) * 16384)
+    data[where[-1] * 256:where[-1] * 256 + len(art)] = art
     for i in range(1, len(sizes)):
         page = open("%s/pages/%d.bin" % (OUT, i), "rb").read()
         assert len(page) <= sizes[i] <= len(page) + 1, (i, len(page), sizes[i])

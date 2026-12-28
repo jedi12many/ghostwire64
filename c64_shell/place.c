@@ -16,7 +16,11 @@
 #define GRAIN 256
 #define LOAD_COST 150           /* a load costs this many bytes extra      */
 #define PAGE_COST 280           /* and so does rounding up to whole grains */
-#define MARKER "_read_keys__main64"     /* runs once for each picture      */
+/* A turn of the game's loop: these run once for each picture, and once for
+ * each step of the rules, of which a picture has several. */
+#define MARKER   "_read_keys__main64"
+#define MARKER_2 "_hub_ui_tick"
+#define TURNS    100000          /* no more than this many are looked at    */
 
 static char name[MAXF][64];
 static int size[MAXF], items[MAXF][400], nitems[MAXF], nf;
@@ -59,7 +63,7 @@ static void merge(int a, int b)
     }
 }
 
-/* Which pictures each function took part in, a bit each. */
+/* Which turns each function took part in, a bit each. */
 static unsigned long long *seen[MAXF];
 static int words, npics[MAXF], psize[MAXF];
 
@@ -73,8 +77,8 @@ static int in_either(int a, int b)
     return n;
 }
 
-/* What it saves for two pages to be one, if each comes in once for every
- * picture that wants something of it. */
+/* What it saves for two pages to be one, if each comes in once for every turn
+ * that wants something of it. */
 static double gain(int a, int b, int maxpage)
 {
     int both, either;
@@ -95,25 +99,77 @@ static double gain(int a, int b, int maxpage)
            (double)either * (both + PAGE_COST);
 }
 
+/* There are only so many pages: put together what does it the least harm. */
+static void crowd(int maxpage, int most)
+{
+    int i, j, k, n, a, b;
+
+    for (i = 0, n = 0; i < nf; ++i) {
+        n += bank[i] == i;
+    }
+    for (; n > most; --n) {
+        double best = -1e30, g;
+
+        a = b = -1;
+        for (i = 0; i < nf; ++i) {
+            for (j = i + 1; bank[i] == i && j < nf; ++j) {
+                int both, some;
+
+                if (bank[j] != j || psize[i] + psize[j] > maxpage) {
+                    continue;
+                }
+                both = psize[i] + psize[j];
+                some = npics[i] + npics[j];
+                g = (double)npics[i] * psize[i] + (double)npics[j] * psize[j] -
+                    (double)some * both;
+                if (g > best) {
+                    best = g;
+                    a = i;
+                    b = j;
+                }
+            }
+        }
+        if (a < 0) {
+            return;
+        }
+        merge(a, b);
+        for (k = 0; k < words; ++k) {
+            seen[a][k] |= seen[b][k];
+        }
+        npics[a] = in_either(a, a);
+        psize[a] = union_size(a, a);
+    }
+}
+
 static void group(int maxpage)
 {
     static double g[MAXF][MAXF];
-    int marker, i, j, pic = 0;
+    int marker, second, i, j, pic = 0, every;
     long t;
 
     for (marker = 0; marker < nf && strcmp(name[marker], MARKER); ++marker) {
     }
-    for (t = 0; t < nt; ++t) {
-        pic += trace[t] == marker;
+    for (second = 0; second < nf && strcmp(name[second], MARKER_2);
+         ++second) {
     }
+    for (t = 0; t < nt; ++t) {
+        pic += trace[t] == marker || trace[t] == second;
+    }
+    every = pic / TURNS + 1;             /* a few hundred at a time */
+    pic /= every;
     words = pic / 64 + 1;
     for (i = 0; i < nf; ++i) {
         seen[i] = calloc((size_t)words, sizeof **seen);
         psize[i] = union_size(i, i);
     }
     for (t = 0, pic = 0; t < nt; ++t) {
-        seen[trace[t]][pic / 64] |= 1ull << pic % 64;
-        pic += trace[t] == marker;
+        if (pic / 640 % every == 0) {
+            j = pic / 640 / every * 640 + pic % 640;
+            if (j / 64 < words) {
+                seen[trace[t]][j / 64] |= 1ull << j % 64;
+            }
+        }
+        pic += trace[t] == marker || trace[t] == second;
     }
     for (i = 0; i < nf; ++i) {
         npics[i] = in_either(i, i);
@@ -178,30 +234,55 @@ static double cost_of(int b)
     return c;
 }
 
-/* What really gets loaded. */
-static double replay(long *loads)
+/* What really gets loaded, in all and by page. */
+static unsigned char *visit;
+static long nv, came[400];
+
+#define PIECE 4000              /* visits, for trying things out on a part */
+
+static double replay(long *loads, int part)
 {
-    static int in[400];
+    static int in[400], own[256];
     double bytes = 0;
     long t;
-    int k, last = -1;
+    int k;
 
-    memset(in, 0, sizeof in);
-    *loads = 0;
-    for (t = 0; t < nt; ++t) {
-        int b = bank[trace[t]];
+    if (!visit) {                       /* the pages in turn, only once */
+        int last = -1;
 
-        if (b == last) {
-            continue;
+        visit = malloc((size_t)nt + 1);
+        for (t = 0; t < nt; ++t) {
+            if (bank[trace[t]] != last) {
+                last = bank[trace[t]];
+                visit[nv++] = (unsigned char)last;
+            }
         }
-        last = b;
+    }
+    memset(in, 0, sizeof in);
+    memset(came, 0, sizeof came);
+    for (k = 0; k < 256; ++k) {
+        own[k] = 399;
+    }
+    *loads = 0;
+    for (t = 0; t < nv; ++t) {
+        int b = visit[t];
+
+        if (part > 1 && t % PIECE == 0) {
+            t += (long)PIECE * (t ? part - 1 : 0);
+            if (t >= nv) {
+                break;
+            }
+            b = visit[t];
+        }
         if (!in[b]) {
-            for (k = 0; k < nb; ++k) {
-                if (in[k] && overlap(b, k)) {
-                    in[k] = 0;
-                }
+            int end = at[b] + grains(b);
+
+            for (k = at[b]; k < end; ++k) {
+                in[own[k]] = 0;
+                own[k] = b;
             }
             in[b] = 1;
+            ++came[b];
             ++*loads;
             bytes += bsize[b];
         }
@@ -219,10 +300,61 @@ static double frand(void)
     return (double)(s >> 11) / 9007199254740992.0;
 }
 
+/* Move the pages that come in most somewhere else, one or two at a time, for
+ * better and at first now and then a little worse, going by the recording itself: a
+ * part of it for the most of the time. */
+static double refine(int window, int tries)
+{
+    static int best_at[MAXF];
+    double best, now, cost, full, temp;
+    long loads, was[400];
+    int i, b, k, old[2], who[2], n, part = (int)(nv / 250000) + 1;
+
+    replay(&loads, 1);
+    memcpy(best_at, at, sizeof best_at);
+    best = cost = replay(&loads, part) + (double)loads * LOAD_COST;
+    memcpy(was, came, sizeof was);
+    for (i = 0; i < tries; ++i) {
+        double sum = 0, pick;
+
+        temp = cost * 0.00005 * (1 - (double)i / tries) * (1 - (double)i / tries);
+        for (b = 0; b < nb; ++b) {
+            sum += (double)was[b] * bsize[b];
+        }
+        n = frand() < 0.5 ? 1 : 2;
+        for (k = 0; k < n; ++k) {
+            pick = frand() * sum;
+            for (b = 0; b < nb - 1 && pick >= (double)was[b] * bsize[b]; ++b) {
+                pick -= (double)was[b] * bsize[b];
+            }
+            who[k] = b;
+            old[k] = at[b];
+            at[b] = (int)(frand() * (window - grains(b) + 1));
+        }
+        now = replay(&loads, part) + (double)loads * LOAD_COST;
+        if (now <= cost || frand() < temp / (temp + (now - cost) * 3)) {
+            cost = now;
+            memcpy(was, came, sizeof was);
+            if (cost < best) {
+                best = cost;
+                memcpy(best_at, at, sizeof best_at);
+            }
+        } else {
+            while (k--) {
+                at[who[k]] = old[k];
+            }
+        }
+    }
+    memcpy(at, best_at, sizeof best_at);
+    full = replay(&loads, 1);
+    fprintf(stderr, "refined: %ld loads, %.0f bytes\n", loads, full);
+    return full + (double)loads * LOAD_COST;
+}
+
 int main(int argc, char **argv)
 {
     static char line[20000];
-    static int order[400], best_at[400], used[MAXF];
+    static int order[400], best_at[MAXF], used[MAXF];
     int window, maxpage, i, j, k, round;
     double best = 1e30;
     long t, loads;
@@ -274,6 +406,10 @@ int main(int argc, char **argv)
             }
         }
     }
+    for (i = 0; i < nf; ++i) {
+        psize[i] = bank[i] == i ? union_size(i, i) : 0;
+    }
+    crowd(maxpage, 238);
     for (i = 0; i < nf; ++i) {
         for (j = 0; j < nb && order[j] != bank[i]; ++j) {
         }
@@ -344,13 +480,17 @@ int main(int argc, char **argv)
                 at[b] = was;
             }
         }
-        bytes = replay(&loads);
+        bytes = replay(&loads, 1);
         fprintf(stderr, "try %d: %d pages, %ld loads, %.0f bytes\n", round, nb,
                 loads, bytes);
         if (bytes + loads * LOAD_COST < best) {
             best = bytes + loads * LOAD_COST;
             memcpy(best_at, at, sizeof best_at);
         }
+    }
+    memcpy(at, best_at, sizeof at);
+    if (refine(window, 30000) < best) {
+        memcpy(best_at, at, sizeof best_at);
     }
     f = fopen(argv[3], "w");
     for (j = 0; j < nb; ++j) {

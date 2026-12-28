@@ -7,14 +7,15 @@
 #include "duel.h"
 #include "gfx.h"
 #include "shell.h"
+#ifdef GW_C64                    /* which draws all but the words itself */
+#include "duel64.h"
+#endif
 
 #define FLOOR_Y    122           /* pane, where feet go                     */
 #define HORIZON    94
 #define BAR_W      88
 
 /* --- small tools ---------------------------------------------------------- */
-
-static int shake_x;
 
 static void rect(int x, int y, int w, int h, int color)
 {
@@ -34,11 +35,17 @@ static void middle(int y, const char *s, int color)
 static void title(int y, const char *s, const uint8_t *colors, int n)
 {
     int x = (BJ_PANE_W - 24 * (int)strlen(s)) / 2;
+#ifndef GW_C64
     static const uint8_t black[1] = { C_BLACK };
 
     gfx_text_big(PANE_X + x + 2, PANE_Y + y + 2, s, 3, black, 1);
+#endif
     gfx_text_big(PANE_X + x, PANE_Y + y, s, 3, colors, n);
 }
+
+#ifndef GW_C64
+
+static int shake_x;
 
 /* A line thick pixels wide. */
 static void line(int x0, int y0, int x1, int y1, int thick, int color)
@@ -66,6 +73,8 @@ static void line(int x0, int y0, int x1, int y1, int thick, int color)
     }
 }
 
+#endif
+
 /* --- poses ---------------------------------------------------------------- */
 
 /* Joints: forwards of the feet, and up from them. A is the near side. */
@@ -81,6 +90,7 @@ enum Pose {
     P_COUNT
 };
 
+#ifndef GW_C64                   /* there they are sprites: see duel_art.py */
 static const int8_t pose[P_COUNT][J_COUNT][2] = {
     /* idle */
     { {2,36}, {0,30}, {-1,18}, {6,23}, {12,28}, {3,22}, {9,25},
@@ -149,6 +159,8 @@ static const int8_t pose[P_COUNT][J_COUNT][2] = {
       {5,10}, {7,0}, {-5,9}, {-10,0} }
 };
 
+#endif
+
 static uint8_t pick_pose(const Fighter *f)
 {
     uint8_t start, live, rest, away = f->left ? BJ_IN_RIGHT : BJ_IN_LEFT;
@@ -156,7 +168,14 @@ static uint8_t pick_pose(const Fighter *f)
     duel_timing(f->move, &start, &live, &rest);
     switch (f->move) {
     case DM_WALK:
+#ifdef GW_C64                            /* nothing runs one into the next */
+        if (f->t / 4 & 1) {
+            return P_COUNT;
+        }
+        return f->t & 8 ? P_STEP2 : P_STEP1;
+#else
         return (uint8_t)(P_STEP1 + (f->t / 7 & 1));
+#endif
     case DM_CROUCH:
         return (uint8_t)(f->in & away ? P_DUCK : P_CROUCH);
     case DM_JUMP:
@@ -194,6 +213,8 @@ static uint8_t pick_pose(const Fighter *f)
         return du.ticks / 24 & 1 ? P_BREATH : P_IDLE;
     }
 }
+
+#ifndef GW_C64
 
 /* Where each joint is just now: it runs after the pose, so that one runs into
  * the next. In quarters of a pixel. */
@@ -662,11 +683,26 @@ static void sparks(const DuelView *v)
     }
 }
 
+#endif
+
 /* --- words ---------------------------------------------------------------- */
+
+/* The C64 keeps each line on a row of cells, so that no two share colours. */
+#ifdef GW_C64
+enum { CARD_TOP = 8, CARD_NEXT = 8, CARD_RULE = 27, CARD_MOVES = 32,
+       CARD_GAP = 8, CARD_FIRE = 8, CARD_NOTE = 16, CALL_Y = 48, OVER_Y = 48,
+       HALT_Y = 48, WAY_Y = 64, WAY_NEXT = 8 };
+#else
+enum { CARD_TOP = 0, CARD_NEXT = 9, CARD_RULE = 29, CARD_MOVES = 36,
+       CARD_GAP = 3, CARD_FIRE = 5, CARD_NOTE = 14, CALL_Y = 50, OVER_Y = 44,
+       HALT_Y = 58, WAY_Y = 72, WAY_NEXT = 11 };
+#endif
 
 static void foot(const DuelView *v)
 {
+#ifndef GW_C64
     rect(0, BJ_PANE_H - 17, BJ_PANE_W, 17, C_BLACK);
+#endif
     if (du.cross_warn) {
         middle(136, "SIGNAL_INVERT: HOLD ON", v->clock & 8 ? C_YELLOW
                                                           : C_LRED);
@@ -688,6 +724,9 @@ static void foot(const DuelView *v)
 
 static void card(const DuelView *v)
 {
+    static const uint8_t name_color[DS_COUNT] = {
+        C_ORANGE, C_LRED, C_LGREEN, C_YELLOW, C_WHITE
+    };
     static const char *const shot[BJ_ATK_COUNT] = {
         "PULSE_SHOT", "PIERCE_BEAM", "ARC_WAVE"
     };
@@ -710,34 +749,35 @@ static void card(const DuelView *v)
         { "AWAY TWICE", "CLOCK_SLIP", DU_HAS_SLIP, 1 }
     };
     char buf[28];
-    int i, y = 36;
+    int i, y = CARD_TOP + CARD_MOVES;
 
     snprintf(buf, sizeof buf, "%s, SEC %u SYS-OP", DUEL_NAME[du.cfg.style],
              du.cfg.sec % 100u);
-    middle(0, buf, looks[du.cfg.style].lit);
-    middle(9, DUEL_HABIT[du.cfg.style], C_WHITE);
-    middle(18, odds[v->odds % 3], odds_color[v->odds % 3]);
-    rect(0, 29, BJ_PANE_W, 1, C_DGREY);
-    for (i = 0; i < 9; ++i, y += 9) {
+    middle(CARD_TOP, buf, name_color[du.cfg.style]);
+    middle(CARD_TOP + CARD_NEXT, DUEL_HABIT[du.cfg.style], C_WHITE);
+    middle(CARD_TOP + 2 * CARD_NEXT, odds[v->odds % 3],
+           odds_color[v->odds % 3]);
+    rect(0, CARD_TOP + CARD_RULE, BJ_PANE_W, 1, C_DGREY);
+    for (i = 0; i < 9; ++i, y += CARD_NEXT) {
         int have = !row[i].kit || (du.cfg.kit & row[i].kit);
 
         if (i == 5) {
-            y += 3;
+            y += CARD_GAP;
         }
         text(0, y, row[i].keys, have ? C_LGREY : C_DGREY);
         text(112, y, row[i].what ? row[i].what
                                  : shot[du.cfg.program % BJ_ATK_COUNT],
              !have ? C_DGREY : row[i].special ? C_CYAN : C_WHITE);
     }
-    rect(0, y + 1, BJ_PANE_W, 1, C_DGREY);
+    rect(0, y + (CARD_FIRE + 1) / 2 - 2, BJ_PANE_W, 1, C_DGREY);
     if (v->clock & 32) {
-        middle(y + 5, du.cfg.autorun ? "FIRE: FIGHT  R: AUTORUN"
+        middle(y + CARD_FIRE, du.cfg.autorun ? "FIRE: FIGHT  R: AUTORUN"
                                      : "FIRE: FIGHT", C_LGREEN);
     }
     if (v->drill) {
-        middle(y + 14, "NOTHING HERE COUNTS", C_MGREY);
+        middle(y + CARD_NOTE, "NOTHING HERE COUNTS", C_MGREY);
     } else {
-        middle(y + 14, "LOSE, AND THE JOB IS OVER", C_LRED);
+        middle(y + CARD_NOTE, "LOSE, AND THE JOB IS OVER", C_LRED);
     }
 }
 
@@ -750,13 +790,13 @@ static void calls(const DuelView *v)
 
     if (du.intro > 18) {
         snprintf(buf, sizeof buf, "ROUND %u", (v->won + v->lost + 1) % 10u);
-        title(50, buf, ice, 3);
+        title(CALL_Y, buf, ice, 3);
     } else if (du.intro || du.ticks < 16) {
-        title(50, "FIGHT!", gold, 3);
+        title(CALL_Y, "FIGHT!", gold, 3);
     } else if (du.outro && du.outro < DU_OUTRO - 14) {
         int won = du.winner == DU_YOU;
 
-        title(44, du.clock ? "K.O." : "TIME", won ? gold : blood, 3);
+        title(OVER_Y, du.clock ? "K.O." : "TIME", won ? gold : blood, 3);
         middle(72, won ? "ROUND TO YOU" : "ROUND LOST",
                won ? C_LGREEN : C_LRED);
     }
@@ -771,16 +811,18 @@ static void halted(const DuelView *v)
     way[0] = "FIGHT ON";
     way[1] = v->drill ? "END TRAINING" : "PULL THE CREW OUT";
 
+#ifndef GW_C64
     rect(18, 52, BJ_PANE_W - 36, 46, C_LGREY);
     rect(19, 53, BJ_PANE_W - 38, 44, C_BLACK);
-    middle(58, "ON HOLD", C_YELLOW);
+#endif
+    middle(HALT_Y, "ON HOLD", C_YELLOW);
     for (i = 0; i < 2; ++i) {
         int on = v->halt == i + 1;
 
         if (on) {
-            text(24, 72 + i * 11, ">", C_WHITE);
+            text(24, WAY_Y + i * WAY_NEXT, ">", C_WHITE);
         }
-        text(36, 72 + i * 11, way[i], i ? on ? C_LRED : C_RED
+        text(40, WAY_Y + i * WAY_NEXT, way[i], i ? on ? C_LRED : C_RED
                                         : on ? C_LGREEN : C_GREEN);
     }
 }
@@ -789,6 +831,61 @@ int duel_view_way(int y)
 {
     return y >= 70 && y < 81 ? 1 : y >= 81 && y < 93 ? 2 : 0;
 }
+
+#ifdef GW_C64
+
+/* What would go across the middle, by number: calls() and halted(). */
+static uint8_t wanted_words(const DuelView *v)
+{
+    return v->halt ? 8 + v->halt
+         : du.intro > 18 ? 1 + v->won + v->lost
+         : du.intro || du.ticks < 16 ? 4
+         : du.outro && du.outro < DU_OUTRO - 14
+             ? 5 + (du.winner == DU_YOU) + (du.clock ? 2 : 0) : WORDS_NONE;
+}
+
+void duel_draw(const DuelView *v)
+{
+    uint8_t look[2], i;
+
+    duel64_load(du.cfg.style);
+    if (v->card) {
+        i = (uint8_t)(v->clock & 32);
+        gfx_mix(&du.cfg, sizeof du.cfg);
+        gfx_mix(&v->odds, 1);
+        gfx_mix(&v->halt, 1);
+        gfx_mix(&i, 1);
+        if (gfx_panel(PN_PANE)) {
+            if (v->halt) {
+                halted(v);
+            } else {
+                card(v);
+            }
+        }
+        return;
+    }
+    duel64_bars(v);
+    look[0] = (uint8_t)(du.cross_warn ? 1 : du.cross ? 2 : v->dry ? 3 : 4);
+    look[1] = (uint8_t)(du.running << 1 | (look[0] < 3 && v->clock & 8));
+    gfx_mix(look, 2);
+    if (gfx_panel(PN_FOOT)) {
+        foot(v);
+    }
+    if (duel64_place(v, wanted_words(v))) {
+        if (v->halt) {
+            halted(v);
+        } else {
+            calls(v);
+        }
+    }
+    look[0] = pick_pose(&du.f[DU_YOU]);
+    look[1] = pick_pose(&du.f[DU_SYSOP]);
+    /* whoever is hitting goes in front */
+    i = du.f[DU_YOU].move == DM_REEL || du.f[DU_YOU].move == DM_DOWN;
+    duel64_figures(v, look, i ? DU_SYSOP : DU_YOU);
+}
+
+#else
 
 void duel_draw(const DuelView *v)
 {
@@ -843,6 +940,8 @@ void duel_draw(const DuelView *v)
     settled = 1;
     gfx_noclip();
 }
+
+#endif
 
 static void spark(DuelView *v, uint8_t kind, int x, int y)
 {

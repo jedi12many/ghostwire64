@@ -25,7 +25,11 @@ $(C64)/tiles.c: c64_shell/tiles.txt c64_shell/bar.txt \
               c64_shell/tiles.py | $(C64)
 	python c64_shell/tiles.py $@
 
-$(C64)/ghostwire.prg: $(C64_SRCS) $(C64)/tiles.c | $(C64)
+# The poses are the PC's.
+$(C64)/duel.bin: c64_shell/duel_art.py pc_shell/duel_draw.c | $(C64)
+	python c64_shell/duel_art.py $@
+
+$(C64)/ghostwire.prg: $(C64_SRCS) $(C64)/tiles.c $(C64)/duel.bin | $(C64)
 	python c64_shell/pager.py build
 
 # The number of page files changes with the size of the game.
@@ -47,11 +51,13 @@ c64-fast: $(C64)/ghostwire.d81
 PROFILE  = -std=c99 -DGW_C64 -Icore -Ibit_jumper/core -Ipc_shell \
            -Ibit_jumper/pc_shell -Ic64_shell
 PLAYED   = $(wildcard core/*.c) pc_shell/hub_ui.c pc_shell/mission_ui.c \
-           pc_shell/mission_draw.c pc_shell/scene.c pc_shell/deaddrop.c \
+           pc_shell/mission_draw.c pc_shell/duel_draw.c pc_shell/scene.c \
+           pc_shell/deaddrop.c \
            pc_shell/garage.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \
            bit_jumper/core/bit_jumper_core.c bit_jumper/core/sid_audio.c \
-           bit_jumper/pc_shell/draw_pane.c c64_shell/draw64.c $(C64)/tiles.c
-c64-layout: $(C64)/tiles.c | $(C64)
+           bit_jumper/pc_shell/draw_pane.c c64_shell/draw64.c \
+           c64_shell/duel64.c $(C64)/tiles.c
+c64-layout: $(C64)/tiles.c $(C64)/duel.bin | $(C64)
 	$(CC) $(PROFILE) -O2 -c -o $(C64)/psave.o pc_shell/savefile.c
 	$(CC) $(PROFILE) -O0 -g -finstrument-functions -w -o $(C64)/profile.exe \
 	    c64_shell/profile.c $(PLAYED) $(C64)/psave.o

@@ -1101,33 +1101,6 @@ static void deck_tick(MissionUi *u, Campaign *c)
 
 /* --- the Sys-Op ----------------------------------------------------------- */
 
-#ifdef GW_C64
-
-/* Until the fight is over there too, a round of it is a run at the deck. */
-static void open_duel(MissionUi *u, Campaign *c)
-{
-    u->due = 0;
-    finish_playback(u, c);
-    open_deck(u, c, CMD_DUEL);
-}
-
-static void duel_key(MissionUi *u, int key, char ch)
-{
-    (void)u; (void)key; (void)ch;
-}
-
-static void duel_click(MissionUi *u, int px, int py)
-{
-    (void)u; (void)px; (void)py;
-}
-
-static void duel_tick(MissionUi *u, Campaign *c)
-{
-    (void)u; (void)c;
-}
-
-#else
-
 #define STICK (BJ_IN_UP | BJ_IN_DOWN | BJ_IN_LEFT | BJ_IN_RIGHT | BJ_IN_FIRE)
 
 static void open_duel(MissionUi *u, Campaign *c)
@@ -1156,7 +1129,11 @@ static void open_duel(MissionUi *u, Campaign *c)
     u->tapped = 0;
     if (first) {
         say(u, "%s IS ON THE LINE.", DUEL_NAME[cfg.style]);
+#ifdef GW_C64
+        say(u, "BEST OF THREE. RUN/STOP HOLDS IT.");
+#else
         say(u, "BEST OF THREE. ESC PUTS IT ON HOLD.");
+#endif
     }
 }
 
@@ -1274,8 +1251,6 @@ static void duel_tick(MissionUi *u, Campaign *c)
         end_round(u, c, du.winner == DU_YOU, du.ticks);
     }
 }
-
-#endif
 
 /* --- acting --------------------------------------------------------------- */
 
@@ -1697,49 +1672,70 @@ void mission_ui_click(MissionUi *u, Campaign *c, int x, int y)
 /* The turn on the cam: what happened in it one thing at a time, then the
  * next one. */
 static void play_turn(MissionUi *u, Campaign *c);
+static void van_frame(MissionUi *u, Campaign *c);
 
-void mission_ui_frame(MissionUi *u, Campaign *c, uint8_t held,
-                      uint8_t tapped)
+/* What goes on whether or not anyone is told of it: shots fade, people walk. */
+static void linger(MissionUi *u)
 {
-    int i;
+    uint8_t i;
 
-    ++u->sh.clock;
-    if (u->sh.ui.alert_ticks) {
-        --u->sh.ui.alert_ticks;
-    }
     for (i = 0; i < MU_FX; ++i) {
         if (u->fx[i].kind && ++u->fx[i].age >= u->fx[i].life) {
             u->fx[i].kind = FX_NONE;
         }
     }
+    walk(u);
+}
 
+/* In the dash, or up against the Sys-Op. */
+static void deck_frame(MissionUi *u, Campaign *c, uint8_t held,
+                       uint8_t tapped)
+{
+    if (u->deaf) {
+        u->deaf = 0;
+        tapped = 0;
+    }
+    u->held = held;
+    u->tapped |= tapped;
+    u->clock = (uint8_t)(u->clock + 5);          /* five steps in six frames */
+    if (u->clock >= 6) {
+        u->clock = (uint8_t)(u->clock - 6);
+        if (u->view == MV_DUEL) {
+            duel_tick(u, c);
+        } else {
+            deck_tick(u, c);
+        }
+    }
+}
+
+/* The parts are apart so that the C64 need not bring in the one it is not
+ * going to use. */
+void mission_ui_frame(MissionUi *u, Campaign *c, uint8_t held,
+                      uint8_t tapped)
+{
+    uint8_t deck = u->view == MV_HACK || u->view == MV_DUEL;
+
+    ++u->sh.clock;
+    if (u->sh.ui.alert_ticks) {
+        --u->sh.ui.alert_ticks;
+    }
 #ifdef GW_C64
     /* Nobody sees them move from the deck, so the C64 lets them wait. */
-    if (u->view != MV_HACK) {
-        walk(u);
+    if (!deck) {
+        linger(u);
     }
 #else
-    walk(u);
+    linger(u);
 #endif
-
-    if (u->view == MV_HACK || u->view == MV_DUEL) {
-        if (u->deaf) {
-            u->deaf = 0;
-            tapped = 0;
-        }
-        u->held = held;
-        u->tapped |= tapped;
-        u->clock = (uint8_t)(u->clock + 5);      /* five steps in six frames */
-        if (u->clock >= 6) {
-            u->clock = (uint8_t)(u->clock - 6);
-            if (u->view == MV_DUEL) {
-                duel_tick(u, c);
-            } else {
-                deck_tick(u, c);
-            }
-        }
-        return;
+    if (deck) {
+        deck_frame(u, c, held, tapped);
+    } else {
+        van_frame(u, c);
     }
+}
+
+static void van_frame(MissionUi *u, Campaign *c)
+{
     if (u->numb) {
         --u->numb;
     }

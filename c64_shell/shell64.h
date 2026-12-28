@@ -21,6 +21,8 @@ uint8_t is_pal(void);
 uint8_t reu_size_ok(void);
 void reu_get(void *to, unsigned page, unsigned len);   /* page: 256 bytes  */
 void reu_put(const void *from, unsigned page, unsigned len);
+extern uint8_t reu_at;                 /* how far into the page: 0 but for a
+                                        * moment                            */
 void show(void);                       /* the picture drawn goes on screen  */
 
 /* disk.s: nothing given to these may be above $E000 */
@@ -41,6 +43,8 @@ extern uint8_t body_on, body_x, body_y;
  * (every dot is two by two). show() puts them up. x and y are the picture's. */
 #define SPRITES 8
 extern uint8_t spr_on, spr_hi, spr_big;
+extern uint8_t spr_multi;              /* three colours each, and wide dots */
+void spr_show(void);                   /* at once, before the next show()   */
 extern uint8_t spr_x[SPRITES], spr_y[SPRITES], spr_ink[SPRITES];
 extern uint8_t spr_key[SPRITES];       /* what is in it, for who drew it    */
 extern uint8_t spr_bar[SPRITES];
@@ -52,6 +56,7 @@ void spr_off(void);                    /* all gone, and nothing is in them  */
 
 /* gfx64.s */
 extern uint8_t gfx_sum[4];
+extern uint8_t gfx_drawn;              /* anything since the last show()    */
 extern uint8_t gfx_polite;             /* leave cells of two colours alone  */
 extern uint8_t blk_col, blk_row, blk_cols, blk_rows;
 extern unsigned blk_page;              /* where in the REU, by 256 bytes    */
@@ -60,6 +65,13 @@ void gfx_block(uint8_t way);           /* a piece of the picture: 0 to the
 void gfx_fill(const uint8_t *tile, uint8_t colors);
 extern uint8_t gfx_now;                /* the layout; 0 to start afresh     */
 extern const uint8_t chunk_count;      /* how many 16K the pages take up    */
+/* After those come the pictures that draw64.c keeps. pager.py sees that it all
+ * fits. The fight takes the first 75 pages of them, the title's city, for its
+ * own: 1 if they still are, 0 if the city has been back. */
+#define KEPT_AT    ((unsigned)chunk_count << 6)
+uint8_t gfx_borrow_city(void);
+void gfx_recall_rows(int id, uint8_t from, uint8_t rows);
+extern const unsigned duel_page;       /* what duel_art.py made             */
 void gfx_cell_put(int col, int row, const uint8_t *bits, uint8_t colors);
 
 #endif
