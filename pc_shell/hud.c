@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "gfx.h"
+#include "ui_keys.h"
 #include "ui_state.h"
 
 /* The C64 has two colours to an 8x8 cell. There each button has cells of its
@@ -207,16 +208,16 @@ void hud_rail(const Campaign *c, const uint8_t *hp, int marked)
 }
 
 void hud_tabs(const char *const key[HUD_TABS],
-              const char *const label[HUD_TABS], int active)
+              const char *const label[HUD_TABS], int active, uint8_t at)
 {
     int i;
 
     for (i = 0; i < HUD_TABS; ++i) {
         int x = HUD_RAIL_X + (i & 1) * 48, y = TAB_Y + (i / 2) * TAB_STEP;
-        int on = i == active;
+        int on = i == active || i + 1 == at;
 
-        if (on) {
-            gfx_rect(x + 1, y, 46, 23, C_YELLOW);
+        if (on) {                            /* the cursor is as in a list */
+            gfx_rect(x + 1, y, 46, 23, i + 1 == at ? C_LBLUE : C_YELLOW);
         } else {
             hud_box(x + 1, y, 46, 23, TAB_EDGE);
         }
@@ -225,6 +226,24 @@ void hud_tabs(const char *const key[HUD_TABS],
         gfx_text(x + 24 - (int)strlen(label[i]) * 4, y + 13, label[i],
                  on ? C_BLACK : C_CYAN);
     }
+}
+
+uint8_t hud_tab_step(uint8_t at, int key)
+{
+    uint8_t i = (uint8_t)(at - 1);
+
+    switch (key) {
+    case UI_UP:    i &= 1; break;
+    case UI_DOWN:  i |= 2; break;
+    case UI_RIGHT: i |= 1; break;
+    default:
+        if (!(i & 1)) {
+            return 0;
+        }
+        --i;
+        break;
+    }
+    return (uint8_t)(i + 1);
 }
 
 int hud_rail_hit(int x, int y)

@@ -9,7 +9,8 @@
  * An upload holds its RAM, takes a turn or two to arrive and then rolls
  * 1d20 + deck + what the curbside scout earned. RAM trickles back each turn.
  * A turn is: uploads land, the netrunner's order, the mercs, a turned turret,
- * the defenders.
+ * the defenders. mission_turn() plays all of it. With mission_open_turn(),
+ * mission_order() and mission_close_turn() the player does the mercs' part.
  */
 #ifndef MISSION_H
 #define MISSION_H
@@ -26,6 +27,12 @@
 #define MIS_EVENTS  64
 #define MIS_ROOMS   4                 /* the most a job has                 */
 #define MIS_NONE    0xFF
+
+/* Whether the crew can be given orders. The comparison with the PC has no room
+ * for it. */
+#ifndef GW_NO_ORDERS
+#define MIS_ORDERS
+#endif
 
 /* Everybody with a place on the floor: the crew by seat, then the captive,
  * then the defenders. */
@@ -160,9 +167,12 @@ enum MisEventType {
     EV_STUCK,            /* seat a, or MIS_NONE, failed to open it        */
     EV_HIDE,             /* seat a is badly hurt and takes cover          */
     EV_PATCH,            /* the medic sees to seat b, up to v HP          */
-    EV_CYBER             /* seat a's enum Cyberware b does its work: v is
+    EV_CYBER,            /* seat a's enum Cyberware b does its work: v is
                           * the HP a second heart leaves them with, or the
                           * foe arm blades cut for MIS_BLADE_DMG          */
+    EV_THROW,            /* seat a throws ORD_FRAG or ORD_EMP v at cell b */
+    EV_BLAST,            /* and it does v to body a (MIS_BODIES: turret)  */
+    EV_DOWN              /* seat a keeps their head down, as told         */
 };
 
 typedef struct {
@@ -234,6 +244,11 @@ typedef struct {
     uint8_t revives;     /* the medic's, left                               */
     uint8_t hiding;      /* bit n: seat n is badly hurt and keeping down    */
     uint8_t frags;       /* in the heavy's pack                             */
+#ifdef MIS_ORDERS
+    uint8_t open;        /* a turn is under way, and the crew in our hands  */
+    uint8_t moved;       /* bit n: seat n has moved in it...                */
+    uint8_t acted;       /* ...and has done all they can                    */
+#endif
     uint8_t cyber[CAM_SQUAD_MAX];        /* bit n: CYB_n, for this job      */
     uint8_t hearts;      /* bit n: seat n's second heart is still to beat   */
     uint8_t vip_hp;
@@ -295,6 +310,60 @@ uint8_t mission_hack_time(const Mission *m, uint8_t action, uint8_t target);
 uint8_t mission_hack_odds(const Mission *m, const Campaign *c);  /* percent */
 void mission_turn(Mission *m, Campaign *c, uint8_t action);
 void mission_next_room(Mission *m, Campaign *c);
+
+#ifdef MIS_ORDERS
+/* --- giving the orders ---------------------------------------------------- */
+/* What a merc can be told: to move, once a turn and first, and then one of the
+ * others, which ends their part in it. */
+enum MisOrder {
+    ORD_MOVE = 0,        /* where = a cell                                  */
+    ORD_SHOOT,           /* a foe slot, or MIS_TGT_TURRET                   */
+    ORD_FRAG,            /* a cell                                          */
+    ORD_EMP,             /* a cell                                          */
+    ORD_KEEP_DOWN,       /* MIS_HUNKER_BONUS until their next turn          */
+    ORD_DECIDE,          /* what they would do left to themselves           */
+    ORD_COUNT
+};
+#define MIS_MOVE    2    /* cells                                           */
+#define MIS_THROW   5    /* how far, to somewhere in sight                  */
+#define MIS_BLAST   1    /* and how far from there it reaches, all round    */
+
+/* A turn: action is the netrunner's, as for mission_turn(). Then the orders,
+ * in any order; whoever got none by the end of it decides for themselves.
+ * Each of these leaves what came of it in m->event. */
+void mission_open_turn(Mission *m, Campaign *c, uint8_t action);
+uint8_t mission_order(Mission *m, Campaign *c, uint8_t seat, uint8_t order,
+                      uint8_t where);            /* 1 if it could be done   */
+void mission_close_turn(Mission *m, Campaign *c);
+
+/* Nobody and nothing left to fight, whatever orders are still to give. */
+uint8_t mission_room_quiet(const Mission *m);
+/* Whether a merc still has this open to them, somewhere or other, in this turn
+ * or if it is over in the next. */
+uint8_t mission_can_order(const Mission *m, const Campaign *c, uint8_t seat,
+                          uint8_t order);
+/* Frags or EMPs within a merc's reach. */
+uint8_t mission_throws(const Mission *m, const Campaign *c, uint8_t seat,
+                       uint8_t order);
+uint8_t mission_in_sight(const Mission *m, uint8_t seat, uint8_t target);
+/* The chance in a hundred of hitting it, and what that would do. */
+uint8_t mission_shot(const Mission *m, const Campaign *c, uint8_t seat,
+                     uint8_t target, uint8_t *dmg);
+/* The steps to every cell a merc can move to, and FIELD_NONE for the rest. */
+void mission_reach(const Mission *m, const Campaign *c, uint8_t seat,
+                   uint8_t *steps);
+uint8_t mission_can_throw(const Mission *m, uint8_t seat, uint8_t cell);
+/* Bit n: body n is hurt by one of these landing there, friend or foe.
+ * Bit MIS_BODIES is the turret. */
+uint16_t mission_caught(const Mission *m, const Campaign *c, uint8_t order,
+                        uint8_t cell);
+/* What they would pick themselves: a target, or MIS_NONE; a cell to go to;
+ * and one to throw at, or MIS_NONE if it would do no good. */
+uint8_t mission_best_shot(const Mission *m, const Campaign *c, uint8_t seat);
+uint8_t mission_best_move(const Mission *m, const Campaign *c, uint8_t seat);
+uint8_t mission_best_throw(const Mission *m, const Campaign *c, uint8_t seat,
+                           uint8_t order);
+#endif
 
 /* --- the Sys-Op ----------------------------------------------------------- */
 /* Who a job's last room has at the console: 1 + enum DuelStyle, or 0. story

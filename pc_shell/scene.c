@@ -1157,8 +1157,11 @@ void scene_front(uint8_t place, unsigned clock)
             if (y >= TOP + SCENE_TALL) {
                 y -= SCENE_TALL;
             }
-            px(x, y, C_LBLUE);
-            px(x - 1, y + 2, C_LBLUE);
+            /* Not px(): on the C64 it is on another page, to copy in. */
+            gfx_rect(PANE_X + x, PANE_Y + y, 1, 1, C_LBLUE);
+            if (x && y + 2 < BOT) {
+                gfx_rect(PANE_X + x - 1, PANE_Y + y + 2, 1, 1, C_LBLUE);
+            }
         }
     } else if (place == PLACE_ROOF) {                  /* wind */
         for (i = 0; i < 6; ++i) {

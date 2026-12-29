@@ -18,12 +18,12 @@ the C64's account:** build what it should have, and carry it over.
 
 ## What each machine offers
 
-From web searches on 2026-12-25. None of it has been tried on hardware.
+From web searches on 2026-12-25. Only the C64 Ultimate has been tried.
 
 | Machine | REU | Turbo | Can it run this build? |
 | :--- | :--- | :--- | :--- |
-| C64 Ultimate | Up to 16 MB | Up to 64 MHz | It should; this is what it is built for |
-| TeensyROM+ | 512 KB | None | It should, slowly |
+| C64 Ultimate | Up to 16 MB | Up to 64 MHz | Yes; this is what it is built for |
+| TeensyROM+ | 512 KB | None | No longer: since the crew orders it takes 1 MB. The fight and the dash have a stock version |
 | Kung Fu Flash 2 | 1 MB | None | It should, slowly, from the disk image. It has no REU while it runs a `.crt` |
 | SD2IEC | None | None | Only as the drive beside a REU |
 
@@ -60,10 +60,12 @@ Where the C64 has to differ, the shared code says `#ifdef GW_C64`.
 
 ## Pages of code
 
-The compiled game is about 362K, far more than a C64 holds, so it is cut into
-239 pages that live in the REU. There can be no more than 255. A call to another page goes through `farcall` in
-`start.s`, which copies the page in if it is not there. Each page always goes to
-the same address in the window. `pager.py` checks at build time the things that
+The compiled game is about 386K, far more than a C64 holds, so it is cut into
+239 pages that live in the REU. There can be no more than 255. A call to another
+page goes through `farcall` in `start.s`, which copies the page in if it is not
+there. Where each one lies, where it goes and how long it is are in the REU too,
+8 bytes a page from address 256: that table took 1,170 bytes of main memory. Each
+page always goes to the same address in the window. `pager.py` checks at build time the things that
 would break this, such as a pointer to a constant on another page.
 
 Pages that are used together have to fit in the window together, or the machine
@@ -74,9 +76,13 @@ rethink the rest.
 
 Copying is what costs the most in a fight, so the functions it needs are kept
 small: what is used now and then is a function of its own, and stays away until
-it is wanted. The recording plays every Sys-Op four times over for the same
+it is wanted. The recording plays every Sys-Op eight times over for the same
 reason, and Backdoor Dash twelve times, to the end and with all that can happen in
 it. When it only played short ones, the dash spent a third of its time copying.
+
+It also gives the crew orders in half of its jobs, and fights in every kind of
+room about as often. To compare two layouts, time them in the same room: the Back
+Alley, with its rain, is slower than the others.
 
 ## Memory
 
@@ -93,9 +99,11 @@ it. When it only played short ones, the dash spent a third of its time copying.
 | `$C000` | Bitmap being drawn, under the I/O |
 | `$E000` | Variables, under the KERNAL |
 
-Of the REU, 362K is pages, 63K is the pictures for the fight and the dash, and about 65K is
-kept pictures. That is nearly all of 512K: the build stops when it no longer
-fits.
+Of the REU, 386K is pages, 63K is the pictures for the fight and the dash, and
+about 65K is kept pictures. Together that is just over 512K, so the game asks for
+1 MB and the build stops when that is full. Main memory has about 800 bytes left,
+and every function called from another page takes 6 of them. The cartridge has 2 of
+its 64 banks left.
 
 cc65 is told to keep local variables at fixed addresses, which is quicker.
 `pager.py` lets functions that can never be running at the same time use the same
@@ -222,6 +230,33 @@ Faster rules help every version. The trial has no saves, story or side panel. Th
 other screens would each need the same treatment, and the code pages would have
 to run from the cartridge. It has not been tried on a real C64.
 
+## Giving the crew orders
+
+The same rules and menus as on the PC. `make check6502` plays eight jobs with every
+kind of order on both processors and compares each step (`tests/trace_orders.c`).
+What is drawn differently:
+
+- Lit spaces are a pattern of dots, so that the floor under them still shows.
+- Whoever is up is white, and whoever is done is grey, since names are sprites.
+- Those a throw would catch blink: yellow for them, red for ours.
+- No dots on the other spaces a throw could reach: they turned the cars grey.
+- An EMP is one ring, not nine.
+- Settings that change in a fight are saved after the job, not at once, so that
+  the fight does not wait for the disk.
+
+Pictures a second in VICE at 20 MHz, on 2026-12-29. The Ultimate's processor is
+three times as fast, but its REU may not be.
+
+| | Motor pool | Back alley |
+| :--- | :--- | :--- |
+| A fight on auto, paused | 40 | 30 |
+| The same, running | 26 | 20 |
+| The orders menu | 20 to 27 | 28 |
+| Picking a space to move to | 22 to 27 | 27 |
+
+Aiming a throw is 18 to 23 in the motor pool, and an explosion about 10. The Sys-Op
+fight is 64 to 86.
+
 ## Checked, and not
 
 Checked in VICE on both machines: loading, making a netrunner, the dash, fights,
@@ -232,9 +267,9 @@ from Training.
 
 Not checked:
 
-- Any real hardware: the Ultimate's turbo register, its SD card, a real
-  keyboard, NTSC.
-- Rooms after the second, the after-action ledger, and buying and selling.
+- The crew orders on real hardware. (The rest has been played on a C64 Ultimate,
+  from the cartridge.)
+- NTSC.
 
 ## Left to do
 

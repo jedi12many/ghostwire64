@@ -48,6 +48,8 @@ typedef struct {
     uint8_t cursor[SCR_COUNT];
     uint8_t scroll;
     uint8_t confirm;         /* row action waiting for a second press       */
+    uint8_t panel;           /* the cursor is on this tab, from 1, not the
+                              * list: how a joystick gets to them           */
     uint8_t prepping;        /* back from a shop returns to SCR_PREP        */
 
     /* what the current screen is about */
@@ -76,6 +78,9 @@ typedef struct {
     uint8_t border;          /* a Commodore border round the picture        */
     uint8_t window;          /* pixels to a pixel: WINDOW_MIN..WINDOW_MAX   */
     uint8_t speed;           /* the mission clock, kept from job to job     */
+#ifdef MIS_ORDERS
+    uint8_t lead;            /* and whether the player runs the crew        */
+#endif
     uint16_t best[DIFF_COUNT];   /* fewest days to win on each; 0 = not yet */
 
     /* what the title screen shows about the saved game */

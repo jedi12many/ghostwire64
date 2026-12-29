@@ -195,7 +195,7 @@ void load_pages(void)
     }
     picture_on();
     if (!reu_size_ok()) {
-        stop("THIS NEEDS A 512K REU OR LARGER.");
+        stop("THIS NEEDS A 1MB REU OR LARGER.");
     }
     reu_get(mark, 0, 8);
     if (!memcmp(mark, stamp, 8)) {

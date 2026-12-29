@@ -900,6 +900,279 @@ static void test_the_hud(void)
     sit_it_out();
 }
 
+/* Until it is somebody's turn again, or the fight is over. */
+static void told(void)
+{
+    MissionUi *u = &app.mission;
+    int i;
+
+    for (i = 0; i < 6000 && u->m.phase == MIS_COMBAT &&
+                !mission_duel_due(&u->m) &&
+                (mission_ui_playing(u) || mission_room_quiet(&u->m)); ++i) {
+        frames(1);
+    }
+    CHECK(i < 6000);
+    frames(1);
+}
+
+static void click_cell(int cell)
+{
+    hub_ui_click(&app, PANE_X + SCENE_CELL_X(cell),
+                 PANE_Y + SCENE_CELL_Y(cell));
+}
+
+/* Taking the crew over: the menus, the cam, and handing it back. */
+static void test_the_orders(void)
+{
+    MissionUi *u = &app.mission;
+    int i, x, y, turn, hp, n;
+    uint8_t seat, from, spot;
+
+    remove(SAVE ".cfg");
+    roll_out(14);
+    app.c.deck.roms |= (1u << ROM_OPTIC_GLITCH) | (1u << ROM_SERVO_LOCK);
+    app.c.items[ITEM_FRAG] = app.c.items[ITEM_EMP] = 2;
+    go_in();
+    CHECK(!u->lead && u->m.phase == MIS_COMBAT);     /* on auto to begin with */
+    CHECK(choose("GIVE THE ORDERS"));
+    CHECK(u->lead && app.lead && mission_ui_leading(u));
+    CHECK(strstr(hub_ui_selected(&app), "SHOOT") ||
+          strstr(hub_ui_selected(&app), "MOVE"));
+
+    /* no clock */
+    frames(3000);
+    CHECK(u->m.turn == 0 && !u->m.open);
+    press('p');
+    frames(1000);
+    CHECK(u->m.turn == 0);
+
+    /* left and right: the crew, then the deck, and back to who it was */
+    seat = u->seat;
+    key(UI_RIGHT);
+    CHECK(u->seat != seat && !u->deck);
+    key(UI_LEFT);
+    CHECK(u->seat == seat);
+    key(UI_LEFT);
+    CHECK(u->deck && u->seat == seat);
+    hub_ui_draw(&app);
+    key(UI_BACK);
+    CHECK(!u->deck && u->seat == seat);
+    CHECK(strstr(hub_ui_selected(&app), "YOUR DECK"));
+
+    /* a hack from there lands before anybody moves */
+    key(UI_OK);
+    n = u->m.ram;
+    CHECK(choose("SERVO_LOCK") || choose("OPTIC_GLITCH"));
+    CHECK(u->m.ram < n && strstr(hub_ui_selected(&app), "BACK"));
+    key(UI_OK);
+
+    /* moving, with a change of mind first */
+    CHECK(choose("MOVE"));
+    CHECK(u->m.open && u->m.turn == 1 && !u->m.up[0].action);
+    told();
+    CHECK(u->pick == PICK_MOVE && u->lit[u->spot]);
+    hub_ui_draw(&app);
+    key(UI_BACK);
+    CHECK(!u->pick && !u->m.moved);
+    CHECK(choose("MOVE"));
+    from = u->m.at[u->seat];
+    spot = u->spot;
+    for (i = 0; i < 40 && u->spot == from; ++i) {
+        key(i % 3 ? UI_RIGHT : UI_DOWN);
+    }
+    for (i = 0; i < 40; ++i) {                   /* never off the lit ones */
+        key(UI_UP + i * 7 % 4);
+        CHECK(u->lit[u->spot]);
+    }
+    (void)spot;
+    for (i = 0; i < FIELD_CELLS && (!u->lit[i] || i == from); ++i) {
+    }
+    CHECK(i < FIELD_CELLS);
+    if (u->spot != i) {
+        click_cell(i);
+        CHECK(u->spot == i && !u->m.moved);      /* once to pick it */
+    }
+    click_cell(i);
+    CHECK(u->m.at[seat] == i && u->m.moved == 1 << seat);
+    told();
+    CHECK(u->seat == seat);                      /* and still their turn */
+    CHECK(!choose_quietly("MOVE HERE"));
+
+    /* one of them after another, and then the others */
+    turn = u->m.turn;
+    CHECK(choose("KEEP DOWN"));
+    told();
+    CHECK(u->seat != seat && u->m.acted == 1 << seat);
+    for (i = 0; i < CAM_SQUAD_MAX && u->m.turn == turn && u->m.open; ++i) {
+        CHECK(choose("LET THEM DECIDE"));
+        hub_ui_draw(&app);
+        told();
+        hub_ui_draw(&app);
+    }
+    CHECK(u->m.turn == turn && !u->m.open);
+
+    /* shooting, at whoever is clicked on */
+    if (u->m.phase == MIS_COMBAT) {
+        for (i = 0; i < MIS_FOES; ++i) {
+            u->m.foe[i].hp = u->foe_hp[i] = i ? 0 : 200;
+        }
+        u->m.foe[0].max_hp = 200;
+        u->m.turret_hp = u->turret_hp = 0;
+        memset(u->m.ground, 0, sizeof u->m.ground);
+        u->m.at[MIS_BODY_FOE] = u->at[MIS_BODY_FOE] = FIELD_CELL(7, 1);
+        for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+            u->m.at[i] = u->at[i] = FIELD_CELL(3, i + 1);
+        }
+        frames(200);
+        mission_ui_spot(u, WHO_FOE, &x, &y);
+        hub_ui_click(&app, PANE_X + x, PANE_Y + y);
+        CHECK(u->pick == PICK_SHOT && u->target == 0);
+        hub_ui_draw(&app);
+        CHECK(strstr(hub_ui_selected(&app), "FIRE"));
+        hub_ui_click(&app, PANE_X + x, PANE_Y + y);
+        CHECK(!u->pick && u->m.acted);
+        CHECK(strstr(hub_ui_selected(&app), "SKIP"));
+        key(UI_OK);
+        frames(20);
+        CHECK(!mission_ui_playing(u));
+
+        /* a throw: snapped to them, moved, swapped, and with one of ours
+         * too close it wants telling twice */
+        CHECK(choose("THROW"));
+        CHECK(u->pick == PICK_FRAG || u->pick == PICK_EMP);
+        if (u->pick == PICK_EMP) {
+            key(UI_NEXT_TAB);
+        }
+        CHECK(u->pick == PICK_FRAG);
+        CHECK(mission_ui_caught(u, &app.c) == 1u << MIS_BODY_FOE);
+        hub_ui_draw(&app);
+        key(UI_NEXT_TAB);
+        CHECK(u->pick == PICK_EMP);
+        key(UI_NEXT_TAB);
+        n = app.c.items[ITEM_FRAG] + u->m.frags;
+        u->spot = u->m.at[u->seat];
+        CHECK(mission_ui_caught(u, &app.c) & (1u << u->seat));
+        hub_ui_draw(&app);
+        key(UI_OK);
+        CHECK(app.c.items[ITEM_FRAG] + u->m.frags == n && u->confirm);
+        hub_ui_draw(&app);
+        key(UI_RIGHT);
+        CHECK(!u->confirm);
+        u->spot = FIELD_CELL(7, 1);
+        hp = u->m.foe[0].hp;
+        key(UI_OK);
+        CHECK(app.c.items[ITEM_FRAG] + u->m.frags == n - 1 &&
+              u->m.foe[0].hp < hp);
+        CHECK(u->foe_hp[0] == hp);               /* not seen yet */
+        frames(2);
+        hub_ui_draw(&app);
+        told();
+        CHECK(u->foe_hp[0] < hp);
+    }
+
+    /* another page holds everything, and the list has arrows to click */
+    press('m');
+    turn = u->m.turn;
+    frames(2000);
+    CHECK(u->m.turn == turn);
+    press('v');
+    if (u->count > MU_ROWS) {
+        hub_ui_draw(&app);
+        u->chosen = u->cmd[0];
+        mission_ui_commands(u, &app.c);
+        hub_ui_draw(&app);
+        i = u->cursor;
+        hub_ui_click(&app, PANE_X + BJ_PANE_W - 4, PANE_Y + 112 + 4 * 8 + 3);
+        CHECK(u->cursor > i);
+    }
+
+    /* back to auto in the middle of a turn: the rest look after themselves */
+    press('o');
+    CHECK(!u->lead && !u->m.open && !app.lead);
+    CHECK(!u->paused);
+    turn = u->m.turn;
+    frames(1500);
+    CHECK(u->m.turn > turn || u->m.phase != MIS_COMBAT);
+    if (u->m.phase == MIS_COMBAT) {
+        press('p');
+    }
+    sit_it_out();
+
+    /* It stays as they left it, for the next job and the next evening. */
+    roll_out(15);
+    app.lead = 1;
+    go_in();
+    CHECK(u->lead && mission_ui_leading(u));
+    press('o');
+    press('o');
+    CHECK(app.lead);
+    app.lead = 0;
+}
+
+/* Whole jobs with the orders given through the menus: whatever is on top, or
+ * something from further down. */
+static void test_leading(void)
+{
+    MissionUi *u = &app.mission;
+    int job, i, guard, won = 0, seen[CMD_SKIP + 1];
+    uint16_t dice = 77;
+
+    memset(seen, 0, sizeof seen);
+    for (job = 0; job < 12; ++job) {
+        roll_out((uint16_t)(40 + job));
+        app.lead = 1;
+        app.c.items[ITEM_FRAG] = app.c.items[ITEM_EMP] = 3;
+        go_in();
+        for (guard = 0; guard < 6000 && (u->m.phase == MIS_COMBAT ||
+                                         u->m.phase == MIS_CLEARED); ++guard) {
+            if (mission_duel_due(&u->m) || u->view == MV_DUEL) {
+                u->m.sysop = 0;                 /* not what is being tried */
+                u->view = MV_MENU;
+            }
+            if (u->m.phase == MIS_CLEARED) {
+                CHECK(choose("PUSH ON"));
+                CHECK(mission_ui_leading(u) || mission_duel_due(&u->m));
+                continue;
+            }
+            told();
+            if (u->m.phase != MIS_COMBAT || mission_duel_due(&u->m)) {
+                continue;
+            }
+            hub_ui_draw(&app);
+            CHECK(u->count && u->cursor < u->count);
+            for (i = 0; i < u->count; ++i) {
+                CHECK(strlen(u->label[i]) < MU_COLS);
+            }
+            dice = (uint16_t)(dice * 25173u + 13849u);
+            for (i = (dice >> 8) % 4; i > 0; --i) {
+                key(dice >> i & 1 ? UI_DOWN : dice >> (i + 4) & 1 ? UI_UP
+                                                             : UI_RIGHT);
+            }
+            hub_ui_selected(&app);
+            if (u->chosen == DO_ABORT || u->chosen == CMD_LEAD) {
+                key(UI_UP);
+                continue;
+            }
+            ++seen[u->chosen];
+            if (u->pick && (u->dim[u->cursor] || (dice >> 4) % 8 == 0)) {
+                ++seen[CMD_BACK];               /* somewhere useless */
+                key(UI_BACK);
+                CHECK(!u->pick);
+                continue;
+            }
+            key(UI_OK);
+        }
+        CHECK(guard < 6000);
+        won += u->m.phase == MIS_WON;
+        app.lead = app.mission.lead = 0;
+        sit_it_out();
+    }
+    CHECK(won > 0);
+    CHECK(seen[CMD_SHOOT] && seen[CMD_MOVE] && seen[CMD_THROW] &&
+          seen[CMD_DOWN] && seen[CMD_DECIDE] && seen[CMD_DECK] &&
+          seen[CMD_DO] && seen[CMD_BACK]);
+}
+
 /* The stick is live. */
 static void x_walks(void)
 {
@@ -1179,7 +1452,13 @@ static void test_options(void)
     hub_ui_draw(&app);
     hub_ui_init(&app, SAVE, 7);
     CHECK(app.curve && app.border && app.window == WINDOW_MAX &&
-          app.scanlines == SCAN_OFF && app.speed == 3);
+          app.scanlines == SCAN_OFF && app.speed == 3 && !app.lead);
+    app.lead = 1;
+    CHECK(choose("OPTIONS"));
+    CHECK(choose("BORDER"));
+    CHECK(choose("BORDER"));
+    hub_ui_init(&app, SAVE, 7);
+    CHECK(app.lead == 1 && app.border && app.speed == 3);
     hub_ui_next_window(&app);                 /* F2 */
     CHECK(app.window == WINDOW_MIN);
     CHECK(hub_ui_border(&app) == C_LBLUE);
@@ -1277,6 +1556,104 @@ static void test_pad(void)
     CHECK(app.mission.page == 1);
     key(UI_PREV_TAB);
     CHECK(app.mission.page == 0);
+}
+
+/* All of it with a stick and one button: right goes on from the list to the
+ * buttons beside it. */
+static void test_stick(void)
+{
+    static const uint8_t screen[4] = {
+        SCR_PREP, SCR_SHOPS, SCR_CREW, SCR_PHONE
+    };
+    static const uint8_t view[4] = {
+        UI_MODE_DOSSIER, UI_MODE_HACK, UI_MODE_MAP, UI_MODE_CAM
+    };
+    static uint8_t list[SCREEN_W * SCREEN_H];
+    MissionUi *u = &app.mission;
+    uint8_t row;
+    int i, t;
+
+    roll_out(11);
+    for (i = 0; i < 4; ++i) {
+        row = app.cursor[app.screen];
+        hub_ui_draw(&app);
+        memcpy(list, gfx_fb, sizeof list);
+        key(UI_RIGHT);
+        CHECK(app.panel == 1 && app.cursor[app.screen] == row);
+        CHECK(memcmp(list, gfx_fb, sizeof list));
+        key(UI_UP);                              /* nowhere to go */
+        CHECK(app.panel == 1);
+        key(UI_LEFT);                            /* and back, as it was */
+        CHECK(!app.panel && !memcmp(list, gfx_fb, sizeof list));
+        key(UI_RIGHT);
+        if (i & 1) {
+            key(UI_RIGHT);
+        }
+        if (i & 2) {
+            key(UI_DOWN);
+        }
+        CHECK(app.panel == i + 1);
+        key(UI_OK);
+        CHECK(!app.panel && app.screen == screen[i]);
+    }
+    key(UI_RIGHT);
+    key(UI_BACK);                                /* off it, not off the page */
+    CHECK(!app.panel && app.screen == SCR_PHONE);
+    key(UI_RIGHT);
+    press('m');                                  /* the letters still work */
+    CHECK(!app.panel && app.screen == SCR_SHOPS);
+
+    /* A row with a value on it keeps left and right for that. */
+    CHECK(choose("MARKET"));
+    CHECK(choose("WEAPONS"));
+    CHECK(choose_quietly("CONDITION"));
+    i = app.cond;
+    key(UI_RIGHT);
+    CHECK(app.cond != i && !app.panel);
+
+    /* On a job, right goes through the targets first. */
+    roll_out(11);
+    go_in();
+    CHECK(u->m.phase == MIS_COMBAT && u->tab == UI_MODE_CAM);
+    for (i = 0; i < 4; ++i) {
+        for (t = 0; t < 8 && !u->panel; ++t) {
+            row = u->target;
+            key(UI_RIGHT);
+            CHECK(u->panel ? u->target == row : u->target != row ||
+                  u->tab != UI_MODE_CAM);
+        }
+        CHECK(u->panel == 1);
+        if (i & 1) {
+            key(UI_RIGHT);
+        }
+        if (i & 2) {
+            key(UI_DOWN);
+        }
+        key(UI_OK);
+        CHECK(!u->panel && u->tab == view[i]);
+        if (i == 0) {
+            key(UI_OK);                          /* and fire closes a page */
+            CHECK(u->tab == UI_MODE_CAM);
+        }
+    }
+    i = u->paused;
+    for (t = 0; t < 8 && !u->panel; ++t) {
+        key(UI_RIGHT);
+    }
+    key(UI_BACK);
+    CHECK(!u->panel && u->paused == i);
+
+    /* With the crew in hand: the crew, the deck, its targets, the buttons. */
+    press('o');
+    CHECK(mission_ui_leading(u));
+    for (t = 0; t < 16 && !u->panel; ++t) {
+        key(UI_RIGHT);
+    }
+    CHECK(u->panel == 1 && u->deck);
+    key(UI_LEFT);
+    CHECK(!u->panel && u->deck);
+    press('o');
+    remove(SAVE ".cfg");
 }
 
 /* Nobody the bar or the phone can offer goes without a face of their own. */
@@ -1930,7 +2307,7 @@ static void test_random_play(void)
         }
         if (app.screen == SCR_MISSION) {       /* the deck needs time */
             if (rand() % 3 == 0) {
-                hub_ui_key(&app, UI_CHAR, "aaapp+-cmvhet012345"[rand() % 19]);
+                hub_ui_key(&app, UI_CHAR, "aaapp+-cmvhet012345oo"[rand() % 21]);
             }
             app.pad_tapped = rand() % 4 ? 0 : BJ_IN_UP;
             for (n = (uint16_t)(rand() % 40); n; --n) {
@@ -2020,6 +2397,8 @@ int main(void)
     test_screens();
     test_mission_screens();
     test_sysop();
+    test_the_orders();
+    test_leading();
     test_faces();
     test_garage();
     test_frame();
@@ -2030,6 +2409,7 @@ int main(void)
     test_cyber_pages();
     test_options();
     test_pad();
+    test_stick();
     test_training();
     test_random_play();
     if (failures) {

@@ -6,6 +6,7 @@
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "gfx.h"
@@ -87,6 +88,18 @@ static void borders(const MissionUi *u)
     hud_borders(color);
 }
 
+#ifdef MIS_ORDERS
+/* The rail's slot for whoever is up: the netrunner at the deck, one of the
+ * crew, or nobody while the others have their turn. */
+static int whose(const MissionUi *u)
+{
+    if (mission_ui_playing(u) && !u->m.open) {
+        return HUD_NO_SLOT;
+    }
+    return u->deck ? 0 : 1 + u->seat;
+}
+#endif
+
 static void rail(const MissionUi *u, const Campaign *c)
 {
     static const char *const key[HUD_TABS] = { "[C]", "[H]", "[M]", "[V]" };
@@ -104,9 +117,16 @@ static void rail(const MissionUi *u, const Campaign *c)
     if (u->view == MV_TALLY) {             /* the ledger is none of these */
         active = -1;
     }
+#ifdef MIS_ORDERS
+    if (u->tab == UI_MODE_CAM && mission_ui_leading(u)) {
+        hud_rail(c, u->seat_hp, whose(u));
+        hud_tabs(key, tab, active, u->panel);
+        return;
+    }
+#endif
     hud_rail(c, u->seat_hp,
              u->tab == UI_MODE_DOSSIER ? u->slot : HUD_NO_SLOT);
-    hud_tabs(key, tab, active);
+    hud_tabs(key, tab, active, u->panel);
 }
 
 static void bottom(const MissionUi *u, const Campaign *c)
@@ -119,6 +139,13 @@ static void bottom(const MissionUi *u, const Campaign *c)
     scr(60, HUD_STATUS_Y, C_WHITE, "%u/%u", u->m.ram, u->m.ram_max);
     scr(112, HUD_STATUS_Y, C_LGREEN, "EMP:%u", c->items[ITEM_EMP]);
     scr(168, HUD_STATUS_Y, C_LGREEN, "FRAG:%u", c->items[ITEM_FRAG]);
+#ifdef MIS_ORDERS
+    if (mission_ui_leading(u)) {
+        scr(224, HUD_STATUS_Y, C_YELLOW, "TURN %u",
+            u->m.turn + (u->m.open || mission_ui_playing(u) ? 0u : 1u));
+        scr(288, HUD_STATUS_Y, C_WHITE, "%s", mission_ui_speed_name(u));
+    } else
+#endif
     if (u->view == MV_MENU && u->m.phase == MIS_COMBAT) {
         scr(224, HUD_STATUS_Y, u->paused ? C_YELLOW : C_LGREEN,
             u->paused ? "PAUSED" : "RUNNING");
@@ -306,6 +333,21 @@ static int foe_color(const Foe *f)
          : f->is_tech ? C_CYAN : C_LRED;
 }
 
+#ifdef MIS_ORDERS
+/* One of the crew, going by whether they have had their turn. */
+static int seat_ink(const MissionUi *u, int i)
+{
+    if (mission_ui_leading(u) && !u->deck && u->seat == i &&
+        (!mission_ui_playing(u) || u->m.open)) {
+        return C_WHITE;
+    }
+    return u->m.acted & (1 << i) ? C_MGREY
+         : u->m.hiding & (1 << i) ? C_GREEN : C_LGREEN;
+}
+#else
+#define seat_ink(u, i) ((u)->m.hiding & (1 << (i)) ? C_GREEN : C_LGREEN)
+#endif
+
 #ifdef GW_C64
 /* On the C64 everybody is a sprite: a dot or an icon, their health over it and
  * their name under it, all in one colour. They smear nothing they walk past. */
@@ -425,9 +467,16 @@ static uint8_t spare(void)
 static void people(const MissionUi *u, const Campaign *c)
 {
     static char label[8];        /* names the other pages of code can read */
-    uint8_t i;
+    uint8_t i, blink = u->sh.clock >> 3 & 1;
     int x, y;
+    uint16_t caught = 0;         /* by what is about to be thrown */
 
+#ifdef MIS_ORDERS
+    if (mission_ui_leading(u) && u->pick >= PICK_FRAG &&
+        !mission_ui_playing(u)) {
+        caught = mission_ui_caught(u, c);
+    }
+#endif
     spr_on = 0;
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         const SquadMember *s = &c->squad[i];
@@ -439,7 +488,8 @@ static void people(const MissionUi *u, const Campaign *c)
         person(i, (uint8_t)(1 + i), x + stagger(u, WHO_SEAT + i), y,
                u->seat_hp[i], campaign_max_hp(s->level), s->name, IC_COUNT, 0,
                u->reel[i] > 10 ? C_WHITE
-               : u->m.hiding & (1 << i) ? C_GREEN : C_LGREEN);
+               : caught & (1u << i) ? (blink ? C_WHITE : C_LRED)
+               : (uint8_t)seat_ink(u, i));
     }
     for (i = 0; i < MIS_FOES; ++i) {
         const Foe *f = &u->m.foe[i];
@@ -455,13 +505,17 @@ static void people(const MissionUi *u, const Campaign *c)
                (uint8_t)((f->archetype >= PG_BLADES ? KIND_PLATE : 0) |
                          (swordsman(f) ? KIND_SWORD : 0) |
                          (f->frozen ? KIND_ICE : 0)),
-               u->reel[WHO_FOE + i] > 10 ? C_WHITE : foe_color(f));
+               u->reel[WHO_FOE + i] > 10 ? C_WHITE
+               : caught & (1u << (MIS_BODY_FOE + i))
+                   ? (blink ? C_WHITE : C_YELLOW)
+               : (uint8_t)foe_color(f));
     }
     if (u->m.vip_max && u->vip_hp) {
         mission_ui_spot(u, WHO_VIP, &x, &y);
         strcpy(label, "VIP");
         person(spare(), 9, x + stagger(u, WHO_VIP), y, u->vip_hp,
-               u->m.vip_max, label, IC_COUNT, 0, C_YELLOW);
+               u->m.vip_max, label, IC_COUNT, 0,
+               caught & (1u << MIS_VIP) && blink ? C_LRED : C_YELLOW);
     }
 }
 #else
@@ -599,8 +653,7 @@ static void name_tags(const MissionUi *u, const Campaign *c)
         mission_ui_spot(u, (uint8_t)(WHO_SEAT + i), &x, &y);
         memcpy(short_name, c->squad[i].name, 6);
         short_name[6] = 0;
-        tiny(x, y + 5, short_name,
-             u->m.hiding & (1 << i) ? C_GREEN : C_LGREEN);
+        tiny(x, y + 5, short_name, seat_ink(u, i));
     }
     if (u->m.vip_max && u->vip_hp) {
         mission_ui_spot(u, WHO_VIP, &x, &y);
@@ -854,6 +907,172 @@ static void uploads(const MissionUi *u)
     }
 }
 
+#ifdef MIS_ORDERS
+/* Four corners round something on the cam. */
+static void corners(int x, int y, int half, int color)
+{
+    int i;
+
+    for (i = 0; i < 4; ++i) {
+        int cx = PANE_X + x + (i & 1 ? half : -half);
+        int cy = PANE_Y + y + (i & 2 ? half : -half);
+
+        gfx_rect(i & 1 ? cx - 2 : cx, cy, 3, 1, color);
+        gfx_rect(cx, i & 2 ? cy - 2 : cy, 1, 3, color);
+    }
+}
+
+/* A cell of the floor lit up, from its corner: a tint of every other pixel. */
+static void lit_cell(int x, int y, int tint)
+{
+    int i;
+#ifdef GW_C64
+    static const uint8_t dots[8] = { 0xAA, 0, 0x55, 0, 0xAA, 0, 0x55, 0 };
+
+    for (i = 0; i < 4; ++i) {   /* it stands on whole cells */
+        gfx_glyph(x + (i & 1) * 8, y + (i & 2) * 4, dots, 1, tint);
+    }
+#else
+    int j;
+
+    for (j = 1; j < 15; ++j) {
+        for (i = 1 + (j & 1); i < 15; i += 2) {
+            gfx_rect(x + i, y + j, 1, 1, tint);
+        }
+    }
+#endif
+}
+
+/* Where an order can go, under the people. */
+static void lit_floor(const MissionUi *u)
+{
+    uint8_t i = 0, col, row, moving = u->pick == PICK_MOVE;
+    uint8_t at_col = u->spot % FIELD_COLS, at_row = u->spot / FIELD_COLS;
+    int bright = u->sh.clock / 10 & 1, x, y = PANE_Y + SCENE_ROW - 8;
+    int color = moving ? C_GREEN : u->pick == PICK_FRAG ? C_ORANGE : C_LBLUE;
+
+    if (!mission_ui_leading(u) || mission_ui_playing(u) ||
+        u->pick < PICK_MOVE) {
+        return;
+    }
+    for (row = 0; row < FIELD_ROWS; ++row, y += 16) {
+        x = PANE_X + 8;
+        for (col = 0; col < FIELD_COLS; ++col, ++i, x += 16) {
+            if (moving ? u->lit[i]
+                       : col + MIS_BLAST >= at_col && col <= at_col + MIS_BLAST &&
+                         row + MIS_BLAST >= at_row && row <= at_row + MIS_BLAST) {
+                lit_cell(x, y, color);
+#ifndef GW_C64                               /* it would take the cars' colors */
+            } else if (u->lit[i]) {          /* it could go here too */
+                gfx_rect(x + 7, y + 7, 2, 2, C_MGREY);
+#endif
+            }
+        }
+    }
+    hud_box(PANE_X + SCENE_CELL_X(u->spot) - 8,
+            PANE_Y + SCENE_CELL_Y(u->spot) - 8, 16, 16,
+            bright ? C_WHITE : moving ? C_LGREEN : color);
+}
+
+/* Who is up, what they are aiming at, and who a throw would catch. */
+static void lead_marks(const MissionUi *u, const Campaign *c)
+{
+    int x, y, x1, y1, i, n;
+    uint16_t caught;
+
+    if (mission_ui_playing(u)) {
+        return;
+    }
+    if (!u->deck) {
+        mission_ui_spot(u, (uint8_t)(WHO_SEAT + u->seat), &x, &y);
+        i = y - 12 + (u->sh.clock / 12 & 1);         /* an arrow, bobbing */
+        gfx_rect(PANE_X + x - 3, PANE_Y + i, 7, 1, C_WHITE);
+        gfx_rect(PANE_X + x - 2, PANE_Y + i + 1, 5, 1, C_WHITE);
+        gfx_rect(PANE_X + x - 1, PANE_Y + i + 2, 3, 1, C_WHITE);
+        gfx_rect(PANE_X + x, PANE_Y + i + 3, 1, 1, C_WHITE);
+    }
+    if (u->pick == PICK_SHOT) {              /* the line of fire */
+        mission_ui_spot(u, u->target < MIS_FOES
+                        ? (uint8_t)(WHO_FOE + u->target) : WHO_TURRET,
+                        &x1, &y1);
+        n = abs(x1 - x) > abs(y1 - y) ? abs(x1 - x) : abs(y1 - y);
+        for (i = 9 + (int)(u->sh.clock / 4 % 5); i < n - 8; i += 5) {
+            gfx_rect(PANE_X + x + (x1 - x) * i / n,
+                     PANE_Y + y + (y1 - y) * i / n, 2, 1, C_YELLOW);
+        }
+    }
+    caught = mission_ui_caught(u, c);
+#ifdef GW_C64                            /* the others change colour there */
+    for (i = MIS_BODIES; i <= MIS_BODIES; ++i) {
+#else
+    for (i = 0; i <= MIS_BODIES; ++i) {
+#endif
+        if (caught & (1u << i)) {
+            mission_ui_spot(u, (uint8_t)i, &x, &y);
+            corners(x, y, i == MIS_BODIES || (i >= MIS_BODY_FOE &&
+                    boss(&u->m.foe[i - MIS_BODY_FOE])) ? 10 : 6,
+                    i < MIS_BODY_FOE ? (u->sh.clock / 8 & 1 ? C_WHITE : C_LRED)
+                                     : C_YELLOW);
+        }
+    }
+}
+
+/* The line over the menu: who is up, or what they are about to do. */
+static void lead_line(const MissionUi *u, const Campaign *c)
+{
+    const Mission *m = &u->m;
+    const SquadMember *s = &c->squad[u->seat];
+    int i, seen = 0, safe = 0, foes = 0, ours = 0, own = MIS_NONE;
+    uint16_t caught;
+
+    if (u->pick == PICK_MOVE) {
+        for (i = 0; i < MIS_FOES; ++i) {
+            if (m->foe[i].hp && field_sees(m->ground, u->spot,
+                                           m->at[MIS_BODY_FOE + i])) {
+                ++seen;
+                safe += field_cover(m->ground, u->spot,
+                                    m->at[MIS_BODY_FOE + i]) != FIELD_NONE;
+            }
+        }
+        textf(0, INFO_Y, safe < seen ? C_YELLOW : C_LGREEN,
+              !seen ? "OUT OF SIGHT THERE"
+              : safe ? "SEES %d, COVER FROM %d" : "SEES %d, NO COVER",
+              seen, safe);
+        return;
+    }
+    if (u->pick) {
+        caught = mission_ui_caught(u, c);
+        for (i = 0; i <= MIS_BODIES; ++i) {
+            if (caught & (1u << i)) {
+                if (i >= MIS_BODY_FOE) {
+                    ++foes;
+                } else {
+                    own = i;
+                    ++ours;
+                }
+            }
+        }
+        if (ours > 1) {
+            textf(0, INFO_Y, C_LRED, "FRAG: HITS %d, AND %d OURS!", foes, ours);
+        } else if (ours) {
+            textf(0, INFO_Y, C_LRED, "FRAG: HITS %d, AND %.8s!", foes,
+                  own == MIS_VIP ? "CAPTIVE" : c->squad[own].name);
+        } else {
+            textf(0, INFO_Y, foes ? C_YELLOW : C_MGREY, "%s: HITS %d",
+                  u->pick == PICK_EMP ? "EMP" : "FRAG", foes);
+        }
+        return;
+    }
+    if (mission_ui_playing(u) && !m->open) {
+        textf(0, INFO_Y, C_LRED, "THEIR TURN");
+        return;
+    }
+    textf(0, INFO_Y, C_LGREEN, "%.8s %s HP%u/%u", s->name,
+          hub_specialty_name(campaign_specialty(s->name)), s->hp,
+          campaign_max_hp(s->level));
+}
+#endif
+
 static void target_marks(const MissionUi *u)
 {
     int x, y, half, i;
@@ -861,6 +1080,12 @@ static void target_marks(const MissionUi *u)
     if (u->m.phase != MIS_COMBAT || u->target == MIS_NONE) {
         return;
     }
+#ifdef MIS_ORDERS
+    if (mission_ui_leading(u) && (mission_ui_playing(u) ||
+                                  (!u->deck && u->pick != PICK_SHOT))) {
+        return;
+    }
+#endif
     mission_ui_spot(u, u->target < MIS_FOES ? (uint8_t)(WHO_FOE + u->target)
                                          : WHO_TURRET, &x, &y);
     half = u->target == MIS_TGT_TURRET || boss(&u->m.foe[u->target]) ? 10 : 6;
@@ -901,10 +1126,19 @@ static void target_marks(const MissionUi *u)
 }
 
 /* The line between the picture and the commands: what is targeted. */
-static void target_line(const MissionUi *u)
+static void target_line(const MissionUi *u, const Campaign *c)
 {
     const Mission *m = &u->m;
 
+#ifdef MIS_ORDERS
+    if (mission_ui_leading(u) && (mission_ui_playing(u) ||
+                                  (!u->deck && u->pick != PICK_SHOT))) {
+        lead_line(u, c);
+        return;
+    }
+#else
+    (void)c;
+#endif
     if (m->phase == MIS_CLEARED) {
         textf(0, INFO_Y, C_LGREEN, "ROOM CLEAR");
     } else if (m->phase == MIS_WON) {
@@ -942,11 +1176,22 @@ static void commands(MissionUi *u)
         int color = u->dim[n] ? C_DGREY
                   : u->cmd[n] == DO_ABORT ? C_LRED : C_WHITE;
 
-        if (n == u->cursor) {
+        if (n == u->cursor && !u->panel) {
             gfx_rect(PANE_X, PANE_Y + CMD_Y + i * 8, BJ_PANE_W, 8, C_LBLUE);
             color = C_BLACK;
         }
         text(0, CMD_Y + i * 8, u->label[n], color);
+        /* there is more than this */
+        if ((i == 0 && u->scroll) || (i == rows - 1 && n + 1 < u->count)) {
+            int j, down = i != 0;
+
+            for (j = 0; j < 4; ++j) {
+                gfx_rect(PANE_X + BJ_PANE_W - 8 + (down ? j : 3 - j),
+                         PANE_Y + CMD_Y + i * 8 + 2 + j,
+                         1 + 2 * (down ? 3 - j : j), 1,
+                         n == u->cursor && !u->panel ? C_BLACK : C_YELLOW);
+            }
+        }
     }
 }
 
@@ -971,6 +1216,9 @@ static void draw_cam(const MissionUi *u, const Campaign *c, uint8_t place)
     scene_back(place, u->ground, u->sh.clock, &u->damage,
                m->phase == MIS_CLEARED || m->phase == MIS_WON);
     corpses(u, c);
+#ifdef MIS_ORDERS
+    lit_floor(u);
+#endif
 #ifdef GW_C64
     people(u, c);
 #else
@@ -989,6 +1237,12 @@ static void draw_cam(const MissionUi *u, const Campaign *c, uint8_t place)
         scene_front(place, u->sh.clock);     /* the weather */
     }
     target_marks(u);
+#ifdef MIS_ORDERS
+    if (mission_ui_leading(u)) {
+        lead_marks(u, c);
+        return;
+    }
+#endif
     if (m->phase == MIS_COMBAT && u->paused && (u->sh.clock / 30 & 1) == 0) {
         gfx_rect(PANE_X + 40, PANE_Y + ROOM_Y, 48, 8, C_BLACK);
         text(5, ROOM_Y, "PAUSED", C_YELLOW);
@@ -1592,6 +1846,19 @@ static void draw_deck(const MissionUi *u, const Campaign *c)
 
 /* --- all of it ------------------------------------------------------------ */
 
+/* Whose turn it is, and what they are picking. */
+static void mix_lead(const MissionUi *u)
+{
+#ifdef MIS_ORDERS
+    uint8_t busy = mission_ui_playing(u);
+
+    gfx_mix(&busy, sizeof busy);
+    gfx_mix(&u->lead, sizeof *u - offsetof(MissionUi, lead));
+#else
+    (void)u;
+#endif
+}
+
 /* All the words and numbers on the netrunner's pages: everything but the
  * clocks and the positions on the cam. */
 static void mix_pages(const MissionUi *u, const uint8_t sum[4])
@@ -1620,6 +1887,7 @@ static void draw_frame(const MissionUi *u, const Campaign *c,
     gfx_mix(&u->view, sizeof u->view);
     gfx_mix(&u->tab, sizeof u->tab);
     gfx_mix(&u->slot, sizeof u->slot);
+    gfx_mix(&u->panel, sizeof u->panel);
     gfx_mix(u->seat_hp, sizeof u->seat_hp);
     gfx_mix(&flash, sizeof flash);
     if (gfx_panel(PN_RAIL)) {
@@ -1634,6 +1902,7 @@ static void draw_frame(const MissionUi *u, const Campaign *c,
     gfx_mix(&u->paused, sizeof u->paused);
     gfx_mix(&u->speed, sizeof u->speed);
     gfx_mix(u->log, sizeof u->log);
+    gfx_mix(&u->m.turn, sizeof u->m.turn);
     if (gfx_panel(PN_BOTTOM)) {
         bottom(u, c);
     }
@@ -1679,7 +1948,7 @@ static void draw_van(MissionUi *u, const Campaign *c, const uint8_t page[4])
         gfx_noclip();
         gfx_mix(page, 4);
         if (gfx_panel(PN_ORDERS)) {
-            target_line(u);
+            target_line(u, c);
             commands(u);
         }
         return;
@@ -1708,6 +1977,7 @@ void mission_ui_draw(MissionUi *u, const Campaign *c)
 
     gfx_layout(LY_FRAME);
     gfx_mix(c, sizeof *c);
+    mix_lead(u);
     gfx_take(sum);
     if (u->view == MV_HACK || u->view == MV_DUEL) {
         draw_frame(u, c, sum);

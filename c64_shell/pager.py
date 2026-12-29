@@ -22,6 +22,7 @@ to hold for that to work is checked here:
 import glob
 import os
 import re
+import struct
 import subprocess
 import sys
 
@@ -38,9 +39,9 @@ LOW, LOW_END = 0x0801, 0x5AC0    # five sprites, then the colours on show
 STACK = 0x280
 LAYOUT = "c64_shell/layout.txt"
 DUEL = OUT + "/duel.bin"         # the fight's art, after the pages in the REU
-# What draw64.c keeps behind it all, by 256 bytes; the last few of 512K are
+# What draw64.c keeps behind it all, by 256 bytes; the last few of 1M are
 # where start.s tries out how large the REU is.
-KEPT, REU_END = 288, 2040
+KEPT, REU_END = 288, 4088
 
 SOURCES = """
 core/campaign.c core/duel.c core/field.c core/hub.c core/mission.c core/procgen.c
@@ -498,7 +499,10 @@ def write_program(prog, pages):
             "c64_shell/%s.s" % name)
     disk = subprocess.run(["od65", "--dump-segsize", OUT + "/disk.o"],
                           capture_output=True, text=True).stdout
-    sizes = [1] + [prog.size(names) for _, names in pages]
+    if len(pages) > 255:
+        raise SystemExit("%d pages, and a stub can only name 255: raise "
+                         "PAGE_MAX" % len(pages))
+    sizes = [256 + 8 * 256 - 1] + [prog.size(names) for _, names in pages]
     sizes[1] += int(re.search(r"PAGE1:\s+(\d+)", disk).group(1))
     sizes = [s + 1 if s % 256 == 0 else s for s in sizes]
     where = [0]                                 # in the REU, by 256 bytes
@@ -507,14 +511,9 @@ def write_program(prog, pages):
     duel = where[-1]
     chunks = -(-(duel + os.path.getsize(DUEL) // 256) // 64)
     if chunks * 64 + KEPT > REU_END:
-        raise SystemExit("too much for a 512K REU: %dK of pages and art" %
+        raise SystemExit("too much for a 1M REU: %dK of pages and art" %
                          (chunks * 16))
     out("tables", '\t.segment "RODATA"\n' +
-        table("page_at", [0] + [(WINDOW + at) >> 8 for at, _ in pages]) +
-        table("page_len_lo", [s & 255 for s in sizes]) +
-        table("page_len_hi", [s >> 8 for s in sizes]) +
-        table("page_from_lo", [f & 255 for f in where]) +
-        table("page_from_hi", [f >> 8 for f in where]) +
         table("_chunk_count", [chunks]) +
         "\t.export _duel_page\n_duel_page:\t.word %d\n" % duel +
         "\t.export _dash_page\n_dash_page:\t.word %d\n" %
@@ -533,7 +532,7 @@ def write_program(prog, pages):
         "-Ln", OUT + "/ghostwire.lbl", "-o", OUT + "/ghostwire.prg",
         *["%s/%s.o" % (OUT, n) for n in own], *[p + ".o" for p in objects],
         "none.lib")
-    image(sizes, where)
+    image(sizes, where, [0] + [(WINDOW + at) >> 8 for at, _ in pages])
     end = 0x801 + os.path.getsize(OUT + "/ghostwire.prg") - 2
     print("program to $%04X, %d pages, %dK of REU, and %dK of art" %
           (end, len(pages), where[-1] // 4 + 1,
@@ -583,8 +582,9 @@ SEGMENTS {
         f.write("}\n")
 
 
-def image(sizes, where):
-    """The REU, as whole 16K files. The first bytes say whose it is."""
+def image(sizes, where, homes):
+    """The REU, as whole 16K files. The first bytes say whose it is, and from
+    256 on is what the pager wants to know about each page, 8 bytes apiece."""
     art = open(DUEL, "rb").read()
     data = bytearray(-(-(where[-1] + len(art) // 256) // 64) * 16384)
     data[where[-1] * 256:where[-1] * 256 + len(art)] = art
@@ -592,6 +592,8 @@ def image(sizes, where):
         page = open("%s/pages/%d.bin" % (OUT, i), "rb").read()
         assert len(page) <= sizes[i] <= len(page) + 1, (i, len(page), sizes[i])
         data[where[i] * 256:where[i] * 256 + len(page)] = page
+        data[256 + i * 8:261 + i * 8] = struct.pack("<BHH", homes[i], where[i],
+                                                    sizes[i])
     # A program only starts with the pages that were built with it.
     prg = bytearray(open(OUT + "/ghostwire.prg", "rb").read())
     stamp = bytearray(8)
@@ -612,7 +614,6 @@ def image(sizes, where):
 
 def make_layout(prog, trace):
     """Match the recording's functions with ours and let place.c think."""
-    import struct
     import numpy as np
     raw = open(trace, "rb").read()
     n = struct.unpack_from("<I", raw)[0]

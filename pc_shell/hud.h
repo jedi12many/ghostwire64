@@ -44,8 +44,12 @@ void hud_borders(int color);
  * marked is the slot 0-5 on show, or HUD_NO_SLOT. on_job shows any trouble
  * the driver has got into. */
 void hud_rail(const Campaign *c, const uint8_t *hp, int marked);
+/* at is the tab the cursor is on, counted from 1, or 0 while it is on the
+ * list in the pane. */
 void hud_tabs(const char *const key[HUD_TABS],
-              const char *const label[HUD_TABS], int active);
+              const char *const label[HUD_TABS], int active, uint8_t at);
+/* Where a UI_UP..UI_RIGHT takes that cursor: off the left side is 0. */
+uint8_t hud_tab_step(uint8_t at, int key);
 /* The slot or tab under a point, or -1. */
 int hud_rail_hit(int x, int y);
 int hud_tab_hit(int x, int y);

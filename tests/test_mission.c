@@ -249,6 +249,67 @@ static struct {
     long rooms, cleared, turns, downs;
 } by_place[PLACE_COUNT];
 
+/* Who runs the crew: they do, turn by turn; the same with an open turn and
+ * everybody told to decide for themselves; or somebody giving plain orders,
+ * the places and targets the menus offer first. */
+enum { ALONE, ASKED, LED };
+static uint8_t lead = ALONE;
+static struct {
+    long orders, throws, own;
+} led;
+
+static void order(Mission *m, Campaign *c, uint8_t seat, uint8_t what,
+                  uint8_t where)
+{
+    uint8_t before = c->squad[seat].hp;
+
+    CHECK(mission_order(m, c, seat, what, where));
+    CHECK(m->events <= MIS_EVENTS);
+    ++led.orders;
+    if (what == ORD_FRAG || what == ORD_EMP) {
+        ++led.throws;
+        led.own += c->squad[seat].hp < before;
+    }
+}
+
+static void lead_turn(Mission *m, Campaign *c, uint8_t act)
+{
+    uint8_t s, to;
+
+    mission_open_turn(m, c, act);
+    for (s = 0; s < CAM_SQUAD_MAX && !mission_room_quiet(m); ++s) {
+        if (!mission_can_order(m, c, s, ORD_DECIDE)) {
+            continue;
+        }
+        if (lead == ASKED) {
+            order(m, c, s, ORD_DECIDE, 0);
+            continue;
+        }
+        to = mission_best_move(m, c, s);
+        if (to != m->at[s]) {
+            order(m, c, s, ORD_MOVE, to);
+        }
+        to = mission_can_order(m, c, s, ORD_FRAG)
+            ? mission_best_throw(m, c, s, ORD_FRAG) : MIS_NONE;
+        if (to != MIS_NONE && mission_caught(m, c, ORD_FRAG, to) >>
+                              (MIS_BODY_FOE + 1)) {
+            order(m, c, s, ORD_FRAG, to);
+            continue;
+        }
+        to = mission_can_order(m, c, s, ORD_EMP)
+            ? mission_best_throw(m, c, s, ORD_EMP) : MIS_NONE;
+        if (to != MIS_NONE) {
+            order(m, c, s, ORD_EMP, to);
+        } else if (c->squad[s].hp * 3 <= campaign_max_hp(c->squad[s].level) ||
+                   mission_best_shot(m, c, s) == MIS_NONE) {
+            order(m, c, s, ORD_KEEP_DOWN, 0);
+        } else {
+            order(m, c, s, ORD_SHOOT, mission_best_shot(m, c, s));
+        }
+    }
+    mission_close_turn(m, c);
+}
+
 static int run(Mission *m, Campaign *c, int scout)
 {
     BitJumperConfig cfg;
@@ -292,7 +353,11 @@ static int run(Mission *m, Campaign *c, int scout)
         }
         act = choose(m, c);
         CHECK(mission_can(m, c, act));
-        mission_turn(m, c, act);
+        if (lead) {
+            lead_turn(m, c, act);
+        } else {
+            mission_turn(m, c, act);
+        }
         CHECK(m->events <= MIS_EVENTS);
         CHECK(m->ram <= m->ram_max && c->trace <= 100);
         ++by_place[place].turns;
@@ -1425,6 +1490,29 @@ static uint8_t on_level(uint8_t sec)
     return (uint8_t)((sec + 1) / 2);
 }
 
+/* What it is worth to run the crew yourself. */
+static void print_led(void)
+{
+    static const char *const how[3] = { "on their own", "asked to decide",
+                                        "given plain orders" };
+    static const char *const diff[DIFF_COUNT] = {
+        "EASY", "NORMAL", "HARD", "CYBERPSYCHOSIS"
+    };
+    uint8_t d, sec;
+
+    printf("\nWho runs the crew, on level, SEC 1 to 10\n");
+    for (d = 0; d < DIFF_COUNT; ++d) {
+        for (lead = ALONE; lead <= LED; ++lead) {
+            printf("%-15s %-19s", lead ? "" : diff[d], how[lead]);
+            for (sec = 1; sec <= 10; ++sec) {
+                printf(" %3d", rate_at(sec, 0, d));
+            }
+            printf("\n");
+        }
+    }
+    lead = ALONE;
+}
+
 static void print_balance(void)
 {
     uint8_t sec, act, part;
@@ -1694,6 +1782,198 @@ static int events_of(const Mission *m, uint8_t type, uint8_t a)
         n += m->event[i].type == type && m->event[i].a == a;
     }
     return n;
+}
+
+/* The odds on the menu are the odds on the dice. */
+static void check_odds(Mission *m, Campaign *c, uint8_t seat, uint8_t target)
+{
+    Mission was = *m;
+    uint8_t dmg, pct = mission_shot(m, c, seat, target, &dmg);
+    int i, k, hits = 0, plain = 0;
+
+    for (i = 0; i < 4000; ++i) {
+        *m = was;
+        m->rng = (uint16_t)(i * 16 + 1);
+        mission_open_turn(m, c, DO_WATCH);
+        CHECK(mission_order(m, c, seat, ORD_SHOOT, target));
+        for (k = 0; k < m->events; ++k) {
+            const MisEvent *e = &m->event[k];
+
+            if ((e->type == EV_SHOT || e->type == EV_SHOT_TURRET) &&
+                (target == MIS_TGT_TURRET || e->b == target)) {
+                ++hits;
+                plain += e->v == dmg;
+            }
+        }
+    }
+    hits = hits * 100 / 4000;
+    if (hits > pct + 3 || hits < pct - 3) {
+        printf("the menu says %u%%, the dice %d%%\n", pct, hits);
+        CHECK(!"odds");
+    }
+    CHECK(plain > 0);
+    *m = was;
+}
+
+/* The crew, told what to do. */
+static void test_orders(void)
+{
+    static Campaign c;
+    static Mission m;
+    uint8_t steps[FIELD_CELLS], cell, dmg, i;
+    uint16_t caught;
+
+    crew(&c, 3, 3, 0, 14);
+    take(&c, CORP_KUROGANE, 3, 104);
+    bare(&m, &c, 0, FIELD_CELL(9, 2));
+    m.foe[0].blinded = m.foe[0].frozen = 0;
+    for (i = 0; i < 4; ++i) {
+        m.at[i] = FIELD_CELL(1, i);
+    }
+
+    /* nothing doing until a turn is open */
+    CHECK(!mission_order(&m, &c, 0, ORD_SHOOT, 0));
+    CHECK(!m.events && mission_can_order(&m, &c, 0, ORD_MOVE));
+    mission_open_turn(&m, &c, DO_WATCH);
+    CHECK(m.open && m.turn == 1);
+    mission_open_turn(&m, &c, DO_WATCH);             /* only once */
+    CHECK(m.turn == 1);
+
+    /* moving: two steps, not onto anybody, and once */
+    mission_reach(&m, &c, 0, steps);
+    CHECK(steps[FIELD_CELL(1, 0)] == 0 && steps[FIELD_CELL(3, 0)] == 2);
+    CHECK(steps[FIELD_CELL(4, 0)] == FIELD_NONE);
+    CHECK(steps[FIELD_CELL(1, 1)] == FIELD_NONE);
+    CHECK(!mission_order(&m, &c, 0, ORD_MOVE, FIELD_CELL(4, 0)));
+    CHECK(!mission_order(&m, &c, 0, ORD_MOVE, FIELD_CELL(1, 1)));
+    CHECK(!mission_order(&m, &c, 0, ORD_MOVE, 200));
+    CHECK(mission_order(&m, &c, 0, ORD_MOVE, FIELD_CELL(3, 0)));
+    CHECK(m.at[0] == FIELD_CELL(3, 0) && events_of(&m, EV_MOVE, 0) == 1);
+    CHECK(!mission_can_order(&m, &c, 0, ORD_MOVE));
+    CHECK(!mission_order(&m, &c, 0, ORD_MOVE, FIELD_CELL(2, 0)));
+
+    /* and then one thing more */
+    CHECK(mission_can_order(&m, &c, 0, ORD_SHOOT));
+    CHECK(!mission_order(&m, &c, 0, ORD_SHOOT, 1));       /* nobody there  */
+    CHECK(!mission_order(&m, &c, 0, ORD_SHOOT, MIS_TGT_TURRET));
+    CHECK(mission_order(&m, &c, 0, ORD_SHOOT, 0));
+    CHECK(events_of(&m, EV_SHOT, 0) + events_of(&m, EV_MISS, 0) >= 1);
+    CHECK(!mission_order(&m, &c, 0, ORD_SHOOT, 0));
+    CHECK(!mission_can_order(&m, &c, 0, ORD_DECIDE));
+
+    /* told to keep down, they do, and take it up again the next turn */
+    CHECK(mission_order(&m, &c, 1, ORD_KEEP_DOWN, 0));
+    CHECK(m.hiding == 2 && events_of(&m, EV_DOWN, 1) == 1);
+
+    /* a throw needs something to throw, and somewhere in reach and sight */
+    CHECK(!mission_can_order(&m, &c, 2, ORD_FRAG));
+    c.items[ITEM_FRAG] = c.items[ITEM_EMP] = 3;
+    m.frags = 0;
+    CHECK(mission_can_order(&m, &c, 2, ORD_FRAG));
+    CHECK(mission_can_throw(&m, 2, FIELD_CELL(6, 2)));
+    CHECK(!mission_can_throw(&m, 2, FIELD_CELL(7, 2)));
+    m.ground[FIELD_CELL(3, 2)] = CELL_WALL;
+    CHECK(!mission_can_throw(&m, 2, FIELD_CELL(5, 2)));
+    CHECK(!mission_order(&m, &c, 2, ORD_FRAG, FIELD_CELL(5, 2)));
+    m.ground[FIELD_CELL(3, 2)] = CELL_FLOOR;
+
+    /* it hurts what is beside it, whoever that is, and nobody else */
+    m.foe[1] = m.foe[2] = m.foe[0];
+    m.foe[1].is_tech = 1;
+    m.foe[1].armor = 3;
+    m.at[MIS_BODY_FOE] = FIELD_CELL(5, 2);
+    m.at[MIS_BODY_FOE + 1] = FIELD_CELL(6, 1);
+    m.at[MIS_BODY_FOE + 2] = FIELD_CELL(7, 2);
+    m.at[0] = FIELD_CELL(4, 3);
+    m.ground[FIELD_CELL(5, 1)] = CELL_COVER + 1;
+    caught = mission_caught(&m, &c, ORD_FRAG, FIELD_CELL(5, 2));
+    CHECK(caught == (1u | 1u << MIS_BODY_FOE | 1u << (MIS_BODY_FOE + 1)));
+    CHECK(mission_caught(&m, &c, ORD_EMP, FIELD_CELL(5, 2)) ==
+          1u << (MIS_BODY_FOE + 1));
+    cell = mission_best_throw(&m, &c, 2, ORD_FRAG);
+    CHECK(cell != MIS_NONE);
+    CHECK(!(mission_caught(&m, &c, ORD_FRAG, cell) & 0x1F));
+    i = c.squad[0].hp;
+    dmg = m.foe[0].hp;
+    CHECK(mission_order(&m, &c, 2, ORD_FRAG, FIELD_CELL(5, 2)));
+    CHECK(c.items[ITEM_FRAG] == 2 && events_of(&m, EV_THROW, 2) == 1);
+    CHECK(c.squad[0].hp < i && m.foe[0].hp < dmg);
+    CHECK(m.foe[1].armor == 1 && m.foe[2].hp == dmg);
+    CHECK(m.ground[FIELD_CELL(5, 1)] == CELL_COVER);
+    CHECK(events_of(&m, EV_BLAST, 0) == 1);
+
+    /* an EMP stops machines, and is nothing to the crew */
+    i = c.squad[0].hp;
+    dmg = m.foe[0].hp;
+    CHECK(mission_order(&m, &c, 3, ORD_EMP, FIELD_CELL(5, 2)));
+    CHECK(c.items[ITEM_EMP] == 2 && m.foe[1].frozen == 2);
+    CHECK(c.squad[0].hp == i && m.foe[0].hp == dmg);
+
+    /* the others get theirs, once everybody has had a go */
+    mission_close_turn(&m, &c);
+    CHECK(!m.open);
+    CHECK(events_of(&m, EV_FOE_HIT, 0) + events_of(&m, EV_FOE_MISS, 0) == 1);
+    CHECK(!events_of(&m, EV_SHOT, 0) && !events_of(&m, EV_SHOT, 1));
+    mission_open_turn(&m, &c, DO_WATCH);
+    CHECK(m.turn == 2 && !m.hiding && !m.moved && !m.acted);
+
+    /* whoever gets no orders looks after themselves */
+    CHECK(mission_order(&m, &c, 0, ORD_KEEP_DOWN, 0));
+    mission_close_turn(&m, &c);
+    CHECK(!events_of(&m, EV_SHOT, 0) && !events_of(&m, EV_MISS, 0));
+    for (i = 1; i < 4; ++i) {
+        CHECK(events_of(&m, EV_SHOT, i) + events_of(&m, EV_MISS, i) +
+              events_of(&m, EV_THROW, i) + events_of(&m, EV_HIDE, i) >= 1);
+    }
+
+    /* pulling out in the middle of a turn */
+    mission_open_turn(&m, &c, DO_WATCH);
+    mission_turn(&m, &c, DO_ABORT);
+    CHECK(!m.open && m.phase == MIS_LOST);
+    CHECK(!mission_can_order(&m, &c, 0, ORD_DECIDE));
+
+    /* the odds, in the open, behind something, and on a turret */
+    crew(&c, 3, 3, 0, 14);
+    take(&c, CORP_KUROGANE, 5, 104);
+    bare(&m, &c, 0, FIELD_CELL(9, 2));
+    m.cyber[0] = m.cyber[1] = m.cyber[2] = m.cyber[3] = 0;
+    m.foe[0].armor = 3;
+    check_odds(&m, &c, 0, 0);
+    m.ground[FIELD_CELL(8, 1)] = m.ground[FIELD_CELL(8, 2)] = CELL_COVER + 2;
+    m.ground[FIELD_CELL(8, 3)] = CELL_COVER + 2;
+    check_odds(&m, &c, 1, 0);
+    m.turret_hp = m.turret_max = 250;
+    check_odds(&m, &c, 1, MIS_TGT_TURRET);
+    c.squad[0].weapon = PG_GEAR(GEAR_WEAPON, 3, BJ_COND_JUNK);
+    check_odds(&m, &c, 0, 0);
+}
+
+/* Every kind of job runs to an end with somebody giving the orders, and it is
+ * no worse an idea than leaving them to it. */
+static void test_leading(void)
+{
+    static Campaign c;
+    static Mission m;
+    int i, k, wins[3] = { 0, 0, 0 };
+
+    memset(&led, 0, sizeof led);
+    for (lead = ALONE; lead <= LED; ++lead) {
+        for (i = 0; i < 4000; ++i) {
+            k = 1 + i % 5;
+            crew(&c, (uint8_t)k, (uint8_t)k, (uint8_t)(i & 1), (uint16_t)i);
+            c.difficulty = (uint8_t)(i % DIFF_COUNT);
+            take(&c, (uint8_t)(i % CORP_COUNT), (uint8_t)(2 * k),
+                 (uint16_t)(i * 13));
+            wins[lead] += run(&m, &c, i % 3 != 0);
+        }
+    }
+    lead = ALONE;
+    CHECK(led.orders > 100000 && led.throws > 1000 && !led.own);
+    if (wins[ASKED] < wins[ALONE] - 400 || wins[LED] < wins[ALONE] - 200) {
+        printf("jobs won of 4000: alone %d, asked %d, led %d\n",
+               wins[ALONE], wins[ASKED], wins[LED]);
+        CHECK(!"giving orders should not lose jobs");
+    }
 }
 
 /* Ghost-Blade, Cyber-Hound, Vat-Brute, Juggernaut and each corp's armoured
@@ -2317,6 +2597,8 @@ int main(int argc, char **argv)
     test_searching();
     test_hauls();
     test_cyberware();
+    test_orders();
+    test_leading();
     test_risk();
 
     /* Every kind of job runs to an end. */
@@ -2337,6 +2619,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--balance")) {
         print_balance();
         print_places();
+        print_led();
     }
     if (failures) {
         printf("%d failures\n", failures);

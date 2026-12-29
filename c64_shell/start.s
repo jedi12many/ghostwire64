@@ -24,7 +24,6 @@
         .export _spr_key, _spr_bar, _spr_multi, _spr_wide, _spr_show, _reu_at
         .import __STACK_TOP__
         .import __TAPE_RUN__, __TAPE_SIZE__
-        .import page_at, page_len_lo, page_len_hi, page_from_lo, page_from_hi
         .importzp c_sp, sreg, ptr1, ptr2, ptr3
 
 ZP_KEEP = 26                    ; what cc65 keeps on the zero page
@@ -40,9 +39,11 @@ fv:     .res 2
 cur_page: .res 1
 lp:     .res 1
 tmp_n:  .res 1
-tmp_hi: .res 1
 from:   .res 2
 to:     .res 2
+page_at:   .res 1               ; about the page coming in, from the REU: where
+page_from: .res 2               ; in the window it goes, where it is in there,
+page_len:  .res 2               ; and how long it is
 
         .segment "LOADADDR"
         .word   $0801
@@ -261,14 +262,41 @@ enter:  ldy     #3
         lda     fa
         jmp     (fv)
 
-; Bring page Y in.
+; Bring page Y in. What there is to know about each lies in the REU, 8 bytes
+; apiece from 256 on (see image() in pager.py): it is not missed until now.
 load:   sty     lp
-        lda     page_len_hi,y   ; how much of the window it takes
+        lda     #0
+        sta     $DF03
+        sta     $DF06
+        sta     $DF08
+        sta     $DF09
+        sta     $DF0A
+        lda     #<page_at
+        sta     $DF02
+        lda     #5
+        sta     $DF07
+        tya
+        asl     a
+        asl     a
+        asl     a
+        sta     $DF04
+        tya
+        lsr     a
+        lsr     a
+        lsr     a
+        lsr     a
+        lsr     a
         clc
         adc     #1
-        sta     tmp_n
-        lda     page_at,y
-        sta     tmp_hi
+        sta     $DF05
+        lda     #$91            ; REU to C64, now
+        sta     $D07A           ; a SuperCPU has to slow down for the DMA
+        sta     $DF01
+        sta     $D07B
+        ldx     page_len+1      ; how much of the window it takes
+        inx
+        stx     tmp_n
+        lda     page_at
         sec
         sbc     #$80
         tax
@@ -284,23 +312,21 @@ load:   sty     lp
         ldy     lp
         lda     #1
         sta     loaded,y
-        sta     $D07A           ; a SuperCPU has to slow down for the DMA
+        sta     $D07A
         lda     #0
         sta     $DF02
         sta     $DF04
-        sta     $DF09
-        sta     $DF0A
-        lda     tmp_hi
+        lda     page_at
         sta     $DF03
-        lda     page_from_lo,y
+        lda     page_from
         sta     $DF05
-        lda     page_from_hi,y
+        lda     page_from+1
         sta     $DF06
-        lda     page_len_lo,y
+        lda     page_len
         sta     $DF07
-        lda     page_len_hi,y
+        lda     page_len+1
         sta     $DF08
-        lda     #$91            ; REU to C64, now
+        lda     #$91
         sta     $DF01
         sta     $D07B
         rts
@@ -555,31 +581,31 @@ _spr_bar: .res 8
         .segment "CODE"
 
         .segment "INIT"
-; uint8_t reu_size_ok(void): is there an REU, and does it go past 256K?
+; uint8_t reu_size_ok(void): is there an REU, and does it go past 512K?
 _reu_size_ok:
-        ldx     #3              ; the pages may be in there already
+        ldx     #7              ; the pages may be in there already
         lda     #$91
         jsr     @go
         lda     spot
         sta     was
         lda     #$5A
         sta     spot
-        ldx     #7              ; a mark near 512K, past all that is kept ...
+        ldx     #15             ; a mark near 1M, past all that is kept ...
         jsr     @poke
         lda     #$A5
         sta     spot
-        ldx     #3              ; ... that one near 256K must not touch
+        ldx     #7              ; ... that one near 512K must not touch
         jsr     @poke
         lda     #0
         sta     spot
-        ldx     #7
+        ldx     #15
         lda     #$91
         jsr     @go
         lda     spot
         pha
         lda     was
         sta     spot
-        ldx     #3
+        ldx     #7
         jsr     @poke
         pla
         ldx     #0

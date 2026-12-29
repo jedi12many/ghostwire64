@@ -239,6 +239,12 @@ static void flood(const uint8_t *ground, const uint8_t *taken, uint8_t start,
     }
 }
 
+void field_reach(const uint8_t *ground, const uint8_t *taken, uint8_t from,
+                 uint8_t limit, uint8_t *steps)
+{
+    flood(ground, taken, from, limit, steps);
+}
+
 uint8_t field_toward(const uint8_t *ground, const uint8_t *taken,
                      uint8_t from, uint8_t to, uint8_t steps, uint8_t stop_at)
 {

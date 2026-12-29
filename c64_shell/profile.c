@@ -284,16 +284,20 @@ static uint8_t been[PLACE_COUNT];
 static QUIET void move_house(void)
 {
     MissionDef *d = &app.mission.m.def;
-    int i, was = on;
+    int i, least = 1000, was = on;
 
     on = 0;
+    for (i = 0; i < PLACE_COUNT; ++i) {
+        least = been[i] < least ? been[i] : least;
+    }
     if (!app.mission.m.story) {
         for (i = 0; i < 4000; ++i) {
             d->seed = (uint16_t)rand();
             d->corp_id = (uint8_t)(rand() % CORP_COUNT);
             d->objective_type = (uint8_t)(rand() & 1 ? OBJ_ASSET_HEIST
                                                      : OBJ_SERVER_SABOTAGE);
-            if (!been[mission_place_at(&app.mission.m, app.mission.m.room)]) {
+            if (been[mission_place_at(&app.mission.m,
+                                      app.mission.m.room)] <= least) {
                 break;
             }
         }
@@ -302,15 +306,65 @@ static QUIET void move_house(void)
     on = was;
 }
 
+#ifdef MIS_ORDERS
+/* The crew in hand: a bit of everything, and a good look at each choice. */
+static QUIET void lead(void)
+{
+    static const int way[4] = { UI_LEFT, UI_UP, UI_RIGHT, UI_DOWN };
+    static int n;
+    MissionUi *u = &app.mission;
+    int i;
+
+    frames(30);
+    if (!u->pick && !u->deck) {
+        for (i = 0; i < n % 5; ++i) {
+            key(UI_DOWN);
+        }
+    }
+    key(UI_OK);
+    for (i = 0; u->pick && i < 5; ++i) {
+        key(way[(n + i) % 4]);
+        frames(u->pick == PICK_FRAG || u->pick == PICK_EMP ? 24 : 12);
+    }
+    if (u->pick) {
+        i = u->pick == PICK_FRAG || u->pick == PICK_EMP;
+        key(n % 7 ? UI_OK : UI_BACK);
+        frames(i ? 30 : 0);                  /* see the blast */
+        key(UI_OK);
+    } else if (u->deck) {
+        key(UI_BACK);
+        key(UI_UP);
+    }
+    if (n % 4 == 3) {
+        key(UI_RIGHT);
+    }
+    ++n;
+}
+#endif
+
 static QUIET void fight(void)
 {
+    static int jobs;
     int i;
+
+    ++jobs;
 
     for (i = 0; i < 400 && app.mission.view != MV_TALLY; ++i) {
         if (app.mission.view == MV_DUEL) {
             duel();
         } else if (app.mission.view == MV_HACK) {
             dash();
+#ifdef MIS_ORDERS
+        } else if (mission_ui_leading(&app.mission)) {
+            lead();
+            if (i % 40 == 39) {              /* see it out */
+                type('o');
+            }
+        } else if (app.mission.m.phase == MIS_COMBAT && jobs % 2 &&
+                   i % 60 == 2) {
+            app.c.items[ITEM_FRAG] = app.c.items[ITEM_EMP] = 3;
+            type('o');
+#endif
         } else if (app.mission.m.phase == MIS_COMBAT) {
             if (app.mission.paused) {
                 type('p');
@@ -400,7 +454,7 @@ QUIET int main(int argc, char **argv)
     }
     hub_ui_init(&app, SAVE, 77);
     choose("TRAINING");
-    for (i = 0; i < 4 * DS_COUNT; ++i) {     /* the one that has to be quick */
+    for (i = 0; i < 8 * DS_COUNT; ++i) {     /* the one that has to be quick */
         choose("SYS-OP  ");
         choose("FIGHT");
         duel();

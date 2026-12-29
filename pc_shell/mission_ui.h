@@ -3,6 +3,8 @@
  * views in the middle (Mission Cam, Dossier, Map, Deck) and a log below. The
  * crew fights on its own, a turn at a time against the clock, while the player
  * picks targets and uploads quick-hacks; the clock pauses and changes speed.
+ * Or the player takes the crew over (lead), and there is no clock: each of them
+ * gets a move and one thing more, then the others have their turn.
  * The rules are in core/mission.c. mission_ui.c runs it and mission_draw.c
  * draws it. No Raylib here, so tests can drive it.
  */
@@ -32,8 +34,19 @@ enum MissionCmd {
     CMD_NOTE,            /* not an order: says why there is no hack      */
     CMD_PAGE,            /* turn over the after-action ledger            */
     CMD_CRACK,           /* try the safe the crew found                  */
-    CMD_DUEL             /* on with the next round                       */
+    CMD_DUEL,            /* on with the next round                       */
+    /* With the crew in hand: what to do, for the one whose turn it is. */
+    CMD_SHOOT, CMD_MOVE, CMD_THROW, CMD_DOWN, CMD_DECIDE,
+    CMD_DECK,            /* the hacks and gadgets                        */
+    CMD_LEAD,            /* take the crew over, or leave them to it      */
+    CMD_DO,              /* there, on that one                           */
+    CMD_OTHER,           /* the next target, or the other grenade        */
+    CMD_BACK,
+    CMD_SKIP             /* on to what comes of it                       */
 };
+
+/* What is being picked on the cam, for an order. */
+enum MissionPick { PICK_NONE = 0, PICK_SHOT, PICK_MOVE, PICK_FRAG, PICK_EMP };
 
 /* Anyone or anything with a place on the cam. */
 #define WHO_SEAT      0                          /* + seat                  */
@@ -98,6 +111,7 @@ typedef struct {
     uint8_t paused;
     uint8_t speed;       /* 0..MU_SPEEDS-1                                  */
     uint8_t order;       /* queued for the next turn; DO_WATCH = nothing    */
+    uint8_t panel;       /* the cursor is on this view, from 1, not the list */
     uint16_t frames;     /* into this turn                                  */
     uint8_t shown;       /* events told so far                              */
     uint8_t wait;
@@ -132,6 +146,15 @@ typedef struct {
     uint8_t numb;        /* frames left of ignoring OK, after a round       */
     uint8_t drill;       /* training: the deck alone, and nothing counts    */
     DuelView dv;
+#ifdef MIS_ORDERS
+    uint8_t lead;        /* the player gives the orders                     */
+    uint8_t seat;        /* whose turn it is                                */
+    uint8_t deck;        /* the menu is the netrunner's                     */
+    uint8_t want;        /* a CMD_ to start on when all has been told       */
+    uint8_t pick;        /* enum MissionPick                                */
+    uint8_t spot;        /* the cell it is on, unless it is a target        */
+    uint8_t lit[FIELD_CELLS];    /* where it can go                         */
+#endif
 } MissionUi;
 
 /* Start the job on the books. */
@@ -157,6 +180,14 @@ uint8_t mission_ui_hacking(const MissionUi *u);
 const char *mission_ui_selected(MissionUi *u, const Campaign *c);
 
 /* Between the two halves. */
+#ifdef MIS_ORDERS
+/* The crew is in the player's hands, in a fight. */
+uint8_t mission_ui_leading(const MissionUi *u);
+/* Something is still happening on the cam. */
+uint8_t mission_ui_playing(const MissionUi *u);
+/* Bodies hurt if it is thrown at the spot, as mission_caught(). */
+uint16_t mission_ui_caught(const MissionUi *u, const Campaign *c);
+#endif
 void mission_ui_commands(MissionUi *u, const Campaign *c);
 /* Where WHO_* is on the cam just now, pane-local. */
 void mission_ui_spot(const MissionUi *u, uint8_t who, int *x, int *y);

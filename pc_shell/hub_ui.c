@@ -2027,7 +2027,12 @@ static uint8_t filed_track(uint8_t track)
 /* What the options file holds: the best wins come last, each as two numbers,
  * since the C64 keeps a byte for each. */
 #define OPT_BEST 8
-#define OPT_COUNT (OPT_BEST + 2 * DIFF_COUNT)
+#define OPT_LEAD (OPT_BEST + 2 * DIFF_COUNT)
+#ifdef MIS_ORDERS
+#define OPT_COUNT (OPT_LEAD + 1)
+#else
+#define OPT_COUNT OPT_LEAD
+#endif
 static unsigned filed[OPT_COUNT];
 
 static void save_options(const HubApp *app)
@@ -2047,6 +2052,9 @@ static void save_options(const HubApp *app)
         v[OPT_BEST + 2 * i] = app->best[i] & 0xFFu;
         v[OPT_BEST + 1 + 2 * i] = app->best[i] >> 8;
     }
+#ifdef MIS_ORDERS
+    v[OPT_LEAD] = app->lead;
+#endif
     savefile_write_options(app->save_path, v, OPT_COUNT);
 }
 
@@ -2073,10 +2081,13 @@ static void load_options(HubApp *app)
     if (got >= 8 && v[7] < MU_SPEEDS) {
         app->speed = (uint8_t)v[7];
     }
-    for (i = 0; got == OPT_COUNT && i < DIFF_COUNT; ++i) {
+    for (i = 0; got >= OPT_LEAD && i < DIFF_COUNT; ++i) {
         app->best[i] = (uint16_t)((v[OPT_BEST + 2 * i] & 0xFFu) |
                                   (v[OPT_BEST + 1 + 2 * i] & 0xFFu) << 8);
     }
+#ifdef MIS_ORDERS
+    app->lead = got > OPT_LEAD && v[OPT_LEAD] == 1;
+#endif
 }
 
 static void save(HubApp *app)
@@ -2485,6 +2496,9 @@ static void activate(HubApp *app, const Row *r)
         save(app);                       /* the dice have moved on */
         break;
     case A_ROLL:
+#ifdef MIS_ORDERS
+        app->mission.lead = app->lead;
+#endif
         mission_ui_begin(&app->mission, c);
         app->mission.speed = app->speed;
         app->screen = SCR_MISSION;
@@ -2600,6 +2614,7 @@ static int framed(int screen)
 /* The squad list, 0-5: the deck, the four mercs and the driver. */
 static void open_slot(HubApp *app, int slot)
 {
+    app->panel = 0;
     if (slot == 0) {
         go(app, SCR_RUNNER);
     } else if (slot == 5) {
@@ -2641,6 +2656,7 @@ static int tab_of(int screen)
 
 static void open_tab(HubApp *app, int tab)
 {
+    app->panel = 0;
     if (tab_screen[tab] == SCR_PHONE) {
         back_to(app, SCR_PHONE);         /* where you left it */
     } else {
@@ -2746,9 +2762,22 @@ static void after_mission(HubApp *app, uint8_t view_before)
         }
         return;
     }
-    if (app->mission.speed != app->speed) {   /* they changed the clock */
-        app->speed = app->mission.speed;
-        save_options(app);
+#ifdef GW_C64                               /* no waiting for the disk in a fight */
+    if (app->mission.view == MV_TALLY)
+#endif
+    {
+        uint8_t changed = app->mission.speed != app->speed;
+
+        app->speed = app->mission.speed;     /* they changed the clock */
+#ifdef MIS_ORDERS
+        if (app->mission.lead != app->lead) {
+            app->lead = app->mission.lead;   /* and who runs the crew */
+            changed = 1;
+        }
+#endif
+        if (changed) {
+            save_options(app);
+        }
     }
     if (view_before != MV_TALLY && app->mission.view == MV_TALLY) {
         say(app, t->won ? "JOB DONE." : "THE JOB WENT BAD.");
@@ -2855,6 +2884,20 @@ void hub_ui_key(HubApp *app, int key, char ch)
     if (app->deaf && key == UI_OK) {
         return;
     }
+    if (app->panel) {
+        if (key <= UI_RIGHT) {
+            app->panel = hud_tab_step(app->panel, key);
+            return;
+        }
+        if (key == UI_OK) {
+            open_tab(app, app->panel - 1);
+            return;
+        }
+        if (key == UI_BACK) {
+            app->panel = 0;
+            return;
+        }
+    }
     build(app);
     sel = app->cursor[app->screen];
     r = &menu.row[sel];
@@ -2874,8 +2917,10 @@ void hub_ui_key(HubApp *app, int key, char ch)
     case UI_RIGHT:
         if (app->screen == SCR_CREATE && r->act == A_HANDLE) {
             next_handle(app, key == UI_LEFT ? -1 : 1);
-        } else {
-            adjust(app, r->act, key == UI_LEFT ? -1 : 1);
+        } else if (!adjust(app, r->act, key == UI_LEFT ? -1 : 1) &&
+                   key == UI_RIGHT && framed(app->screen)) {
+            app->panel = 1;
+            app->confirm = 0;
         }
         break;
     case UI_PREV_TAB:
@@ -3109,6 +3154,7 @@ void hub_ui_click(HubApp *app, int x, int y)
         after_mission(app, before);
         return;
     }
+    app->panel = 0;
     if (framed(app->screen)) {
         if (hud_rail_hit(x, y) >= 0) {
             open_slot(app, hud_rail_hit(x, y));
@@ -3362,10 +3408,11 @@ static void draw_frame(const HubApp *app)
     gfx_mix(sum, sizeof sum);
     gfx_mix(&marked, sizeof marked);
     gfx_mix(&tab, sizeof tab);
+    gfx_mix(&app->panel, sizeof app->panel);
     if (gfx_panel(PN_RAIL)) {
         hud_borders(C_LBLUE);
         hud_rail(c, hp, marked);
-        hud_tabs(key, label, tab);
+        hud_tabs(key, label, tab, app->panel);
     }
     gfx_mix(sum, sizeof sum);
     gfx_mix(&app->debug, sizeof app->debug);
@@ -3486,11 +3533,12 @@ static void draw_pane_list(const HubApp *app, int sel)
     for (i = app->scroll; i < menu.n; ++i) {
         const Row *r = &menu.row[i];
         int h = row_height(app, i), color = r->color;
+        int on = i == sel && !app->panel;
 
         if (y + h > list_bottom()) {
             break;
         }
-        if (i == sel) {
+        if (on) {
             gfx_rect(PANE_X, PANE_Y + y, BJ_PANE_W, h,
                      color == C_MGREY ? C_LGREY : C_LBLUE);
             color = C_BLACK;
@@ -3501,7 +3549,7 @@ static void draw_pane_list(const HubApp *app, int sel)
             gfx_text(PANE_X, PANE_Y + y, r->text, color);
         } else if (h == 16) {
             hud_icon(PANE_X + 2, PANE_Y + y, row_icon(app, r), 2,
-                     i == sel ? C_BLACK : C_CYAN);
+                     on ? C_BLACK : C_CYAN);
             gfx_text(PANE_X + 24, PANE_Y + y + 4, r->text, color);
         } else {
             hud_icon(PANE_X + 1, PANE_Y + y, row_icon(app, r), 1, color);

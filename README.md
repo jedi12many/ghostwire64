@@ -107,6 +107,7 @@ Everything can be done from a gamepad:
 | :--- | :--- |
 | Cross or left stick | Move, change a setting, pick a target |
 | A, B | Pick, back (on a job, B also pauses) |
+| Right, from a list | On to the four buttons beside it; A opens one, Left goes back |
 | LB, RB | Previous and next tab, or ledger page |
 | Y, Start | On a job: look at your target, pause |
 | LT, RT | On a job: slower, faster |
@@ -156,7 +157,8 @@ to it.
    under [M], then come back with [J] and pick **Roll out**.
 3. **Watch the job.** The crew fights on its own, one turn at a time, moving from
    cover to cover. Each room opens paused. Pick a target and upload a
-   quick-hack to it, then run the clock.
+   quick-hack to it, then run the clock. Or press O and give the orders
+   yourself (see "Running the crew").
 4. **Debrief.** The after-action ledger: the money, the spoils and the crew.
 
 Every merc has a trade, which goes with the name; the bar never offers two of
@@ -413,6 +415,39 @@ the last room: a time limit, a Sys-Op to beat, a captive to walk out, vats that
 heal the defenders until the Sys-Op who runs them is beaten, an air-gapped vault,
 and a mech with the Architect behind it.
 
+### Running the crew
+
+O takes the crew over, or puts them back on auto, at any time. The game
+remembers which. It works the same on the C64, with the joystick alone.
+
+There is no clock now. Each of the crew can move once and then do one other
+thing, in any order you like; when all of them have, the defenders have their
+turn. Left and Right change who is up, with your deck after the last of them.
+
+| Order | What it does |
+| :--- | :--- |
+| Shoot | Aims at the best target in sight. The menu shows the chance to hit and the damage |
+| Move | Up to two spaces, to any that is lit. The line above the menu says who will see them there, and from how many they have cover |
+| Throw | A frag (14) or an EMP (18, machines only, frozen for 2 turns), up to five spaces to somewhere in sight. It hits everything within one space of where it lands |
+| Keep down | 3 harder to hit until their next turn |
+| Let them decide | What they would do on their own, except that they will not hit each other with a throw |
+| Your deck | Quick-hacks, gadgets and the payload. Before the first order of a turn, a one-turn hack lands ahead of the crew |
+
+A frag hurts your own people as well, less their armor. The menu turns red and
+asks twice if it would. On auto, throws work as they always have: a frag reaches
+every defender in the room.
+
+| With the crew in hand | Keys | Mouse |
+| :--- | :--- | :--- |
+| Take over, or back to auto | O | Click the order |
+| Next of the crew | Left, Right | Click them |
+| Next target | Left, Right; Up and Down go through the menu | Click it |
+| Another space, for a move or a throw | Arrows; Down past the last one goes to the menu, Up comes back | Click it |
+| Go ahead | Enter | Click it again |
+| Swap frag and EMP | Tab | Click the order |
+| Back | Esc | Click **Back** |
+| Skip ahead | Enter | Click the cam |
+
 ### Hidden loot
 
 Every merc has **Search** and **Locks**, 0 to 6: a knack that goes with the name,
@@ -586,7 +621,7 @@ The page itself, with the instructions for players, is `web/shell.html`.
 ## On the Commodore 64
 
 The same rules and the same screens, compiled for the C64 with a RAM expansion.
-It is made for a **C64 Ultimate** with its turbo on. It needs a **REU of 512K or
+It is made for a **C64 Ultimate** with its turbo on. It needs a **REU of 1 MB or
 more**; without one it says so and stops.
 
 To build it you need [cc65](https://cc65.github.io/), Python, and VICE (for
@@ -634,13 +669,17 @@ In both, the numeric keypad is the joystick.
 | :--- | :--- | :--- |
 | Move and pick | Stick, fire | Cursor keys, RETURN |
 | Back out | | Left arrow or RUN/STOP |
+| The four buttons on the right | Push right from the list, then fire; left goes back | Their letters, or the cursor keys |
 | Previous and next tab | | F5 and F7 |
+| Run the crew yourself, or put them back on auto | Pick it in the menu, on the cam | O |
 | Jump and thrust, slam, slip, dash | Up, down, left, right | W, S, A, D or the cursor keys |
 | Fire the blaster | Fire | SPACE, F or RETURN |
 | Hand a Sys-Op fight to `AUTORUN.SH` | | R |
 | Put a Sys-Op fight on hold | | Left arrow or RUN/STOP |
 
-The letter keys are the same as on the PC.
+The letter keys are the same as on the PC. Where right already does something, it
+does that first: on a job it goes through the targets, then on to the buttons,
+and on a row with a `< value >` it changes the value, so move off that row first.
 
 How it differs from the PC:
 
@@ -653,7 +692,7 @@ How it differs from the PC:
 - Saves go to the disk the game came from. They are not meant to move between PC
   and C64: the two store text in different character codes.
 
-It has been run only in VICE, not on a real C64 or Ultimate. How it works, how
+It is tested in VICE, and the cartridge has been played on a C64 Ultimate. How it works, how
 fast it runs and what is left are in [c64_port_notes.md](c64_port_notes.md).
 
 After adding or moving much code, work out again which parts load together:

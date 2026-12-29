@@ -37,6 +37,11 @@ uint8_t field_sees(const uint8_t *ground, uint8_t from, uint8_t to);
 /* The cell that protects target from that shooter, or FIELD_NONE. */
 uint8_t field_cover(const uint8_t *ground, uint8_t target, uint8_t from);
 
+/* How many steps it is to every cell, up to limit; FIELD_NONE where that does
+ * not get to. */
+void field_reach(const uint8_t *ground, const uint8_t *taken, uint8_t from,
+                 uint8_t limit, uint8_t *steps);
+
 /* The first step of the way from one cell towards another, going up to steps
  * cells and ending within stop_at of it. Returns where that gets to. */
 uint8_t field_toward(const uint8_t *ground, const uint8_t *taken,
