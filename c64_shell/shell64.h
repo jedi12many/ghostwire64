@@ -32,18 +32,14 @@ uint8_t disk_write(const char *name, const void *from, unsigned len);
 uint8_t disk_load(const char *name, void *to);
 void reboot(void);
 
-/* The runner of the dash is two sprites. Set body_on for each picture that has
- * them; show() puts them where they belong or takes them away. */
-extern uint8_t body_bits[128];
-extern uint8_t body_on, body_x, body_y;
-
-/* Otherwise there are eight of one colour each, 24 by 21, for what must not
+/* There are eight sprites of one colour each, 24 by 21, for what must not
  * smear the picture behind it: people on the cam, and the colours a cell has
  * no room for. A bit each in spr_on, in spr_hi (x is past 255) and in spr_big
  * (every dot is two by two). show() puts them up. x and y are the picture's. */
 #define SPRITES 8
 extern uint8_t spr_on, spr_hi, spr_big;
 extern uint8_t spr_multi;              /* three colours each, and wide dots */
+extern uint8_t spr_wide;               /* two by one                        */
 void spr_show(void);                   /* at once, before the next show()   */
 extern uint8_t spr_x[SPRITES], spr_y[SPRITES], spr_ink[SPRITES];
 extern uint8_t spr_key[SPRITES];       /* what is in it, for who drew it    */
@@ -57,6 +53,7 @@ void spr_off(void);                    /* all gone, and nothing is in them  */
 /* gfx64.s */
 extern uint8_t gfx_sum[4];
 extern uint8_t gfx_drawn;              /* anything since the last show()    */
+void gfx_touch(uint8_t row);           /* for who writes in it directly     */
 extern uint8_t gfx_polite;             /* leave cells of two colours alone  */
 extern uint8_t blk_col, blk_row, blk_cols, blk_rows;
 extern unsigned blk_page;              /* where in the REU, by 256 bytes    */
@@ -72,6 +69,7 @@ extern const uint8_t chunk_count;      /* how many 16K the pages take up    */
 uint8_t gfx_borrow_city(void);
 void gfx_recall_rows(int id, uint8_t from, uint8_t rows);
 extern const unsigned duel_page;       /* what duel_art.py made             */
+extern const unsigned dash_page;       /* and at the end of it, the dash's  */
 void gfx_cell_put(int col, int row, const uint8_t *bits, uint8_t colors);
 
 #endif

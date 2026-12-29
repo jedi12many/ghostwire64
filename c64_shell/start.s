@@ -19,11 +19,9 @@
         .export _is_pal, _turbo_on, _turbo_off, _show, _mute
         .import _main, _load_pages, _sid_audio_tick, _sid_regs, _sid_flags
         .import __BSS_RUN__, __BSS_SIZE__, __HIBSS_RUN__, __HIBSS_SIZE__
-        .import _gfx_drawn
-        .export _body_on, _body_x, _body_y
+        .import _gfx_drawn, drawn_from, drawn_to, drawn_wide, col_lo, col_hi
         .export _spr_on, _spr_hi, _spr_big, _spr_x, _spr_y, _spr_ink
-        .export _spr_key, _spr_bar, _spr_multi, _spr_show, _reu_at
-        .export _body_bits := $7F40
+        .export _spr_key, _spr_bar, _spr_multi, _spr_wide, _spr_show, _reu_at
         .import __STACK_TOP__
         .import __TAPE_RUN__, __TAPE_SIZE__
         .import page_at, page_len_lo, page_len_hi, page_from_lo, page_from_hi
@@ -364,70 +362,155 @@ _is_pal:
 ; --- the picture ------------------------------------------------------------
 
 ; void show(void): bring the picture on show up to date. Only what changed is
-; written, since that memory is slow.
+; written, since that memory is slow; and only where something was drawn is it
+; compared: gfx64.s keeps the rows of cells, and whether it was all in the pane.
+SHOWN = 11                      ; bytes to a row of the loop below
 _show:  lda     _gfx_drawn
         bne     :+
-        rts
+        jmp     _spr_show
 :       lda     #0
         sta     _gfx_drawn
         lda     $01
         pha
         lda     #$34
         sta     $01
+        ldx     #8              ; columns 1 to 26, or
+        lda     #216
+        bit     drawn_wide
+        bpl     :+
+        ldx     #0              ; 0 to 31, and then the last eight
+        txa
+:       sta     bits_end
+        jsr     compare
+        bit     drawn_wide
+        bpl     :+
+        lda     #1
+        jsr     shift_rows
+        ldx     #64
+        stx     bits_end
         ldx     #0
-@bits:
-        .repeat 31, i
-        lda     $C000 + i * 256,x
-        cmp     $6000 + i * 256,x
-        beq     :+
-        sta     $6000 + i * 256,x
+        jsr     compare
+        lda     #<-1
+        jsr     shift_rows
 :
-        .endrepeat
-        inx
-        beq     @last
-        jmp     @bits
-@last:  lda     $DF00,x
-        cmp     $7F00,x
+        ldx     drawn_from      ; the colours
+@color: lda     col_lo,x
+        sta     ptr1
+        sta     ptr2
+        lda     col_hi,x
+        sta     ptr1+1
+        ora     #$58            ; $0400 and $5C00
+        sta     ptr2+1
+        ldy     #26
+        bit     drawn_wide
+        bpl     :+
+        ldy     #39
+:       lda     (ptr1),y
+        cmp     (ptr2),y
         beq     :+
-        sta     $7F00,x
-:       inx
-        cpx     #$40
-        bne     @last
-        ldx     #0
-@color:
-        .repeat 4, i
-        lda     $0400 + i * 250,x
-        cmp     $5C00 + i * 250,x
-        beq     :+
-        sta     $5C00 + i * 250,x
-:
-        .endrepeat
+        sta     (ptr2),y
+:       dey
+        bpl     :--
         inx
-        cpx     #250
-        bne     @color
+        cpx     drawn_to
+        bcc     @color
+        beq     @color
+        lda     #25
+        sta     drawn_from
+        lda     #0
+        sta     drawn_to
+        sta     drawn_wide
         pla
         sta     $01
-        lda     _body_on        ; the runner, or the eight others
-        beq     @plain
-        lda     _body_x
-        sta     $D000
-        sta     $D002
-        lda     _body_y
-        sta     $D001
-        sta     $D003
-        lda     #13             ; light green
-        sta     $D027
-        lda     #3              ; cyan
-        sta     $D028
-        sta     $D01C
-        sta     $D015
-        lda     #0
-        sta     $D010
-        sta     $D017
-        sta     $D01D
-        sta     _body_on
+        jmp     _spr_show
+
+; The rows that were drawn on, from byte X of each up to bits_end. The row after
+; the last of them is made a jump out of the loop for as long as it takes.
+compare:
+        ldy     drawn_to
+        iny
+        jsr     row_at
+        ldy     #2
+:       lda     (ptr1),y
+        sta     kept_code,y
+        lda     show_end,y
+        sta     (ptr1),y
+        dey
+        bpl     :-
+        lda     ptr1
+        sta     ptr2
+        lda     ptr1+1
+        sta     ptr2+1
+        ldy     drawn_from
+        jsr     row_at
+        jsr     @run
+        ldy     #2
+:       lda     kept_code,y
+        sta     (ptr2),y
+        dey
+        bpl     :-
         rts
-@plain:                         ; and on into
+@run:   jmp     (ptr1)
+
+; Where the loop has row Y.
+row_at: lda     #<show_rows
+        sta     ptr1
+        lda     #>show_rows
+        sta     ptr1+1
+        bne     @next
+@add:   clc
+        lda     ptr1
+        adc     #SHOWN
+        sta     ptr1
+        bcc     @next
+        inc     ptr1+1
+@next:  dey
+        bpl     @add
+        rts
+
+; Move what the loop looks at by A times 256 bytes.
+shift_rows:
+        sta     kept_code
+        ldy     #0
+        jsr     row_at
+        ldx     #25
+@row:   ldy     #2              ; the high bytes of its three addresses
+        jsr     @one
+        ldy     #5
+        jsr     @one
+        ldy     #10
+        jsr     @one
+        clc
+        lda     ptr1
+        adc     #SHOWN
+        sta     ptr1
+        bcc     :+
+        inc     ptr1+1
+:       dex
+        bne     @row
+        rts
+@one:   clc
+        lda     (ptr1),y
+        adc     kept_code
+        sta     (ptr1),y
+        rts
+
+show_rows:
+        .repeat 25, i
+        lda     $C000 + i * 320,x
+        cmp     $6000 + i * 320,x
+        beq     :+
+        sta     $6000 + i * 320,x
+:
+        .endrepeat
+show_end:
+        jmp     show_next
+show_next:
+        inx
+        cpx     bits_end
+        beq     :+
+        jmp     (ptr1)
+:       rts
 
 ; void spr_show(void): put the eight sprites where they are said to be.
 _spr_show:
@@ -435,6 +518,7 @@ _spr_show:
         sta     $D01C
         lda     _spr_big
         sta     $D017
+        ora     _spr_wide
         sta     $D01D
         lda     _spr_hi
         sta     $D010
@@ -455,13 +539,13 @@ _spr_show:
         rts
 
         .segment "HIBSS"        ; show() runs before the others are there
-_body_on: .res 1
-_body_x: .res 1
-_body_y: .res 1
+bits_end: .res 1
+kept_code: .res 3
 _spr_on: .res 1
 _spr_hi: .res 1
 _spr_big: .res 1
 _spr_multi: .res 1
+_spr_wide: .res 1
 _reu_at: .res 1
 _spr_x: .res 8
 _spr_y: .res 8

@@ -19,8 +19,12 @@ A dot is two pixels wide and one tall. It is nothing (0), black (1), the
 figure's own colour (2), which duel_draw.c picks, or white (3).
 """
 import math
+import os
 import re
 import sys
+
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "stock"))
+import dashart                           # noqa: E402
 
 LEFT, WIDE, TALL = 28, 36, 56        # dots left of the feet, across, and lines
 SPR_W, SPR_H, SPRITES = 12, 21, 4
@@ -606,6 +610,7 @@ def main():
     out += flash()
     some = [f().rows() for f in (bulwark, strobe, hive, auditor, architect)]
     out += b"".join(some)
+    out += dashart.for_reu()                 # the last of it: dash_page
     with open(sys.argv[1], "wb") as f:
         f.write(out)
     print("the fight: %d poses in %d sprites, %d dots short, %dK" %

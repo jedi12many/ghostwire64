@@ -27,6 +27,9 @@ import sys
 
 import asmunits
 
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "stock"))
+import dashart                           # noqa: E402
+
 OUT = "build/c64"
 WINDOW, WINDOW_END, GRAIN, PAGE_MAX = 0x8000, 0xC000, 256, 2560
 HIGH, HIGH_END = 0xE000, 0xFFF9
@@ -47,7 +50,7 @@ pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c
 pc_shell/duel_draw.c pc_shell/scene.c pc_shell/deaddrop.c pc_shell/garage.c pc_shell/hud.c
 pc_shell/portrait.c pc_shell/title.c bit_jumper/pc_shell/draw_pane.c
 c64_shell/main64.c c64_shell/disk64.c c64_shell/draw64.c
-c64_shell/duel64.c build/c64/tiles.c
+c64_shell/duel64.c c64_shell/dash64.c build/c64/tiles.c
 """.split()
 INCLUDES = ["core", "bit_jumper/core", "pc_shell", "bit_jumper/pc_shell",
             "c64_shell"]
@@ -441,7 +444,7 @@ def write_program(prog, pages):
             text.append(u[n].text())
     out("resident", "".join(text))
 
-    room = HIGH_END - HIGH - 800 - 64           # start.s and gfx64.s have some
+    room = HIGH_END - HIGH - 850                # start.s and gfx64.s have some
     low, high, scratch, tape = [], [], [], []
     tape_room = TAPE_END - TAPE
     first = {r for n in INIT for r in u[n].refs}
@@ -513,7 +516,9 @@ def write_program(prog, pages):
         table("page_from_lo", [f & 255 for f in where]) +
         table("page_from_hi", [f >> 8 for f in where]) +
         table("_chunk_count", [chunks]) +
-        "\t.export _duel_page\n_duel_page:\t.word %d\n" % duel)
+        "\t.export _duel_page\n_duel_page:\t.word %d\n" % duel +
+        "\t.export _dash_page\n_dash_page:\t.word %d\n" %
+        (duel + (os.path.getsize(DUEL) - len(dashart.for_reu())) // 256))
 
     config(pages)
     for path in objects:

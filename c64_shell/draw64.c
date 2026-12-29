@@ -83,7 +83,7 @@ uint8_t *spr_bits(uint8_t i)
 void spr_off(void)
 {
     SPR_ENABLE = 0;                          /* before they turn to rubbish */
-    spr_on = spr_big = spr_multi = 0;
+    spr_on = spr_big = spr_multi = spr_wide = 0;
     SPR_BEHIND = 0;
     memset(spr_key, 0, SPRITES);
 }

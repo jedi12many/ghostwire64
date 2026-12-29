@@ -15,6 +15,7 @@
 
 #define SAVE "build/c64/profile.sav"
 #define QUIET __attribute__((no_instrument_function))
+#define DASHES 12
 #define MAX_EVENTS 60000000u
 
 static void *where[4096];
@@ -65,10 +66,9 @@ QUIET void __cyg_profile_func_exit(void *f, void *from)
  * Nothing is drawn, but draw64.c still finds out what would have to be. */
 const uint8_t gfx_font[65][8] = { { 0x5A } };
 const uint8_t chunk_count = 20;
-const unsigned duel_page = 0;
+const unsigned duel_page = 0, dash_page = 0;
 uint8_t gfx_sum[4], gfx_polite, gfx_now, gfx_drawn;
-uint8_t body_on, body_x, body_y, body_bits[128];
-uint8_t spr_on, spr_hi, spr_big, spr_multi, reu_at;
+uint8_t spr_on, spr_hi, spr_big, spr_multi, spr_wide, reu_at;
 uint8_t spr_x[8], spr_y[8], spr_ink[8];
 uint8_t spr_key[8], spr_bar[8];
 
@@ -86,6 +86,7 @@ QUIET void gfx_mix(const void *what, unsigned len)
     }
 }
 QUIET void spr_show(void) { }
+QUIET void gfx_touch(uint8_t row) { (void)row; }
 QUIET void reu_get(void *to, unsigned page, unsigned len)
 {
     (void)to; (void)page; (void)len;
@@ -204,6 +205,41 @@ static QUIET void type(char ch)
 {
     hub_ui_key(&app, UI_CHAR, ch);
     frames(12);
+}
+
+/* For Training: it sees where it is going, and nothing stops it. All the way
+ * to their core there is something to draw. */
+static QUIET void long_dash(void)
+{
+    int i, hold = 0;
+
+    frames(30);
+    for (i = 0; i < 4000 && app.mission.view == MV_HACK &&
+                app.screen == SCR_MISSION; ++i) {
+        uint8_t under = (uint8_t)((bj.scroll_px + 50) >> 4);
+        uint8_t next = (uint8_t)((bj.scroll_px + 70) >> 4);
+
+        if (!(bj.segments[next] & BJ_CELL_HIGH) ||
+            (bj.segments[next] | bj.segments[next + 1]) & BJ_CELL_WALL) {
+            hold = 14;
+        }
+        app.pad_held = 0;
+        if (hold || (!bj.grounded && !(bj.segments[under] & BJ_CELL_HIGH) &&
+                     bj.fuel > 10)) {
+            app.pad_held = BJ_IN_UP;
+            hold -= hold > 0;
+        }
+        app.pad_tapped = i % 40 == 0 ? BJ_IN_UP : 0;
+        app.pad_tapped |= i % 32 == 0 ? BJ_IN_FIRE : 0;
+        app.pad_tapped |= i % 300 == 77 ? BJ_IN_DOWN
+                        : i % 300 == 150 ? BJ_IN_LEFT
+                        : i % 300 == 220 ? BJ_IN_RIGHT : 0;
+        bj.shield = 1;
+        hub_ui_tick(&app);
+        if (i % 2 == 0) {
+            picture();
+        }
+    }
 }
 
 static QUIET void dash(void)
@@ -368,6 +404,19 @@ QUIET int main(int argc, char **argv)
         choose("SYS-OP  ");
         choose("FIGHT");
         duel();
+    }
+    hub_ui_init(&app, SAVE, 77);
+    choose("TRAINING");
+    choose("SECURITY");                      /* up to where it does most */
+    for (i = 0; i < 5; ++i) {
+        choose("SECURITY");
+    }
+    for (i = 0; i < DASHES; ++i) {           /* and so does this */
+        choose("BACKDOOR");
+        long_dash();
+        for (; app.screen == SCR_MISSION; ) {
+            key(UI_OK);
+        }
     }
     hub_ui_init(&app, SAVE, 77);
     choose("LOAD GAME");

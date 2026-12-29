@@ -6,6 +6,7 @@
 #include "shell.h"
 #include "sid_audio.h"
 #ifdef GW_C64
+#include "dash64.h"
 #include "shell64.h"
 #endif
 
@@ -91,57 +92,10 @@ static unsigned hash2(unsigned a, unsigned b)
 
 /* burst > 0 scatters the pixels: the wipe-out dissolve. Nothing from column
  * end on is drawn: that much of them is already inside the core. */
-#ifdef GW_C64
-/* Two of the VIC's sprites: the file with its lettering, and the legs. They
- * share black and white. */
-static void draw_body(int x, int top, uint8_t frame)
-{
-    uint8_t *to = body_bits, row, col, file = 0, legs = 0;
-
-    body_x = (uint8_t)(24 + PANE_X + x);
-    body_y = (uint8_t)(50 + PANE_Y + top);
-    body_on = 3;
-    if (spr_on) {
-        spr_off();
-    }
-    if (spr_key[0] == 100 + frame) {
-        return;
-    }
-    spr_key[0] = (uint8_t)(100 + frame);
-    for (row = 0; row < BJ_SPRITE_H; ++row) {
-        const char *line = row < 13 ? runner_top[row]
-                                    : runner_legs[frame][row - 13];
-
-        for (col = 0; col < 12; ++col) {
-            file = (uint8_t)(file << 2);
-            legs = (uint8_t)(legs << 2);
-            switch (*line++) {
-            case 'k': file |= 1; break;
-            case 'g': file |= 2; break;
-            case 'w': file |= 3; break;
-            case 'c': legs |= 2; break;
-            default: break;
-            }
-            if ((col & 3) == 3) {
-                to[0] = file;
-                to[64] = legs;
-                ++to;
-            }
-        }
-    }
-}
-#endif
-
 static void draw_runner(int x, int top, int frame, int burst, int end)
 {
     int row, col;
 
-#ifdef GW_C64
-    if (!burst && end == BJ_PANE_W && top >= 0) {
-        draw_body(x, top, (uint8_t)frame);
-        return;
-    }
-#endif
     for (row = 0; row < BJ_SPRITE_H; ++row) {
         const char *line = row < 13 ? runner_top[row]
                                     : runner_legs[frame][row - 13];
@@ -380,6 +334,7 @@ static void draw_bolt(const BitJumperBolt *b)
     }
 }
 
+#ifndef GW_C64                           /* sprites, there */
 /* GROUND_SLAM's ring running out along the trace. */
 static void draw_shockwave(const Shell *sh)
 {
@@ -432,6 +387,8 @@ static void draw_motion(int top, uint16_t clock)
     }
 }
 
+#endif
+
 /* How close the Sys-Op is to its next move. */
 static void draw_sysop_meter(const Shell *sh)
 {
@@ -467,7 +424,10 @@ static int core_x(void)
 static void draw_core(int x, uint16_t clock, int taken)
 {
     int w = BJ_PANE_W - x;
-    int y, i, dx, dy;
+    int y, i;
+#ifndef GW_C64
+    int dx, dy;
+#endif
 
     if (w <= 0) {
         return;
@@ -488,6 +448,9 @@ static void draw_core(int x, uint16_t clock, int taken)
         }
     }
     /* the eye of it, beating; green once it is ours */
+#ifdef GW_C64
+    dash64_eye((uint8_t)x, (uint8_t)(taken ? 2 : (clock >> 4) & 1));
+#else
     for (dy = -18; dy <= 18; ++dy) {
         int beat = 30 + (int)((clock / 6) % 4) * 12;
         int start = -18, was = -1;
@@ -511,12 +474,14 @@ static void draw_core(int x, uint16_t clock, int taken)
             d += dx + dx + 1;
         }
     }
+#endif
     prect(x - 1, BJ_Y_HIGH - 22, 9, 24,
           taken && ((clock / 4) & 1) ? C_WHITE : C_BLACK);
     prect(x - 1, BJ_Y_HIGH - 24, 9, 2, taken ? C_LGREEN : C_YELLOW);
     prect(x - 1, BJ_Y_HIGH + 2, 9, 2, taken ? C_LGREEN : C_YELLOW);
 }
 
+#ifndef GW_C64
 static void draw_shield(int x, int top, uint16_t clock)
 {
     /* Dotted octagon around the sprite, slowly rotating. */
@@ -537,6 +502,8 @@ static void draw_shield(int x, int top, uint16_t clock)
         }
     }
 }
+
+#endif
 
 static const char *fail_text(uint8_t reason)
 {
@@ -842,21 +809,35 @@ static void draw_hack(const Shell *sh)
     if (sh->strike_ticks) {
         draw_strike(sh);
     }
+#ifdef GW_C64
+#define MINE(x, w)  (sh->phase == PHASE_RUN && !dash64_whole(x, w))
+#else
+#define MINE(x, w)  1
     if (sh->shock_ticks) {
         draw_shockwave(sh);
     }
+#endif
     for (i = 0; i < BJ_MAX_ICE; ++i) {
-        if (bj.ice[i].active) {
+        if (bj.ice[i].active && MINE(bj.ice[i].x, BJ_ICE_W)) {
             draw_ice(&bj.ice[i], sh->clock);
         }
     }
 
     for (i = 0; i < BJ_MAX_BOLTS; ++i) {
-        if (bj.bolts[i].active && bj.bolts[i].x < core) {
+        if (bj.bolts[i].active && bj.bolts[i].x < core &&
+            MINE(bj.bolts[i].x, BJ_BEAM_W)) {
             draw_bolt(&bj.bolts[i]);
         }
     }
 
+#ifdef GW_C64
+    if (!plug) {
+        dash64_figures(sh, (uint8_t)(core < BJ_PANE_W ? core : BJ_PANE_W),
+                       (uint8_t)wiped);
+    } else if (spr_on) {
+        spr_off();
+    }
+#endif
     top = (bj.y >> 8) - BJ_SPRITE_H;
     if (!bj.grounded) {
         frame = 2;
@@ -876,6 +857,10 @@ static void draw_hack(const Shell *sh)
         top += (BJ_Y_HIGH - BJ_SPRITE_H - top) * lined / (PLUG_TICKS / 2);
         frame = (sh->phase_ticks / 4) & 1;
         end = core + 7;
+#ifdef GW_C64
+        draw_runner(at, top, frame, 0, end);
+    }
+#else
     } else if (bj.thrusting || bj.slamming || bj.dash_ticks) {
         draw_motion(top, sh->clock);
     }
@@ -886,6 +871,7 @@ static void draw_hack(const Shell *sh)
     if (bj.shield && !wiped && !plug) {
         draw_shield(BJ_ANCHOR_X, top, sh->clock);
     }
+#endif
 
     /* The HUD flickers while a glitch is on. */
     if (!bj.glitch_ticks || ((sh->clock / 3) & 1)) {
@@ -925,6 +911,9 @@ static void draw_hack(const Shell *sh)
             draw_result(sh);
         }
     }
+#ifdef GW_C64
+    dash64_wait();
+#endif
 }
 
 static void draw_dossier(const Shell *sh)

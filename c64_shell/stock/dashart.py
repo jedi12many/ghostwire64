@@ -206,6 +206,16 @@ def eye():
     return bytes(bits), [bytes(i) for i in inks]
 
 
+def for_reu():
+    """What dash64.c finds at dash_page: the sprites and then the eye, a page
+    of bits for each of its places and one for the three lots of colours."""
+    bits, inks = eye()
+    look = bytearray(bits)
+    for k, lot in enumerate(inks):           # 32 to a place
+        look += lot.ljust(256, b"\0")
+    return sprites() + bytes(look)
+
+
 def tables():
     """All of them, for ca65."""
     out = ['\t.segment "LOWDATA"\n']

@@ -11,7 +11,7 @@
         .export _gfx_cells, _gfx_cell_put, _gfx_font
         .export row_lo, row_hi
         .export _gfx_mix, _gfx_sum, _gfx_polite, _gfx_now, _gfx_glyph
-        .export _gfx_drawn
+        .export _gfx_touch, _gfx_drawn, drawn_from, drawn_to, drawn_wide, col_lo, col_hi
         .export _gfx_block, _gfx_fill, _blk_col, _blk_row, _blk_cols
         .export _blk_rows, _blk_page
         .import popax
@@ -57,6 +57,9 @@ _gfx_sum: .res 4
 _gfx_polite: .res 1
 _gfx_now: .res 1
 _gfx_drawn: .res 1             ; anything since the last show?
+drawn_from: .res 1              ; if so, in these rows of cells,
+drawn_to: .res 1
+drawn_wide: .res 1              ; and 128 if it was not all in the pane
 _blk_col: .res 1
 _blk_row: .res 1
 _blk_cols: .res 1
@@ -177,6 +180,79 @@ _gfx_noclip:
         sta     PORT
 .endmacro
 
+; Rows A to X are about to be drawn in, inside the clip: note that, and get the
+; I/O out of the way.
+mark:   jsr     mark_rows
+        lda     cx0+1
+        ora     cx1+1
+        bne     @wide
+        lda     cx0
+        cmp     #8
+        bcc     @wide
+        lda     #216
+        cmp     cx1
+        bcs     @off
+@wide:  jsr     mark_wide
+@off:   io_off
+        rts
+mark_wide:
+        lda     #$80
+        sta     drawn_wide
+marked: rts
+
+mark_rows:
+        cmp     drawn_from
+        bcs     :+
+        sta     drawn_from
+:       cpx     drawn_to
+        bcc     marked
+        stx     drawn_to
+        rts
+
+; void gfx_touch(uint8_t row): someone has changed a colour in the pane on
+; their own.
+_gfx_touch:
+        tax
+        stx     _gfx_drawn      ; never row 0
+        jmp     mark_rows
+
+; The same for a block: whoever asks for one does not care about the clip.
+mark_block:
+        ldx     _blk_col
+        dex
+        txa                     ; from 0 for column 1; from 255 for 0
+        bmi     :+
+        clc
+        adc     _blk_cols
+        cmp     #27
+        bcc     :++
+:       jsr     mark_wide
+:       lda     _blk_row
+        clc
+        adc     _blk_rows
+        tax
+        dex
+        lda     _blk_row
+        jmp     mark_rows
+
+; The same for the lines from y0 to X after it.
+mark_lines:
+        txa
+        clc
+        adc     y0
+        lsr     a
+        lsr     a
+        lsr     a
+        cmp     #25
+        bcc     :+
+        lda     #24
+:       tax
+        lda     y0
+        lsr     a
+        lsr     a
+        lsr     a
+        jmp     mark
+
 ; void gfx_px(int x, int y, int color)
 _gfx_px:
         and     #15
@@ -218,7 +294,9 @@ _gfx_px:
         adc     #1
         sta     l1
         jsr     find_cell
-        io_off
+        lda     row
+        tax
+        jsr     mark
         jsr     cell
         io_on
 @off:   jmp     incsp4
@@ -349,7 +427,12 @@ _gfx_rect:
         lsr     a
         lsr     a
         sta     col_end
-        io_off
+        lda     y1
+        sec
+        sbc     y0
+        tax
+        dex
+        jsr     mark_lines
         jsr     find_cell
 
 @row:   lda     y0
@@ -621,7 +704,8 @@ _gfx_text:
         lda     y0
         cmp     #200
         bcs     @gone
-        io_off
+        ldx     #7
+        jsr     mark_lines
         ldy     #0
         lda     (sp2),y
         beq     @end
@@ -684,7 +768,8 @@ _gfx_glyph:
         arg     sp2, 2
         arg     y0, 4
         arg     x0, 6
-        io_off
+        ldx     #15
+        jsr     mark_lines
         ldy     #0
         lda     (c_sp),y        ; the scale
         cmp     #2
@@ -814,6 +899,9 @@ _gfx_block:
         ora     _gfx_drawn
         sta     _gfx_drawn
         lda     way
+        beq     :+
+        jsr     mark_block
+:       lda     way
         tax
         bne     @row            ; a SuperCPU's REU reads the slow memory, so
         sta     $D07E           ; let what is written go there
@@ -918,6 +1006,7 @@ _gfx_fill:
         stx     sp2+1
         lda     #0
         sta     way
+        jsr     mark_block
         io_off
 @row:   jsr     at_row
         clc
@@ -1139,7 +1228,8 @@ _gfx_cells:
         lda     bp+1
         adc     row_hi,x
         sta     bp+1
-        io_off
+        txa
+        jsr     mark
 @char:  ldy     #0
         lda     (sp2),y
         bne     :+
@@ -1209,7 +1299,8 @@ _gfx_cell_put:
         lda     bp+1
         adc     row_hi,x
         sta     bp+1
-        io_off
+        txa
+        jsr     mark
         ldy     col
         lda     ink2
         sta     (cp),y

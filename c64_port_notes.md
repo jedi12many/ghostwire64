@@ -53,6 +53,7 @@ what is underneath:
 | `layout.txt` | Which functions share a page. Written by `make c64-layout` |
 | `profile.c`, `place.c` | Record the game playing, and work out that layout |
 | `duel64.c`, `duel_art.py` | The Sys-Op fight's screen, and the pictures for it |
+| `dash64.c` | What moves in Backdoor Dash. Its sprites are the stock version's, from `stock/dashart.py` |
 | `mkdisk.py` | Makes the disk image |
 
 Where the C64 has to differ, the shared code says `#ifdef GW_C64`.
@@ -68,13 +69,14 @@ would break this, such as a pointer to a constant on another page.
 Pages that are used together have to fit in the window together, or the machine
 spends its time copying. `make c64-layout` plays the game on the PC, records
 which functions each picture uses, and places them to suit. Run it after adding
-or or moving much code. An ordinary build gives new code a page but does not
+or moving much code. An ordinary build gives new code a page but does not
 rethink the rest.
 
 Copying is what costs the most in a fight, so the functions it needs are kept
 small: what is used now and then is a function of its own, and stays away until
 it is wanted. The recording plays every Sys-Op four times over for the same
-reason.
+reason, and Backdoor Dash twelve times, to the end and with all that can happen in
+it. When it only played short ones, the dash spent a third of its time copying.
 
 ## Memory
 
@@ -91,7 +93,7 @@ reason.
 | `$C000` | Bitmap being drawn, under the I/O |
 | `$E000` | Variables, under the KERNAL |
 
-Of the REU, 362K is pages, 58K is the pictures for the fight and about 65K is
+Of the REU, 362K is pages, 63K is the pictures for the fight and the dash, and about 65K is
 kept pictures. That is nearly all of 512K: the build stops when it no longer
 fits.
 
@@ -117,7 +119,7 @@ Things that have gone wrong before:
   the screen.
 - The program can start with the REU already filled. Whatever tests the REU must
   put back what it writes over.
-- Memory is nearly full. If a build overflows, look for variables that can share
+- Memory is nearly full: 26 bytes are free. If a build overflows, look for variables that can share
   a place (`SHARE` and `SCRATCH` in `pager.py`). Code that runs once a picture can
   keep its variables on the stack instead, as `garage.c` does.
 - Every function called from another page costs a few bytes of that memory for its
@@ -136,7 +138,7 @@ needs more color goes over them as sprites.
 | Dead Drop | `c64_shell/bar.txt`: the cells, six sprites over them, and one of rain |
 | Portraits | The best two colors for each cell. Then up to eight sprites for the colors most missed (`patch()` in `draw64.c`) |
 | Vehicles | The PC's shapes, and the `_MORE` lists in `garage.c` as sprites |
-| Dash | The runner is two multicolor sprites |
+| Dash | The runner is two multicolor sprites. ICE, shots, the shield, the jets and the runner's crash are the other six. Whatever is only partly in the pane is drawn instead, because nothing cuts a sprite off there |
 | Sys-Op fight | Up to four multicolor sprites to a fighter, over a painted place for each Sys-Op |
 
 `tiles.txt` and `bar.txt` are plain text, a letter to a pixel. The build turns
@@ -159,7 +161,12 @@ What makes it quick enough:
   is about to show (`gfx_mix`, `gfx_take`, `gfx_panel`) and stops if that is what
   is there.
 - The title, the bar and a room's floor are kept in the REU and copied back.
-- Only cells that changed go from the drawn picture to the one on show.
+- Only what changed goes from the drawn picture to the one on show. `gfx64.s`
+  notes the rows that were drawn in, and whether all of it was in the pane, and
+  `show()` compares only those. Whoever writes into the picture without `gfx64.s`
+  has to call `gfx_touch()`, or it stays out of sight.
+- In the dash, `show()` waits until the beam has left the track, so that an
+  upright is not seen in two places.
 
 Pictures a second in VICE on 2026-12-28, but for the title at stock speed, which
 is from 2026-12-26:
@@ -168,9 +175,9 @@ is from 2026-12-26:
 | :--- | :--- | :--- |
 | Title | 36 | 1.5 |
 | Phone | 90 | Not measured |
-| Dash | 31 | Not measured |
-| Mission cam | 21 to 40 | Not measured |
-| Sys-Op fight | 34 to 47 | Not measured |
+| Dash, playing itself at SEC 7 | 47, and 23 before the sprites | Not measured |
+| Mission cam | 19 to 56 | Not measured |
+| Sys-Op fight | 46 to 83 | Not measured |
 
 ## A trial for a stock C64
 

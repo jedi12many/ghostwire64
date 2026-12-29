@@ -367,7 +367,7 @@ static void drops(uint8_t clock)
 
                 COLORS[(PLACE_TOP + r) * 40u + 1 + col] =
                     k ? (uint8_t)(bright[c >> 4] << 4 | (c & 15)) : c;
-                gfx_drawn = 1;
+                gfx_touch((uint8_t)(PLACE_TOP + r));
             }
         }
     }
