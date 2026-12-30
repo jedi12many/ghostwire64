@@ -426,7 +426,7 @@ turn. Left and Right change who is up, with your deck after the last of them.
 
 | Order | What it does |
 | :--- | :--- |
-| Shoot | Aims at the best target in sight. The menu shows the chance to hit and the damage |
+| Shoot | Aims at the best target in sight. The menu shows the chance to hit and the damage. Things that go off are targets too, see below |
 | Move | Up to two spaces, to any that is lit. The line above the menu says who will see them there, and from how many they have cover |
 | Throw | A frag (14) or an EMP (18, machines only, frozen for 2 turns), up to five spaces to somewhere in sight. It hits everything within one space of where it lands |
 | Keep down | 3 harder to hit until their next turn |
@@ -434,7 +434,7 @@ turn. Left and Right change who is up, with your deck after the last of them.
 | Your deck | Quick-hacks, gadgets and the payload. Before the first order of a turn, a one-turn hack lands ahead of the crew |
 
 A frag hurts your own people as well, less their armor. The menu turns red and
-asks twice if it would. On auto, throws work as they always have: a frag reaches
+asks twice if it would, and the same goes for shooting at something beside them. On auto, throws work as they always have: a frag reaches
 every defender in the room.
 
 | With the crew in hand | Keys | Mouse |
@@ -447,6 +447,27 @@ every defender in the room.
 | Swap frag and EMP | Tab | Click the order |
 | Back | Esc | Click **Back** |
 | Skip ahead | Enter | Click the cam |
+
+### Things that go off
+
+Some of the cover in a room is worth shooting at. Aim at it and everything it
+would reach lights up, along with anything it would set off in turn. The line
+above the menu counts who is caught.
+
+| Thing | Where | What it does |
+| :--- | :--- | :--- |
+| Car, fuel drum or battery | Cars in the motor pool, drums in the open, batteries indoors | 10 damage to everyone within one space, less armor for your crew. Defenders lose 2 armor, and cover next to it is damaged |
+| Fuse box | Only where there are machines or a turret | Machines and the turret within two spaces freeze for 2 turns. People are not hurt |
+| Coolant | Indoors | Blinds everyone within one space. Your crew aim 4 worse on their next turn; for defenders it is an optic glitch, for 2 turns |
+
+One good hit does it. They are easy to hit, but a shot at somebody crouched
+behind one can chip it like any cover, and when that breaks it, it goes off. So
+can a frag. Afterwards the cover is gone.
+
+The defenders know this too: they will shoot one that would catch two or more of
+your crew and none of theirs. When you move, the line above the menu warns you if
+the space is next to one that can blow up. A crew on auto uses them as well, but
+never when one of their own would be caught.
 
 ### Hidden loot
 

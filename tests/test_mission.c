@@ -1785,6 +1785,8 @@ static int events_of(const Mission *m, uint8_t type, uint8_t a)
 }
 
 /* The odds on the menu are the odds on the dice. */
+static int kinds_of(const Mission *m, uint8_t type);
+
 static void check_odds(Mission *m, Campaign *c, uint8_t seat, uint8_t target)
 {
     Mission was = *m;
@@ -1946,6 +1948,222 @@ static void test_orders(void)
     check_odds(&m, &c, 1, MIS_TGT_TURRET);
     c.squad[0].weapon = PG_GEAR(GEAR_WEAPON, 3, BJ_COND_JUNK);
     check_odds(&m, &c, 0, 0);
+}
+
+#define RIG(cell) ((uint8_t)(MIS_TGT_RIG + (cell)))
+#define BIT(body) (1u << (body))
+
+/* Drums, junction boxes and coolant pipes: what they do, to whom, what sets
+ * them off, and who thinks of it. */
+static void test_rigs(void)
+{
+    static Campaign c;
+    static Mission m;
+    const uint8_t foe = MIS_BODY_FOE;
+    uint8_t i, hp, dmg, pct, kind, place, k, rigs;
+    int n, hits, tech, seen[3] = { 0, 0, 0 };
+    uint16_t seed;
+
+    crew(&c, 3, 3, 0, 14);
+    c.trace = 0;
+    take(&c, CORP_KUROGANE, 3, 104);
+    bare(&m, &c, 0, FIELD_CELL(8, 2));
+    for (i = 0; i < 4; ++i) {
+        m.at[i] = FIELD_CELL(1, i);
+        m.cyber[i] = 0;
+    }
+    m.hearts = 0;
+    m.foe[1] = m.foe[0];                     /* a guard and a machine */
+    m.foe[1].is_tech = 1;
+    m.foe[1].armor = 3;
+    m.at[foe] = FIELD_CELL(7, 1);
+    m.at[foe + 1] = FIELD_CELL(8, 2);
+
+    /* who is caught: by a drum anyone beside it, by a short the machines two
+     * away, in a cloud whoever can see */
+    m.ground[FIELD_CELL(7, 2)] = CELL_RIGGED(RIG_FUEL, RIG_HITS);
+    CHECK(mission_caught(&m, &c, ORD_SHOOT, FIELD_CELL(7, 2)) ==
+          (BIT(foe) | BIT(foe + 1)));
+    m.at[1] = FIELD_CELL(6, 3);
+    CHECK(mission_caught(&m, &c, ORD_SHOOT, FIELD_CELL(7, 2)) ==
+          (2u | BIT(foe) | BIT(foe + 1)));
+    m.ground[FIELD_CELL(7, 2)] = CELL_RIGGED(RIG_POWER, RIG_HITS);
+    CHECK(mission_caught(&m, &c, ORD_SHOOT, FIELD_CELL(7, 2)) ==
+          BIT(foe + 1));
+    m.ground[FIELD_CELL(7, 2)] = CELL_RIGGED(RIG_COOLANT, RIG_HITS);
+    CHECK(mission_caught(&m, &c, ORD_SHOOT, FIELD_CELL(7, 2)) ==
+          (2u | BIT(foe) | BIT(foe + 1)));
+    CHECK(mission_in_sight(&m, &c, 0, RIG(FIELD_CELL(7, 2))));
+
+    /* one with nobody near it is no target, and nor is bare floor */
+    m.ground[FIELD_CELL(4, 0)] = CELL_RIGGED(RIG_FUEL, RIG_HITS);
+    CHECK(!mission_in_sight(&m, &c, 0, RIG(FIELD_CELL(4, 0))));
+    CHECK(!mission_in_sight(&m, &c, 0, RIG(FIELD_CELL(5, 2))));
+    CHECK(!mission_order(&m, &c, 0, ORD_SHOOT, RIG(FIELD_CELL(4, 0))));
+    /* until something it sets off has: then it is */
+    m.ground[FIELD_CELL(5, 0)] = CELL_RIGGED(RIG_FUEL, RIG_HITS);
+    m.ground[FIELD_CELL(6, 1)] = CELL_RIGGED(RIG_FUEL, RIG_HITS);
+    CHECK(mission_in_sight(&m, &c, 0, RIG(FIELD_CELL(4, 0))));
+    CHECK(mission_caught(&m, &c, ORD_SHOOT, FIELD_CELL(4, 0)) ==
+          (2u | BIT(foe) | BIT(foe + 1)));
+    /* and a frag beside the first of them does as much */
+    CHECK(mission_caught(&m, &c, ORD_FRAG, FIELD_CELL(3, 0)) ==
+          (2u | BIT(foe) | BIT(foe + 1)));
+    CHECK(!mission_caught(&m, &c, ORD_EMP, FIELD_CELL(3, 0)));
+
+    /* it happens as promised, all of it, and once to each */
+    m.ground[FIELD_CELL(7, 2)] = CELL_RIGGED(RIG_FUEL, RIG_HITS);
+    m.ground[FIELD_CELL(8, 3)] = CELL_COVER + 2;
+    m.foe[1].armor = 3;
+    c.squad[1].hp = hp = 40;
+    for (n = 0; n < 40 && m.ground[FIELD_CELL(4, 0)] >= CELL_RIG; ++n) {
+        mission_open_turn(&m, &c, DO_WATCH);
+        CHECK(mission_order(&m, &c, 0, ORD_SHOOT, RIG(FIELD_CELL(4, 0))));
+        if (m.ground[FIELD_CELL(4, 0)] >= CELL_RIG) {
+            CHECK(m.events == 1 && !m.event[0].v);
+            m.open = m.acted = 0;
+        }
+    }
+    CHECK(m.events && m.event[0].type == EV_SHOT_RIG && m.event[0].v);
+    CHECK(kinds_of(&m, EV_RIG) == 4 && kinds_of(&m, EV_BLAST) == 3);
+    CHECK(m.foe[0].hp == 240 && m.foe[1].hp == 240 && m.foe[1].armor == 1);
+    CHECK(c.squad[1].hp < hp && c.squad[1].hp >= hp - 10);
+    CHECK(m.ground[FIELD_CELL(7, 2)] == CELL_FLOOR &&
+          m.ground[FIELD_CELL(4, 0)] == CELL_FLOOR);
+    CHECK(m.ground[FIELD_CELL(8, 3)] == CELL_COVER + 1);
+
+    /* a short stops the machine, and a cloud spoils everybody's aim */
+    m.ground[FIELD_CELL(6, 2)] = CELL_RIGGED(RIG_POWER, 0);
+    m.ground[FIELD_CELL(7, 2)] = CELL_RIGGED(RIG_COOLANT, 0);
+    m.acted = 0;
+    c.items[ITEM_FRAG] = 1;
+    m.frags = 0;
+    CHECK(mission_order(&m, &c, 0, ORD_FRAG, FIELD_CELL(5, 0)) ||
+          mission_order(&m, &c, 0, ORD_FRAG, FIELD_CELL(4, 0)));
+    CHECK(m.foe[1].frozen == 2 && !m.foe[0].frozen);
+    CHECK(m.foe[0].blinded == 2 && m.foe[1].blinded == 2);
+    CHECK(m.fogged == 2 && m.foe[0].hp == 240);
+    m.foe[0].blinded = 0;
+    pct = mission_shot(&m, &c, 1, 0, &dmg);
+    m.fogged = 0;
+    CHECK(mission_shot(&m, &c, 1, 0, &dmg) > pct);
+    m.fogged = 2;
+    mission_close_turn(&m, &c);
+    CHECK(!m.fogged);
+
+    /* the odds are what they say */
+    hits = 0;
+    memset(m.ground, CELL_FLOOR, sizeof m.ground);
+    c.squad[0].hp = 40;
+    m.at[0] = FIELD_CELL(0, 0);
+    for (i = 1; i < 4; ++i) {
+        m.at[i] = FIELD_CELL(0, i);
+    }
+    m.at[foe] = FIELD_CELL(8, 2);
+    m.fogged = 1;                            /* so that it is no certainty */
+    pct = 0;
+    for (n = 0; n < 4000; ++n) {
+        m.ground[FIELD_CELL(8, 1)] = CELL_RIGGED(RIG_POWER, RIG_HITS);
+        m.foe[1].hp = 250;
+        m.at[foe + 1] = FIELD_CELL(9, 1);
+        m.open = 1;
+        m.acted = 0;
+        pct = mission_shot(&m, &c, 0, RIG(FIELD_CELL(8, 1)), &dmg);
+        CHECK(mission_order(&m, &c, 0, ORD_SHOOT, RIG(FIELD_CELL(8, 1))));
+        hits += m.ground[FIELD_CELL(8, 1)] == CELL_FLOOR;
+    }
+    CHECK(pct >= 50 && hits > pct * 40 - 150 && hits < pct * 40 + 150);
+
+    /* two of them beside a drum: that is what the crew shoots, and they ask
+     * for it; but not with one of their own there */
+    m.fogged = 0;
+    m.foe[0].hp = m.foe[1].hp = 250;
+    m.foe[1].frozen = 0;
+    m.ground[FIELD_CELL(8, 1)] = CELL_RIGGED(RIG_FUEL, RIG_HITS);
+    CHECK(mission_best_shot(&m, &c, 0) == RIG(FIELD_CELL(8, 1)));
+    mission_turn(&m, &c, DO_WATCH);
+    CHECK(kinds_of(&m, EV_SHOT_RIG) >= 1);
+    m.ground[FIELD_CELL(8, 1)] = CELL_RIGGED(RIG_FUEL, RIG_HITS);
+    m.at[foe] = FIELD_CELL(8, 2);
+    m.at[foe + 1] = FIELD_CELL(9, 1);
+    m.at[3] = FIELD_CELL(7, 1);
+    CHECK(mission_best_shot(&m, &c, 0) != RIG(FIELD_CELL(8, 1)));
+
+    /* and the defenders do as much to us */
+    memset(m.ground, CELL_FLOOR, sizeof m.ground);
+    m.phase = MIS_COMBAT;
+    m.foe[1].hp = 0;
+    m.foe[0].blinded = m.foe[0].frozen = 0;
+    m.foe[0].atk = 20;
+    for (i = 0; i < 4; ++i) {
+        c.squad[i].hp = 60;
+        m.at[i] = FIELD_CELL(1, i);
+    }
+    mission_open_turn(&m, &c, DO_WATCH);
+    m.acted = 15;                            /* they stay where they are */
+    m.ground[FIELD_CELL(2, 1)] = CELL_RIGGED(RIG_FUEL, RIG_HITS);
+    mission_close_turn(&m, &c);
+    CHECK(events_of(&m, EV_SHOT_RIG, foe) == 1);
+    if (m.event[m.events - 1].type == EV_BLAST) {
+        CHECK(kinds_of(&m, EV_BLAST) == 3);
+        CHECK(c.squad[0].hp < 60 && c.squad[1].hp < 60 &&
+              c.squad[2].hp < 60 && c.squad[3].hp == 60);
+    }
+
+    /* strays: the first two only shake it */
+    memset(m.ground, CELL_FLOOR, sizeof m.ground);
+    m.foe[0].atk = 0;
+    for (k = 0, n = 0; n < 4000 && k < 20; ++n) {
+        uint8_t was, at = FIELD_CELL(2, 1);
+
+        m.phase = MIS_COMBAT;
+        m.foe[0].hp = 250;
+        m.foe[0].blinded = 9;                /* and shoot at people */
+        c.squad[0].level = c.squad[2].level = c.squad[3].level = 0;
+        c.squad[1].hp = 200;
+        m.at[1] = FIELD_CELL(1, 1);
+        m.at[foe] = FIELD_CELL(8, 1);
+        was = m.ground[at];
+        if (was < CELL_RIG) {
+            was = m.ground[at] = CELL_RIGGED(RIG_FUEL, RIG_HITS);
+        }
+        mission_open_turn(&m, &c, DO_WATCH);
+        m.acted = 2;
+        mission_close_turn(&m, &c);
+        if (m.ground[at] != was) {
+            CHECK(RIG_LEFT(was) == 2 ? m.ground[at] == was - 1
+                                     : m.ground[at] == CELL_FLOOR);
+            CHECK(kinds_of(&m, EV_RIG) == (RIG_LEFT(was) == 1));
+            ++k;
+        }
+    }
+    CHECK(k == 20);
+
+    /* every kind of room has some, and only where they make sense */
+    for (seed = 1; seed < 1500; ++seed) {
+        crew(&c, 3, 3, 0, 14);
+        take(&c, (uint8_t)(seed % CORP_COUNT), (uint8_t)(1 + seed % 10), seed);
+        mission_start(&m, &c);
+        mission_scout(&m, &c, 0);
+        place = mission_place_at(&m, 0);
+        rigs = 0;
+        tech = m.turret_max != 0;
+        for (i = 0; i < MIS_FOES; ++i) {
+            tech |= m.foe[i].hp && m.foe[i].is_tech;
+        }
+        for (i = 0; i < FIELD_CELLS; ++i) {
+            if (m.ground[i] >= CELL_RIG) {
+                kind = RIG_KIND(m.ground[i]);
+                CHECK(kind < 3 && RIG_LEFT(m.ground[i]) == RIG_HITS);
+                CHECK(kind != RIG_POWER || tech);
+                CHECK(i % FIELD_COLS > 2 || place == PLACE_GARAGE);
+                ++seen[kind];
+                ++rigs;
+            }
+        }
+        CHECK(rigs && rigs <= (place == PLACE_GARAGE ? 10 : 5));
+    }
+    CHECK(seen[0] > 100 && seen[1] > 100 && seen[2] > 100);
 }
 
 /* Every kind of job runs to an end with somebody giving the orders, and it is
@@ -2598,6 +2816,7 @@ int main(int argc, char **argv)
     test_hauls();
     test_cyberware();
     test_orders();
+    test_rigs();
     test_leading();
     test_risk();
 

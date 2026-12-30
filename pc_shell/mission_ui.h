@@ -46,7 +46,8 @@ enum MissionCmd {
 };
 
 /* What is being picked on the cam, for an order. */
-enum MissionPick { PICK_NONE = 0, PICK_SHOT, PICK_MOVE, PICK_FRAG, PICK_EMP };
+enum MissionPick { PICK_NONE = 0, PICK_SHOT, PICK_MOVE, PICK_FRAG, PICK_EMP,
+                   PICK_COUNT };
 
 /* Anyone or anything with a place on the cam. */
 #define WHO_SEAT      0                          /* + seat                  */
@@ -54,6 +55,10 @@ enum MissionPick { PICK_NONE = 0, PICK_SHOT, PICK_MOVE, PICK_FRAG, PICK_EMP };
 #define WHO_FOE       (WHO_VIP + 1)              /* + foe slot              */
 #define WHO_TURRET    (WHO_FOE + MIS_FOES)
 #define WHO_CONSOLE   (WHO_TURRET + 1)
+#define WHO_RIG       (WHO_CONSOLE + 1)          /* + the cell it is in     */
+#define WHO_TARGET(t) \
+    ((uint8_t)((t) < MIS_FOES ? WHO_FOE + (t) \
+             : (t) < MIS_TGT_RIG ? WHO_TURRET : WHO_RIG + (t) - MIS_TGT_RIG))
 
 #define SLOT_TARGET   6      /* the dossier's page for what is targeted     */
 
@@ -71,7 +76,7 @@ enum LedgerPage {
 
 /* Gunfire, blasts, hacks, splinters and the damage done. */
 enum FxKind { FX_NONE = 0, FX_SHOT, FX_MISS, FX_RING, FX_BOOM, FX_HACK,
-              FX_FAIL, FX_POP, FX_CHIP, FX_HURT, FX_SLASH };
+              FX_FAIL, FX_POP, FX_CHIP, FX_HURT, FX_SLASH, FX_CLOUD };
 
 typedef struct {
     uint8_t kind;        /* enum FxKind                                     */
@@ -154,6 +159,12 @@ typedef struct {
     uint8_t pick;        /* enum MissionPick                                */
     uint8_t spot;        /* the cell it is on, unless it is a target        */
     uint8_t lit[FIELD_CELLS];    /* where it can go                         */
+    uint8_t asked[8];    /* what the next two were worked out for           */
+    uint8_t shots;       /* targets in sight of the seat                    */
+    uint8_t throws;      /* there is something in reach of a throw          */
+    uint8_t aimed[2];    /* and the pick and the cell that these are for    */
+    uint16_t hurt;       /* who would be caught, as mission_caught()        */
+    uint8_t area[FIELD_CELLS];   /* and what would go up, HARM_* bits       */
 #endif
 } MissionUi;
 
@@ -185,8 +196,6 @@ const char *mission_ui_selected(MissionUi *u, const Campaign *c);
 uint8_t mission_ui_leading(const MissionUi *u);
 /* Something is still happening on the cam. */
 uint8_t mission_ui_playing(const MissionUi *u);
-/* Bodies hurt if it is thrown at the spot, as mission_caught(). */
-uint16_t mission_ui_caught(const MissionUi *u, const Campaign *c);
 #endif
 void mission_ui_commands(MissionUi *u, const Campaign *c);
 /* Where WHO_* is on the cam just now, pane-local. */
@@ -195,6 +204,8 @@ void mission_ui_spot(const MissionUi *u, uint8_t who, int *x, int *y);
 uint16_t mission_ui_turn_frames(const MissionUi *u);
 const char *mission_ui_speed_name(const MissionUi *u);
 const char *mission_ui_hack_name(uint8_t action);
+/* What to call the enum RigKind there: DRUM, CAR and so on. */
+const char *mission_ui_rig_name(const MissionUi *u, uint8_t kind);
 /* How many pages this ledger has, and what is on one of them. */
 uint8_t mission_ui_pages(const Tally *t);
 uint8_t mission_ui_page_kind(const Tally *t, uint8_t page);

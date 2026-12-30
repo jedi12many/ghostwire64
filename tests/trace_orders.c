@@ -44,8 +44,8 @@ static uint16_t asked(uint8_t seat)
     for (i = 0; i < ORD_COUNT; ++i) {
         sum = (uint16_t)(sum * 3u + mission_can_order(&m, &c, seat, i));
     }
-    for (i = 0; i <= MIS_TGT_TURRET; ++i) {
-        if (mission_in_sight(&m, seat, i)) {
+    for (i = 0; i < MIS_TARGETS; ++i) {
+        if (mission_in_sight(&m, &c, seat, i)) {
             sum = (uint16_t)(sum * 7u + mission_shot(&m, &c, seat, i, &hurt));
             sum = (uint16_t)(sum * 7u + hurt);
         }
@@ -65,7 +65,7 @@ static uint16_t asked(uint8_t seat)
  * each time. */
 static uint8_t tell(uint8_t seat, uint8_t order, uint8_t from)
 {
-    uint8_t i, n = order == ORD_SHOOT ? MIS_TGT_TURRET + 1 : FIELD_CELLS;
+    uint8_t i, n = order == ORD_SHOOT ? MIS_TARGETS : FIELD_CELLS;
     uint8_t where;
 
     for (i = 0; i < n; ++i) {

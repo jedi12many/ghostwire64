@@ -16,6 +16,7 @@
 #define SAVE "build/c64/profile.sav"
 #define QUIET __attribute__((no_instrument_function))
 #define DASHES 12
+#define JOBS 14                  /* the rooms take turns being fought in      */
 #define MAX_EVENTS 60000000u
 
 static void *where[4096];
@@ -369,7 +370,7 @@ static QUIET void fight(void)
             if (app.mission.paused) {
                 type('p');
             }
-            if (i % 6 == 3) {
+            if (i % 2) {
                 move_house();
             }
             if (i % 5 == 0) {
@@ -474,7 +475,7 @@ QUIET int main(int argc, char **argv)
     }
     hub_ui_init(&app, SAVE, 77);
     choose("LOAD GAME");
-    for (i = 0; i < 6; ++i) {
+    for (i = 0; i < JOBS; ++i) {
         hub_drop_job(&app.c);
         app.screen = SCR_PHONE;
         job(i);

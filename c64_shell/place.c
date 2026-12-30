@@ -2,10 +2,12 @@
  * goes, from a recording of the game being played (profile.c). Runs on the PC;
  * see pager.py, which writes the first file and reads the last.
  *
- *   place functions.txt trace.bin layout.txt WINDOW MAXPAGE
+ *   place functions.txt trace.bin layout.txt WINDOW MAXPAGE SEED
  *
  * functions.txt: "f NAME SIZE item item ..." and "i ID SIZE" for the constants
  * a page needs one copy of. trace.bin: 16 bit indexes of functions, in order.
+ * It prints what the layout costs: the search is a matter of luck, so pager.py
+ * runs a few with different seeds and keeps the best.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +22,11 @@
  * each step of the rules, of which a picture has several. */
 #define MARKER   "_read_keys__main64"
 #define MARKER_2 "_hub_ui_tick"
+/* The cam is the slowest thing to draw, and the minigames, which are most of the
+ * recording, have pictures to spare: what is copied for the cam counts for
+ * more. */
+#define CAM      "_people__mission_draw"
+#define CAM_WEIGHT 4
 #define TURNS    100000          /* no more than this many are looked at    */
 
 static char name[MAXF][64];
@@ -235,15 +242,17 @@ static double cost_of(int b)
 }
 
 /* What really gets loaded, in all and by page. */
-static unsigned char *visit;
+static unsigned char *visit, *weight;
+static unsigned char *heavy;            /* the same for the trace          */
 static long nv, came[400];
 
 #define PIECE 4000              /* visits, for trying things out on a part */
 
-static double replay(long *loads, int part)
+/* The cost of it, and what that is in loads and bytes. */
+static double replay(long *loads, double *copied, int part)
 {
     static int in[400], own[256];
-    double bytes = 0;
+    double bytes = 0, cost = 0;
     long t;
     int k;
 
@@ -251,9 +260,11 @@ static double replay(long *loads, int part)
         int last = -1;
 
         visit = malloc((size_t)nt + 1);
+        weight = malloc((size_t)nt + 1);
         for (t = 0; t < nt; ++t) {
             if (bank[trace[t]] != last) {
                 last = bank[trace[t]];
+                weight[nv] = heavy[t];
                 visit[nv++] = (unsigned char)last;
             }
         }
@@ -282,18 +293,20 @@ static double replay(long *loads, int part)
                 own[k] = b;
             }
             in[b] = 1;
-            ++came[b];
+            came[b] += weight[t];
             ++*loads;
             bytes += bsize[b];
+            cost += (double)weight[t] * (bsize[b] + LOAD_COST);
         }
     }
-    return bytes;
+    *copied = bytes;
+    return cost;
 }
+
+static unsigned long long s = 88172645463325252ull;
 
 static double frand(void)
 {
-    static unsigned long long s = 88172645463325252ull;
-
     s ^= s << 13;
     s ^= s >> 7;
     s ^= s << 17;
@@ -306,13 +319,13 @@ static double frand(void)
 static double refine(int window, int tries)
 {
     static int best_at[MAXF];
-    double best, now, cost, full, temp;
+    double best, now, cost, full, temp, bytes;
     long loads, was[400];
     int i, b, k, old[2], who[2], n, part = (int)(nv / 250000) + 1;
 
-    replay(&loads, 1);
+    replay(&loads, &bytes, 1);
     memcpy(best_at, at, sizeof best_at);
-    best = cost = replay(&loads, part) + (double)loads * LOAD_COST;
+    best = cost = replay(&loads, &bytes, part);
     memcpy(was, came, sizeof was);
     for (i = 0; i < tries; ++i) {
         double sum = 0, pick;
@@ -331,7 +344,7 @@ static double refine(int window, int tries)
             old[k] = at[b];
             at[b] = (int)(frand() * (window - grains(b) + 1));
         }
-        now = replay(&loads, part) + (double)loads * LOAD_COST;
+        now = replay(&loads, &bytes, part);
         if (now <= cost || frand() < temp / (temp + (now - cost) * 3)) {
             cost = now;
             memcpy(was, came, sizeof was);
@@ -346,9 +359,10 @@ static double refine(int window, int tries)
         }
     }
     memcpy(at, best_at, sizeof best_at);
-    full = replay(&loads, 1);
-    fprintf(stderr, "refined: %ld loads, %.0f bytes\n", loads, full);
-    return full + (double)loads * LOAD_COST;
+    full = replay(&loads, &bytes, 1);
+    fprintf(stderr, "refined: %ld loads, %.0f bytes, cost %.0f\n", loads, bytes,
+            full);
+    return full;
 }
 
 int main(int argc, char **argv)
@@ -360,9 +374,10 @@ int main(int argc, char **argv)
     long t, loads;
     FILE *f;
 
-    if (argc != 6) {
+    if (argc != 7) {
         return 2;
     }
+    s += 1000003ull * (unsigned long long)atoi(argv[6]);
     window = atoi(argv[4]) / GRAIN;
     maxpage = atoi(argv[5]);
     f = fopen(argv[1], "r");
@@ -390,6 +405,20 @@ int main(int argc, char **argv)
     trace = malloc((size_t)nt * 2 + 2);
     nt = (long)fread(trace, 2, (size_t)nt, f);
     fclose(f);
+
+    /* Which pictures are of the cam: from one turn of the loop to the next. */
+    heavy = malloc((size_t)nt + 1);
+    for (t = 0, j = 0; t < nt; t = j) {
+        int cam = 0;
+
+        for (j = (int)t; j < nt; ++j) {
+            cam |= !strcmp(name[trace[j]], CAM);
+            if (j > t && !strcmp(name[trace[j]], MARKER)) {
+                break;
+            }
+        }
+        memset(heavy + t, cam ? CAM_WEIGHT : 1, (size_t)(j - t));
+    }
 
     group(maxpage);
     /* What never ran goes with its neighbours in the file. */
@@ -446,7 +475,7 @@ int main(int argc, char **argv)
             }
             if (k < len) {
                 for (i = 0; i < k; ++i) {
-                    trg[b][recent[i]] += 1;
+                    trg[b][recent[i]] += heavy[t];
                 }
             } else {
                 ++len;
@@ -457,7 +486,7 @@ int main(int argc, char **argv)
     }
 
     for (round = 0; round < 6; ++round) {
-        double temp, start = 0, bytes;
+        double temp, start = 0, bytes, cost;
         long step, steps = 700000;
 
         for (i = 0; i < nb; ++i) {
@@ -480,18 +509,24 @@ int main(int argc, char **argv)
                 at[b] = was;
             }
         }
-        bytes = replay(&loads, 1);
+        cost = replay(&loads, &bytes, 1);
         fprintf(stderr, "try %d: %d pages, %ld loads, %.0f bytes\n", round, nb,
                 loads, bytes);
-        if (bytes + loads * LOAD_COST < best) {
-            best = bytes + loads * LOAD_COST;
+        if (cost < best) {
+            best = cost;
             memcpy(best_at, at, sizeof best_at);
         }
     }
     memcpy(at, best_at, sizeof at);
-    if (refine(window, 30000) < best) {
-        memcpy(best_at, at, sizeof best_at);
+    {
+        double cost = refine(window, 30000);
+
+        if (cost < best) {
+            best = cost;
+            memcpy(best_at, at, sizeof best_at);
+        }
     }
+    printf("%.0f\n", best);
     f = fopen(argv[3], "w");
     for (j = 0; j < nb; ++j) {
         fprintf(f, "page %d\n", best_at[j] * GRAIN);

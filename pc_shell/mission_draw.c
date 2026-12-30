@@ -472,9 +472,8 @@ static void people(const MissionUi *u, const Campaign *c)
     uint16_t caught = 0;         /* by what is about to be thrown */
 
 #ifdef MIS_ORDERS
-    if (mission_ui_leading(u) && u->pick >= PICK_FRAG &&
-        !mission_ui_playing(u)) {
-        caught = mission_ui_caught(u, c);
+    if (mission_ui_leading(u) && u->pick && !mission_ui_playing(u)) {
+        caught = u->hurt;
     }
 #endif
     spr_on = 0;
@@ -819,6 +818,23 @@ static void fx_boom(int x, int y, int a)
     }
 }
 
+/* A cloud of it, hanging about and thinning out. */
+static void fx_cloud(int x, int y, int a)
+{
+    static const uint8_t ink[4] = { C_CYAN, C_LGREY, C_WHITE, C_LBLUE };
+    int i, reach = a < 12 ? a * 2 : 24;
+
+    for (i = a / 3 - 4 < 0 ? 0 : a / 3 - 4; i < 20; ++i) {
+        int dx = (i * i * 7 + i * 13) % 49 - 24;
+        int dy = (i * i * 11 + i * 5 + 9) % 41 - 20;
+
+        dx = dx * reach / 24 + ((a + i * 5) / 8 & 3) - 1;
+        dy = dy * reach / 24 - a / 14;
+        gfx_rect(PANE_X + x + dx - 3, PANE_Y + y + dy, 7, 3, ink[i & 3]);
+        gfx_rect(PANE_X + x + dx - 1, PANE_Y + y + dy - 1, 4, 5, ink[i & 3]);
+    }
+}
+
 static void fx_hack(const Fx *f, int x, int y, int a)
 {
     int i;
@@ -866,6 +882,9 @@ static void fx_draw(const Fx *f)
         break;
     case FX_HACK:
         fx_hack(f, x, y, a);
+        break;
+    case FX_CLOUD:
+        fx_cloud(x, y, a);
         break;
     case FX_FAIL:
         if (a & 4) {
@@ -943,31 +962,41 @@ static void lit_cell(int x, int y, int tint)
 #endif
 }
 
-/* Where an order can go, under the people. */
+/* Where an order can go, or all that a throw or a shot would set off, under
+ * the people. */
 static void lit_floor(const MissionUi *u)
 {
-    uint8_t i = 0, col, row, moving = u->pick == PICK_MOVE;
-    uint8_t at_col = u->spot % FIELD_COLS, at_row = u->spot / FIELD_COLS;
+    uint8_t i = 0, col, row, lit, moving = u->pick == PICK_MOVE;
+    uint8_t shot = u->pick == PICK_SHOT;
     int bright = u->sh.clock / 10 & 1, x, y = PANE_Y + SCENE_ROW - 8;
     int color = moving ? C_GREEN : u->pick == PICK_FRAG ? C_ORANGE : C_LBLUE;
+    const uint8_t *hit = moving ? u->lit : u->area;
 
-    if (!mission_ui_leading(u) || mission_ui_playing(u) ||
-        u->pick < PICK_MOVE) {
+    if (!mission_ui_leading(u) || mission_ui_playing(u) || !u->pick ||
+        (shot && u->target < MIS_TGT_RIG)) {
         return;
     }
     for (row = 0; row < FIELD_ROWS; ++row, y += 16) {
         x = PANE_X + 8;
         for (col = 0; col < FIELD_COLS; ++col, ++i, x += 16) {
-            if (moving ? u->lit[i]
-                       : col + MIS_BLAST >= at_col && col <= at_col + MIS_BLAST &&
-                         row + MIS_BLAST >= at_row && row <= at_row + MIS_BLAST) {
+            lit = hit[i];
+            if (moving && lit) {
                 lit_cell(x, y, color);
+            } else if (u->m.ground[i] >= CELL_RIG && !moving &&
+                       (lit || shot)) {
+                continue;                    /* to be seen for what it is */
+            } else if (lit & (HARM_BLAST | HARM_SHORT | HARM_FOG)) {
+                lit_cell(x, y, lit & HARM_BLAST ? C_ORANGE
+                               : lit & HARM_SHORT ? C_LBLUE : C_CYAN);
 #ifndef GW_C64                               /* it would take the cars' colors */
-            } else if (u->lit[i]) {          /* it could go here too */
+            } else if (!shot && u->lit[i]) {          /* it could go here too */
                 gfx_rect(x + 7, y + 7, 2, 2, C_MGREY);
 #endif
             }
         }
+    }
+    if (shot) {
+        return;                              /* that has marks of its own */
     }
     hud_box(PANE_X + SCENE_CELL_X(u->spot) - 8,
             PANE_Y + SCENE_CELL_Y(u->spot) - 8, 16, 16,
@@ -975,7 +1004,7 @@ static void lit_floor(const MissionUi *u)
 }
 
 /* Who is up, what they are aiming at, and who a throw would catch. */
-static void lead_marks(const MissionUi *u, const Campaign *c)
+static void lead_marks(const MissionUi *u)
 {
     int x, y, x1, y1, i, n;
     uint16_t caught;
@@ -992,16 +1021,14 @@ static void lead_marks(const MissionUi *u, const Campaign *c)
         gfx_rect(PANE_X + x, PANE_Y + i + 3, 1, 1, C_WHITE);
     }
     if (u->pick == PICK_SHOT) {              /* the line of fire */
-        mission_ui_spot(u, u->target < MIS_FOES
-                        ? (uint8_t)(WHO_FOE + u->target) : WHO_TURRET,
-                        &x1, &y1);
+        mission_ui_spot(u, WHO_TARGET(u->target), &x1, &y1);
         n = abs(x1 - x) > abs(y1 - y) ? abs(x1 - x) : abs(y1 - y);
         for (i = 9 + (int)(u->sh.clock / 4 % 5); i < n - 8; i += 5) {
             gfx_rect(PANE_X + x + (x1 - x) * i / n,
                      PANE_Y + y + (y1 - y) * i / n, 2, 1, C_YELLOW);
         }
     }
-    caught = mission_ui_caught(u, c);
+    caught = u->pick ? u->hurt : 0;
 #ifdef GW_C64                            /* the others change colour there */
     for (i = MIS_BODIES; i <= MIS_BODIES; ++i) {
 #else
@@ -1024,8 +1051,18 @@ static void lead_line(const MissionUi *u, const Campaign *c)
     const SquadMember *s = &c->squad[u->seat];
     int i, seen = 0, safe = 0, foes = 0, ours = 0, own = MIS_NONE;
     uint16_t caught;
+    const char *what;
 
     if (u->pick == PICK_MOVE) {
+        for (i = 0; i < FIELD_CELLS; ++i) {
+            if (m->ground[i] >= CELL_RIG &&
+                RIG_KIND(m->ground[i]) == RIG_FUEL &&
+                field_dist((uint8_t)i, u->spot) <= MIS_BLAST) {
+                textf(0, INFO_Y, C_ORANGE, "THAT %s CAN BLOW UP!",
+                      mission_ui_rig_name(u, RIG_FUEL));
+                return;
+            }
+        }
         for (i = 0; i < MIS_FOES; ++i) {
             if (m->foe[i].hp && field_sees(m->ground, u->spot,
                                            m->at[MIS_BODY_FOE + i])) {
@@ -1041,7 +1078,7 @@ static void lead_line(const MissionUi *u, const Campaign *c)
         return;
     }
     if (u->pick) {
-        caught = mission_ui_caught(u, c);
+        caught = u->hurt;
         for (i = 0; i <= MIS_BODIES; ++i) {
             if (caught & (1u << i)) {
                 if (i >= MIS_BODY_FOE) {
@@ -1052,19 +1089,27 @@ static void lead_line(const MissionUi *u, const Campaign *c)
                 }
             }
         }
+        what = u->pick == PICK_SHOT
+            ? mission_ui_rig_name(u, RIG_KIND(m->ground[u->target -
+                                                        MIS_TGT_RIG]))
+            : u->pick == PICK_EMP ? "EMP" : "FRAG";
         if (ours > 1) {
-            textf(0, INFO_Y, C_LRED, "FRAG: HITS %d, AND %d OURS!", foes, ours);
+            textf(0, INFO_Y, C_LRED, "%s: %d, AND %d OURS!", what, foes, ours);
         } else if (ours) {
-            textf(0, INFO_Y, C_LRED, "FRAG: HITS %d, AND %.8s!", foes,
+            textf(0, INFO_Y, C_LRED, "%s: %d, AND %.8s!", what, foes,
                   own == MIS_VIP ? "CAPTIVE" : c->squad[own].name);
         } else {
-            textf(0, INFO_Y, foes ? C_YELLOW : C_MGREY, "%s: HITS %d",
-                  u->pick == PICK_EMP ? "EMP" : "FRAG", foes);
+            textf(0, INFO_Y, foes ? C_YELLOW : C_MGREY, "%s: CATCHES %d",
+                  what, foes);
         }
         return;
     }
     if (mission_ui_playing(u) && !m->open) {
         textf(0, INFO_Y, C_LRED, "THEIR TURN");
+        return;
+    }
+    if (m->fogged & (1u << u->seat)) {
+        textf(0, INFO_Y, C_CYAN, "%.8s CAN HARDLY SEE", s->name);
         return;
     }
     textf(0, INFO_Y, C_LGREEN, "%.8s %s HP%u/%u", s->name,
@@ -1086,9 +1131,8 @@ static void target_marks(const MissionUi *u)
         return;
     }
 #endif
-    mission_ui_spot(u, u->target < MIS_FOES ? (uint8_t)(WHO_FOE + u->target)
-                                         : WHO_TURRET, &x, &y);
-    half = u->target == MIS_TGT_TURRET || boss(&u->m.foe[u->target]) ? 10 : 6;
+    mission_ui_spot(u, WHO_TARGET(u->target), &x, &y);
+    half = u->target >= MIS_TGT_TURRET || boss(&u->m.foe[u->target]) ? 10 : 6;
 #ifdef GW_C64
     i = spare();
     if (i < SPRITES) {
@@ -1132,7 +1176,8 @@ static void target_line(const MissionUi *u, const Campaign *c)
 
 #ifdef MIS_ORDERS
     if (mission_ui_leading(u) && (mission_ui_playing(u) ||
-                                  (!u->deck && u->pick != PICK_SHOT))) {
+                                  (!u->deck && (u->pick != PICK_SHOT ||
+                                      u->target >= MIS_TGT_RIG)))) {
         lead_line(u, c);
         return;
     }
@@ -1239,7 +1284,7 @@ static void draw_cam(const MissionUi *u, const Campaign *c, uint8_t place)
     target_marks(u);
 #ifdef MIS_ORDERS
     if (mission_ui_leading(u)) {
-        lead_marks(u, c);
+        lead_marks(u);
         return;
     }
 #endif

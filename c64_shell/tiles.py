@@ -8,7 +8,7 @@ import sys
 
 INK = ".wrcpgbyonldmGBL"
 ROOMS = ("alley garage yard lobby hall stairs office lab suite servers roof "
-         "vault doors").split()
+         "vault rigs doors").split()
 # What a room's pieces are asked for by; see scene.c.
 PIECES = "raised tall tallodd low lowa lowb front back walls sides".split()
 

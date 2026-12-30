@@ -60,7 +60,7 @@ Where the C64 has to differ, the shared code says `#ifdef GW_C64`.
 
 ## Pages of code
 
-The compiled game is about 386K, far more than a C64 holds, so it is cut into
+The compiled game is about 393K, far more than a C64 holds, so it is cut into
 239 pages that live in the REU. There can be no more than 255. A call to another
 page goes through `farcall` in `start.s`, which copies the page in if it is not
 there. Where each one lies, where it goes and how long it is are in the REU too,
@@ -70,8 +70,10 @@ would break this, such as a pointer to a constant on another page.
 
 Pages that are used together have to fit in the window together, or the machine
 spends its time copying. `make c64-layout` plays the game on the PC, records
-which functions each picture uses, and places them to suit. Run it after adding
-or moving much code. An ordinary build gives new code a page but does not
+which functions each picture uses, and places them to suit. The placing is a
+search with some luck in it, so six run at once and the best is kept, and copying
+for the mission cam counts four times over: it is the slowest thing to draw. Run
+it after adding or moving much code. An ordinary build gives new code a page but does not
 rethink the rest.
 
 Copying is what costs the most in a fight, so the functions it needs are kept
@@ -80,8 +82,9 @@ it is wanted. The recording plays every Sys-Op eight times over for the same
 reason, and Backdoor Dash twelve times, to the end and with all that can happen in
 it. When it only played short ones, the dash spent a third of its time copying.
 
-It also gives the crew orders in half of its jobs, and fights in every kind of
-room about as often. To compare two layouts, time them in the same room: the Back
+It also gives the crew orders in half of its jobs, and moves house all through the
+others so that every kind of room is fought in. When there was hardly any rain in
+it, the alley lost a quarter of its speed. To compare two layouts, time them in the same room: the Back
 Alley, with its rain, is slower than the others.
 
 ## Memory
@@ -99,9 +102,9 @@ Alley, with its rain, is slower than the others.
 | `$C000` | Bitmap being drawn, under the I/O |
 | `$E000` | Variables, under the KERNAL |
 
-Of the REU, 386K is pages, 63K is the pictures for the fight and the dash, and
+Of the REU, 393K is pages, 63K is the pictures for the fight and the dash, and
 about 65K is kept pictures. Together that is just over 512K, so the game asks for
-1 MB and the build stops when that is full. Main memory has about 800 bytes left,
+1 MB and the build stops when that is full. Main memory has about 700 bytes left,
 and every function called from another page takes 6 of them. The cartridge has 2 of
 its 64 banks left.
 
@@ -249,13 +252,24 @@ three times as fast, but its REU may not be.
 
 | | Motor pool | Back alley |
 | :--- | :--- | :--- |
-| A fight on auto, paused | 40 | 30 |
-| The same, running | 26 | 20 |
-| The orders menu | 20 to 27 | 28 |
-| Picking a space to move to | 22 to 27 | 27 |
+| A fight on auto, paused | 36 | 27 |
+| The same, running | 16 to 21 | 18 |
+| The orders menu | 24 | 27 |
+| Picking a space to move to | 23 | 26 |
 
 Aiming a throw is 18 to 23 in the motor pool, and an explosion about 10. The Sys-Op
 fight is 64 to 86.
+
+What the menu and the pictures want to know about the room, such as who is in
+sight and who a blast would catch, is worked out when somebody acts or the aim
+changes (`look_round()` and `would_catch()` in `mission_ui.c`), never for each
+picture. Before that, aiming could stop the game for up to 13 seconds.
+
+## Things that go off
+
+The same rules as on the PC, drawn with tiles (`rigs` in `tiles.txt`). A car that
+has been hit burns. Its fire has a cheap drawing of its own, `fires()` in
+`scene.c`: half a garage can be alight at once.
 
 ## Checked, and not
 
@@ -267,7 +281,7 @@ from Training.
 
 Not checked:
 
-- The crew orders on real hardware. (The rest has been played on a C64 Ultimate,
+- The things that go off on real hardware. (The rest has been played on a C64 Ultimate,
   from the cartridge.)
 - NTSC.
 

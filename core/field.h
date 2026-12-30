@@ -21,6 +21,19 @@
 #define CELL_WALL    2           /* tall: stops sight and movement          */
 #define CELL_COVER   3           /* low: protects, can be seen over         */
 #define COVER_HITS   3
+/* Low cover that does something when it is hit: a kind, and the hits it can
+ * still take from strays. With none left it is about to go off. */
+#define CELL_RIG     8
+#define CELL_RIGGED(kind, hits) ((uint8_t)(CELL_RIG + ((kind) << 2) + (hits)))
+#define RIG_KIND(ground) ((uint8_t)(((ground) >> 2) - 2))
+#define RIG_LEFT(ground) ((uint8_t)((ground) & 3))
+#define RIG_HITS     2
+
+enum RigKind {
+    RIG_FUEL = 0,        /* a drum, a battery, a car: goes up               */
+    RIG_POWER,           /* a junction box: stops machines near it          */
+    RIG_COOLANT          /* a pipe: blinds whoever is in the cloud          */
+};
 
 /* How far from the nearest enemy somebody likes to be. */
 #define WANT_MELEE   1

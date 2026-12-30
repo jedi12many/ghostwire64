@@ -1044,14 +1044,17 @@ static void test_the_orders(void)
             key(UI_NEXT_TAB);
         }
         CHECK(u->pick == PICK_FRAG);
-        CHECK(mission_ui_caught(u, &app.c) == 1u << MIS_BODY_FOE);
+        mission_ui_commands(u, &app.c);
+        CHECK(u->hurt == 1u << MIS_BODY_FOE);
+        CHECK(u->hurt == mission_caught(&u->m, &app.c, ORD_FRAG, u->spot));
         hub_ui_draw(&app);
         key(UI_NEXT_TAB);
         CHECK(u->pick == PICK_EMP);
         key(UI_NEXT_TAB);
         n = app.c.items[ITEM_FRAG] + u->m.frags;
         u->spot = u->m.at[u->seat];
-        CHECK(mission_ui_caught(u, &app.c) & (1u << u->seat));
+        mission_ui_commands(u, &app.c);
+        CHECK(u->hurt & (1u << u->seat));
         hub_ui_draw(&app);
         key(UI_OK);
         CHECK(app.c.items[ITEM_FRAG] + u->m.frags == n && u->confirm);

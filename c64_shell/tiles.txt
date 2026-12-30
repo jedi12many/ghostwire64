@@ -1694,6 +1694,89 @@ yyy.....GGG.....
 .yyy.....GGG....
 yyy.....GGG.....
 
+# --- what goes off when it is hit, wherever it stands
+tile fueldrum
+rrrrrrrr
+ryyyyyyy
+ryrrrrrr
+ryrrrrrr
+ryrrrrry
+ryrrrryy
+ryrrrryy
+ryrrryyy
+ryrrryyy
+ryrryyyy
+ryrryyyr
+ryrryyrr
+ryrrryrr
+ryrrrrry
+ryyyyyyy
+rrrrrrrr
+tile battery
+..yyy......yyy..
+..yyy......yyy..
+yyyyyyyyyyyyyyyy
+yy..yy..yy..yy..
+y..yy..yy..yy..y
+..yy..yy..yy..yy
+yyyyyyyyyyyyyyyy
+................
+GGGGGGGGGGGGGGGG
+G..............G
+G.GGG.GGG.GGG..G
+G.GGG.GGG.GGG.GG
+G.GGG.GGG.GGG.GG
+G.GGG.GGG.GGG..G
+G..............G
+GGGGGGGGGGGGGGGG
+tile fusebox
+mmmmmmmmmmmmmmmm
+mmmmmmmmmmyymmmm
+mmmmmmmmmyyymmmm
+mmmmmmmmyyymmmmm
+mmmmmmmyyymmmmmm
+mmmmmmyyymmmmmmm
+mmmmmyyyyyyymmmm
+mmmmyyyyyyyymmmm
+mmmmmmmmyyymmmmm
+mmmmmmmyyymmmmmm
+mmmmmmyyymmmmmmm
+mmmmmyyymmmmmmmm
+mmmmyyymmmmmmmmm
+mmmmyymmmmmmmmmm
+mmmmmmmmmmmmmmmm
+mmmmmmmmmmmmmmmm
+tile coolant
+................
+...cccccccccc...
+.......cc.......
+.......cc.......
+.cc....cc....cc.
+.cccccccccccccc.
+.cc..........cc.
+ccc..........ccc
+cccccccccccccccc
+cccccccccccccccc
+.cccccccccccccc.
+.cc..........cc.
+.cc..........cc.
+................
+................
+................
+
+# raised is a drum, tall a battery, front a fuse box, back a coolant pipe
+room rigs
+map ............
+map ............
+map ............
+map ............
+map ............
+. blank
+raised fueldrum
+tall battery
+front fusebox
+back coolant
+
 room doors
 walls doorshut
 sides dooropen

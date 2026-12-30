@@ -119,6 +119,28 @@ static void walls(int face, int mortar)
 
 #endif
 
+#ifdef GW_C64
+/* The cars on fire in a row of a garage, a bit each. Half of them can be, so
+ * all in one go, straight to gfx_rect(), and no arithmetic that it finds hard. */
+static void fires(uint16_t cars, int y, unsigned clock)
+{
+    static const uint8_t tall[8] = { 3, 8, 5, 9, 4, 7, 10, 6 };
+    uint8_t i, h, t = (uint8_t)(clock >> 2);
+    int x;
+
+    for (x = PANE_X + 12; cars; cars >>= 1, x += 16) {
+        if (!(cars & 1)) {
+            continue;
+        }
+        for (i = 0; i < 8; i += 2) {
+            h = tall[(uint8_t)(t + i + (i >> 1)) & 7];
+            gfx_rect(x + i, y - h, 2, h, C_ORANGE);
+            h >>= 1;
+            gfx_rect(x + i, y - h, 2, h, C_YELLOW);
+        }
+    }
+}
+#else
 static void flame(int x, int y, unsigned clock, int wide)
 {
     int i;
@@ -135,6 +157,8 @@ static void flame(int x, int y, unsigned clock, int wide)
         px(x - 3 + i * 3 + (rise / 6 & 1), y - 8 - rise, C_MGREY);
     }
 }
+
+#endif
 
 #ifndef GW_C64
 /* --- the floor and walls of each ------------------------------------------ */
@@ -628,6 +652,68 @@ static void damaged(int x, int y, int hits)
     }
 }
 
+/* What goes off when it is hit: a drum or a battery, a fuse box, a pipe. */
+static void rig(uint8_t place, int kind, int x, int y)
+{
+    int i;
+
+    if (kind == RIG_POWER) {
+        box(x + 2, y + 1, 12, 14, C_MGREY);
+        frame(x + 2, y + 1, 12, 14, C_LGREY);
+        for (i = 0; i < 4; ++i) {                      /* a bolt */
+            px(x + 9 - i, y + 4 + i, C_YELLOW);
+            px(x + 8 - i, y + 4 + i, C_YELLOW);
+            px(x + 9 - i, y + 8 + i, C_YELLOW);
+            px(x + 10 - i, y + 8 + i, C_YELLOW);
+        }
+        box(x + 6, y + 7, 5, 1, C_YELLOW);
+    } else if (kind == RIG_COOLANT) {
+        box(x, y + 5, 16, 7, C_CYAN);
+        box(x, y + 6, 16, 1, C_WHITE);
+        box(x, y + 11, 16, 1, C_BLUE);
+        box(x + 2, y + 4, 2, 9, C_LGREY);              /* flanges */
+        box(x + 12, y + 4, 2, 9, C_LGREY);
+        box(x + 7, y + 2, 2, 4, C_LGREY);              /* and a valve */
+        box(x + 4, y + 1, 8, 2, C_RED);
+    } else if (place == PLACE_ALLEY || place == PLACE_YARD ||
+               place == PLACE_ROOF) {
+        disc(x + 8, y + 8, 7, C_RED);                  /* a drum */
+        disc(x + 8, y + 8, 5, C_LRED);
+        for (i = 0; i < 4; ++i) {                      /* with a flame on it */
+            box(x + 8 - i, y + 5 + i, 1 + 2 * i, 1, C_YELLOW);
+        }
+        box(x + 6, y + 9, 5, 2, C_YELLOW);
+    } else {
+        box(x + 1, y + 3, 14, 11, C_DGREY);            /* a battery */
+        box(x + 1, y + 3, 14, 3, C_YELLOW);
+        for (i = 2; i < 15; i += 4) {
+            box(x + i, y + 3, 2, 3, C_BLACK);
+        }
+        box(x + 3, y + 1, 3, 2, C_LRED);
+        box(x + 10, y + 1, 3, 2, C_LGREY);
+        box(x + 3, y + 9, 7, 3, C_GREEN);
+    }
+}
+
+/* A lamp on each, and once it has been hit it spits. */
+static void rig_moves(uint8_t here, int x, int y, unsigned clock)
+{
+    static const uint8_t ink[3] = { C_LRED, C_YELLOW, C_LBLUE };
+    int kind = RIG_KIND(here);
+    unsigned i, g;
+
+    if (kind != RIG_COOLANT) {
+        box(x + 12, y + 11, 2, 2, clock / 20 & 1 ? ink[kind] : C_BLACK);
+    }
+    if (RIG_LEFT(here) < RIG_HITS) {
+        for (i = 0; i < 7; ++i) {
+            g = grain(i * 31 + clock / 5u);
+            px(x + (int)(g % 16u), y + (int)(g / 16u % 14u),
+               i & 1 ? C_WHITE : kind == RIG_COOLANT ? C_CYAN : C_YELLOW);
+        }
+    }
+}
+
 /* The lights on a rack, the bubbles in a tank, the screen on a desk. */
 static void thing_moves(uint8_t place, uint8_t here, int x, int y, int col,
                         unsigned clock)
@@ -635,7 +721,9 @@ static void thing_moves(uint8_t place, uint8_t here, int x, int y, int col,
     static const uint8_t led[4] = { C_CYAN, C_GREEN, C_YELLOW, C_LRED };
     int i;
 
-    if (here != CELL_WALL) {
+    if (here >= CELL_RIG) {
+        rig_moves(here, x, y, clock);
+    } else if (here != CELL_WALL) {
         if (place == PLACE_OFFICE) {
             box(x + 6, y + 5, 5, 3,
                 ((clock / 17 + (unsigned)(x + y)) % 9) ? C_CYAN : C_WHITE);
@@ -697,6 +785,10 @@ static int car_at(uint8_t place, const uint8_t *ground, int c, int r)
     if (front < CELL_COVER || back < CELL_COVER) {
         return 0;
     }
+    if (front >= CELL_RIG) {                           /* hit, it burns */
+        return RIG_LEFT(front) < RIG_HITS || RIG_LEFT(back) < RIG_HITS
+            ? 1 : COVER_HITS;
+    }
     return (back < front ? back : front) - CELL_COVER + 1;
 }
 
@@ -712,7 +804,7 @@ static void busy(uint8_t place, const uint8_t *ground, int c, int r,
         if (car_at(place, ground, c, r) == 1) {
             flame(x + 8, y + 18, clock, 4);
         }
-    } else if (here == CELL_WALL || here >= CELL_COVER) {
+    } else {
         thing_moves(place, here, x, y, c, clock);
     }
 }
@@ -749,6 +841,8 @@ static void things(uint8_t place, const uint8_t *ground, int turned,
                 car(x, y, c, whole);
             } else if (r && car_at(place, ground, c, r - 1)) {
                 continue;                      /* drawn with its front */
+            } else if (here >= CELL_RIG) {
+                rig(place, RIG_KIND(here), x, y);
             } else {
                 low(place, x, y, c);
                 damaged(x, y, here - CELL_COVER + 1);
@@ -857,10 +951,6 @@ static void busy_things(uint8_t place, const uint8_t *ground, unsigned clock)
     const uint8_t *at = ground;
     int c, r;
 
-    if (place != PLACE_GARAGE && place != PLACE_LAB &&
-        place != PLACE_OFFICE && place != PLACE_SERVERS) {
-        return;
-    }
     for (r = 0; r < FIELD_ROWS; ++r) {
         for (c = 0; c < FIELD_COLS; ++c) {
             uint8_t here = *at++;
@@ -980,6 +1070,16 @@ static void things(uint8_t place, const uint8_t *ground, uint8_t turn,
                     }
                     continue;
                 }
+                if (here >= CELL_RIG) {
+                    tile_fetch(TILE_RIGS, RIG_KIND(here) == RIG_POWER
+                               ? TILE_FRONT : RIG_KIND(here) == RIG_COOLANT
+                               ? TILE_BACK : place == PLACE_ALLEY ||
+                                 place == PLACE_YARD || place == PLACE_ROOF
+                               ? TILE_RAISED : TILE_TALL, 0, 0);
+                    lay((uint8_t)(1 + c * 2), (uint8_t)(1 + r * 2),
+                        RIG_LEFT(here) < RIG_HITS);
+                    continue;
+                }
             }
             tile_fetch(place, what, c, (uint8_t)(turn ? turn + c + r : 0));
             lay((uint8_t)(1 + c * 2), (uint8_t)(1 + r * 2), hits);
@@ -1008,10 +1108,15 @@ static void moves(uint8_t place, const uint8_t *ground, unsigned clock)
     }
     if (place == PLACE_GARAGE) {
         for (r = 0; r < 4; r += 3) {
+            uint16_t cars = 0;
+
             for (c = 0; c < FIELD_COLS; ++c) {
                 if (car_at(place, ground, c, r) == 1) {
-                    flame(16 + c * 16, SCENE_ROW + 10 + r * 16, clock, 4);
+                    cars |= (uint16_t)(1u << c);
                 }
+            }
+            if (cars) {
+                fires(cars, PANE_Y + SCENE_ROW + 10 + r * 16, clock);
             }
         }
     } else if (place == PLACE_ALLEY) {

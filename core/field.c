@@ -127,35 +127,55 @@ static uint8_t gap(uint8_t a, uint8_t b)
     return a > b ? (uint8_t)(a - b) : (uint8_t)(b - a);
 }
 
+/* Where a cell is. Not with a division: that takes the C64 a thousand cycles,
+ * and these two are asked for more than anything else. */
+#define SPLIT(cell, x, y) \
+    for ((x) = (cell), (y) = 0; (x) >= FIELD_COLS; ++(y)) { \
+        (x) = (uint8_t)((x) - FIELD_COLS); \
+    }
+
 uint8_t field_dist(uint8_t a, uint8_t b)
 {
-    uint8_t dx = gap((uint8_t)(a % FIELD_COLS), (uint8_t)(b % FIELD_COLS));
-    uint8_t dy = gap((uint8_t)(a / FIELD_COLS), (uint8_t)(b / FIELD_COLS));
+    uint8_t ax, ay, bx, by;
 
-    return dx > dy ? dx : dy;
+    SPLIT(a, ax, ay)
+    SPLIT(b, bx, by)
+    ax = gap(ax, bx);
+    ay = gap(ay, by);
+    return ax > ay ? ax : ay;
 }
 
 uint8_t field_sees(const uint8_t *ground, uint8_t from, uint8_t to)
 {
-    int8_t x = (int8_t)(from % FIELD_COLS), y = (int8_t)(from / FIELD_COLS);
-    int8_t tx = (int8_t)(to % FIELD_COLS), ty = (int8_t)(to / FIELD_COLS);
-    int8_t dx = (int8_t)(tx > x ? tx - x : x - tx);
-    int8_t dy = (int8_t)(ty > y ? ty - y : y - ty);
-    int8_t sx = (int8_t)(tx > x ? 1 : -1), sy = (int8_t)(ty > y ? 1 : -1);
-    int8_t err = (int8_t)(dx - dy), twice;
+    uint8_t x, y, tx, ty, dx, dy;
+    int8_t err, twice;
+
+    SPLIT(from, x, y)
+    SPLIT(to, tx, ty)
+    dx = gap(x, tx);
+    dy = gap(y, ty);
+    err = (int8_t)(dx - dy);
 
     /* Bresenham, looking only at the cells in between. */
-    while (x != tx || y != ty) {
+    while (from != to) {
         twice = (int8_t)(err * 2);
-        if (twice > -dy) {
+        if (twice > -(int8_t)dy) {
             err = (int8_t)(err - dy);
-            x = (int8_t)(x + sx);
+            if (tx > x) {
+                ++from;
+            } else {
+                --from;
+            }
         }
-        if (twice < dx) {
+        if (twice < (int8_t)dx) {
             err = (int8_t)(err + dx);
-            y = (int8_t)(y + sy);
+            if (ty > y) {
+                from = (uint8_t)(from + FIELD_COLS);
+            } else {
+                from = (uint8_t)(from - FIELD_COLS);
+            }
         }
-        if ((x != tx || y != ty) && ground[FIELD_CELL(x, y)] == CELL_WALL) {
+        if (from != to && ground[from] == CELL_WALL) {
             return 0;
         }
     }

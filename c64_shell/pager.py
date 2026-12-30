@@ -22,6 +22,7 @@ to hold for that to work is checked here:
 import glob
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -33,6 +34,7 @@ import dashart                           # noqa: E402
 
 OUT = "build/c64"
 WINDOW, WINDOW_END, GRAIN, PAGE_MAX = 0x8000, 0xC000, 256, 2560
+SEARCHES = 6                             # layouts to try at once
 HIGH, HIGH_END = 0xE000, 0xFFF9
 TAPE, TAPE_END = 0x0334, 0x03C0  # tape buffer; the rest is start.s's IRQ_STACK
 LOW, LOW_END = 0x0801, 0x5AC0    # five sprites, then the colours on show
@@ -99,8 +101,8 @@ _hub_cyber_name _hub_cyber_what
 _hub_gear_name _hub_item_name _hub_mod_name _hub_chassis_name
 _hub_specialty_name _hub_rom_name _mission_room_name_at _mission_room_name
 _planted__hub_ui _calls_for__hub_ui _driver_traits__hub_ui
-_mission_ui_speed_name _mission_ui_hack_name _foe_called__mission_ui
-_seat_name__mission_ui _no_hack__mission_ui _fail_text__draw_pane
+_mission_ui_speed_name _mission_ui_hack_name _mission_ui_rig_name
+_foe_called__mission_ui _seat_name__mission_ui _no_hack__mission_ui _fail_text__draw_pane
 """.split())
 # Looked at by hand: the constant fetched just before is not what is passed.
 CHECKED = {("_runner__portrait", "_body__portrait"),
@@ -653,8 +655,22 @@ def make_layout(prog, trace):
             f.write("i %d %d\n" % (i, prog.u[x].size))
         f.writelines(lines)
     print("%d calls between %d functions" % (len(ours), len(prog.paged)))
-    run(os.path.abspath(OUT + "/place.exe"), OUT + "/functions.txt", OUT + "/calls.bin",
-        LAYOUT, str(WINDOW_END - WINDOW), str(PAGE_MAX))
+    # A search with some luck in it: a few at once, and the best is kept.
+    jobs = [subprocess.Popen(
+        [os.path.abspath(OUT + "/place.exe"), OUT + "/functions.txt",
+         OUT + "/calls.bin", "%s/layout%d.txt" % (OUT, seed),
+         str(WINDOW_END - WINDOW), str(PAGE_MAX), str(seed)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        for seed in range(SEARCHES)]
+    best = None
+    for seed, job in enumerate(jobs):
+        out, err = job.communicate()
+        if job.returncode:
+            raise SystemExit("place failed: " + err)
+        print("search %d: %s" % (seed, err.strip().splitlines()[-1]))
+        if best is None or float(out) < best[0]:
+            best = (float(out), seed)
+    shutil.copyfile("%s/layout%d.txt" % (OUT, best[1]), LAYOUT)
 
 
 def main():

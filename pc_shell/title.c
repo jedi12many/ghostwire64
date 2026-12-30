@@ -471,7 +471,7 @@ static void boot_banner(void)
 
     text_centered(BOOT_1, "**** COMMODORE 64 BASIC V2 ****", C_LBLUE);
     text_centered(BOOT_2, "64K RAM SYSTEM  38911 BASIC BYTES FREE", C_CYAN);
-    text_centered(BOOT_3, "REU 512K DETECTED // SID $D400 OK", C_LGREEN);
+    text_centered(BOOT_3, "REU 1024K DETECTED // SID $D400 OK", C_LGREEN);
 
     gfx_rect(16, BOOT_BAR, 288, 4, C_CYAN);
     gfx_rect(8, BOOT_BOX, SCREEN_W - 16, BOOT_TALL, C_BLACK);

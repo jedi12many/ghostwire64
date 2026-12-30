@@ -39,6 +39,12 @@ static const uint8_t hack_turns[DO_COUNT] = { 0, 2, 1, 1, 0, 0, 0, 0, 0 };
 #define EMP_WORTH      18      /* only thrown at this much HP              */
 #define FRAG_DMG       10
 #define BLAST_DMG      14      /* one that was aimed: more, but only there */
+#define RIG_DMG        10      /* a drum, a battery or a car going up      */
+#define RIG_DC          8      /* it does not dodge                        */
+#define RIG_TURNS       2      /* what a short or a cloud does lasts       */
+#define RIG_WORTH      16      /* the harm that makes one worth a shot     */
+#define RIG_CREW        2      /* or for the defenders, how many of us     */
+#define FOG_AIM         4      /* off the aim of a merc in a cloud         */
 #define FRAG_ARMOR      4      /* thrown when someone wears this much      */
 #define HEAVY_FRAGS     2      /* in a heavy's frag pack                   */
 #define BREACH_TURRET   3      /* a breacher's extra on a turret...        */
@@ -287,18 +293,70 @@ static void move_to(Mission *m, uint8_t body, uint8_t cell)
     }
 }
 
+/* Something is about to go off: see settle(). */
+static uint8_t primed;
+
 /* A round or a blast into something low. It only takes so many. */
 static void chip(Mission *m, uint8_t cell)
 {
-    if (m->ground[cell] < CELL_COVER) {
+    uint8_t here = m->ground[cell];
+
+    if (here < CELL_COVER || (here >= CELL_RIG && !RIG_LEFT(here))) {
         return;
     }
-    if (m->ground[cell] == CELL_COVER) {
-        m->ground[cell] = CELL_FLOOR;
-        say(m, EV_COVER, 0, cell, 0);
+    here = (uint8_t)(here == CELL_COVER ? CELL_FLOOR : here - 1);
+    m->ground[cell] = here;
+    if (here >= CELL_RIG && !RIG_LEFT(here)) {
+        primed = 1;
     } else {
-        --m->ground[cell];
-        say(m, EV_COVER, 0, cell, (uint8_t)(m->ground[cell] - CELL_COVER + 1));
+        say(m, EV_COVER, 0, cell, here);
+    }
+}
+
+/* The things in a room that go off, on some of its low cover: three kinds to
+ * a place, two bits each. In a garage it is the cars, all of them. */
+#define THREE(a, b, c) (RIG_##a | RIG_##b << 2 | RIG_##c << 4)
+static const uint8_t rigs[PLACE_COUNT] = {
+    THREE(FUEL, POWER, FUEL),       THREE(FUEL, FUEL, FUEL),
+    THREE(FUEL, POWER, FUEL),       THREE(FUEL, COOLANT, POWER),
+    THREE(COOLANT, FUEL, POWER),    THREE(FUEL, POWER, FUEL),
+    THREE(FUEL, POWER, COOLANT),    THREE(FUEL, COOLANT, FUEL),
+    THREE(FUEL, COOLANT, POWER),    THREE(POWER, FUEL, COOLANT),
+    THREE(FUEL, POWER, FUEL),       THREE(FUEL, COOLANT, POWER)
+};
+#undef THREE
+
+static void rig_room(Mission *m, uint16_t seed)
+{
+    uint8_t place = mission_place_at(m, m->room), kinds = rigs[place];
+    uint8_t cell, x = 0, kind, i, tech = m->turret_max;
+    uint8_t nth = (uint8_t)((uint8_t)(seed ^ (seed >> 8)) + m->room) % 3;
+
+    for (i = 0; i < MIS_FOES; ++i) {
+        tech |= m->foe[i].hp && m->foe[i].is_tech;
+    }
+    primed = 0;
+    for (cell = 0; cell < FIELD_CELLS; ++cell, ++x) {
+        if (x == FIELD_COLS) {
+            x = 0;
+        }
+        if (m->ground[cell] < CELL_COVER) {
+            continue;
+        }
+        if (place != PLACE_GARAGE &&
+            (x < 3 || (place == PLACE_SUITE && (x == 6 || x == 7)))) {
+            continue;                        /* on top of us; or the bed */
+        }
+        if (nth++ == 2 && place != PLACE_GARAGE) {
+            nth = 0;                         /* one in three is what it was */
+            continue;
+        }
+        kind = kinds & 3;
+        kinds = (uint8_t)(kinds >> 2 | kind << 4);
+        if (kind == RIG_POWER && !tech) {
+            kind = RIG_COOLANT;              /* nothing here to stop */
+        }
+        m->ground[cell] = CELL_RIGGED(kind, RIG_HITS);
     }
 }
 
@@ -465,7 +523,7 @@ static void enter_room(Mission *m, const Campaign *c)
 
     memset(m->foe, 0, sizeof m->foe);
     m->turn = 0;
-    m->hiding = 0;
+    m->hiding = m->fogged = 0;
     m->turret_stun = 0;
     m->turret_ours = 0;
     memset(m->up, 0, sizeof m->up);
@@ -533,6 +591,7 @@ static void enter_room(Mission *m, const Campaign *c)
     m->turret_max = turret
         ? turret_hp_for(c, m->def.corp_id, m->def.sec_level) : 0;
     m->turret_hp = m->turret_max;
+    rig_room(m, c->job.seed);
 
     /* The Architect waits until the mech is down. */
     if (final && m->rule != RULE_BOSS) {
@@ -1089,6 +1148,261 @@ static void hurt_seat(Mission *m, Campaign *c, uint8_t seat, uint8_t dmg)
     }
 }
 
+/* --- what goes off -------------------------------------------------------- */
+
+static uint8_t seat_armor(const Mission *m, const Campaign *c, uint8_t seat);
+
+/* Filled in afresh for every question, and never while a route is worked out:
+ * the C64 has no room for another. */
+#define area taken
+#define WENT 0x80                        /* a thing that is going off       */
+
+static void fill(uint8_t cell, uint8_t reach, uint8_t harm)
+{
+    uint8_t x = cell, y = 0, right, low, i;
+
+    while (x >= FIELD_COLS) {            /* no division: it is asked often */
+        x = (uint8_t)(x - FIELD_COLS);
+        ++y;
+    }
+    right = (uint8_t)(x + reach < FIELD_COLS ? x + reach : FIELD_COLS - 1);
+    low = (uint8_t)(y + reach < FIELD_ROWS ? y + reach : FIELD_ROWS - 1);
+    x = x > reach ? (uint8_t)(x - reach) : 0;
+    y = y > reach ? (uint8_t)(y - reach) : 0;
+    for (cell = FIELD_CELL(0, y); y <= low; ++y) {
+        for (i = x; i <= right; ++i) {
+            area[(uint8_t)(cell + i)] |= harm;
+        }
+        cell = (uint8_t)(cell + FIELD_COLS);
+    }
+}
+
+const uint8_t *mission_spread(const Mission *m, uint8_t order, uint8_t cell)
+{
+    static const uint8_t harm[3] = { HARM_BLAST, HARM_SHORT, HARM_FOG };
+    static const uint8_t reach[3] = { 1, 2, 1 };
+    uint8_t i, kind, here, more = 1;
+
+    memset(area, 0, sizeof taken);
+    if (order == ORD_FRAG) {
+        fill(cell, MIS_BLAST, HARM_THROWN | HARM_BLAST);
+    } else if (order == ORD_EMP) {
+        fill(cell, MIS_BLAST, HARM_THROWN | HARM_SHORT);
+    }
+    /* what is set off by that, and by what that sets off */
+    while (more) {
+        more = 0;
+        for (i = 0; i < FIELD_CELLS; ++i) {
+            here = m->ground[i];
+            if (here < CELL_RIG || (area[i] & WENT) ||
+                (RIG_LEFT(here) && !(area[i] & HARM_BLAST) &&
+                 !(order == ORD_SHOOT && i == cell))) {
+                continue;
+            }
+            kind = RIG_KIND(here);
+            fill(i, reach[kind], harm[kind]);
+            area[i] |= WENT;
+            more = 1;
+        }
+    }
+    return area;
+}
+
+/* What of that does something to a body: the HARM_* bits, or 0. */
+static uint8_t touched(const Mission *m, const Campaign *c, uint8_t body)
+{
+    uint8_t mask = HARM_BLAST | HARM_FOG, here = MIS_TURRET_CELL, up;
+
+    if (body < MIS_BODIES) {
+        here = m->at[body];
+    }
+    if (body == MIS_BODIES) {
+        up = m->turret_hp;
+        mask = HARM_BLAST | HARM_SHORT;
+    } else if (body >= MIS_BODY_FOE) {
+        const Foe *f = &m->foe[body - MIS_BODY_FOE];
+
+        up = f->hp;
+        if (f->is_tech) {                /* nothing to anyone made of meat */
+            mask |= HARM_SHORT;
+        }
+    } else if (body == MIS_VIP) {
+        up = m->vip_hp;
+        mask = HARM_BLAST;
+    } else {
+        up = seat_up(c, body);
+    }
+    here = area[here];
+    return up && (here & mask) ? (uint8_t)(here & (mask | HARM_THROWN)) : 0;
+}
+
+uint16_t mission_caught(const Mission *m, const Campaign *c, uint8_t order,
+                        uint8_t cell)
+{
+    uint16_t caught = 0;
+    uint8_t i;
+
+    mission_spread(m, order, cell);
+    for (i = 0; i <= MIS_BODIES; ++i) {
+        if (touched(m, c, i)) {
+            caught |= (uint16_t)(1u << i);
+        }
+    }
+    return caught;
+}
+
+/* What it comes to for everyone in it, whoever they are with. */
+static void burst(Mission *m, Campaign *c, uint8_t order, uint8_t cell)
+{
+    uint8_t i, harm, dmg, armor;
+    Foe *f;
+
+    mission_spread(m, order, cell);
+    primed = 0;
+    for (i = 0; i < FIELD_CELLS; ++i) {
+        if (area[i] & WENT) {
+            harm = RIG_KIND(m->ground[i]);
+            m->ground[i] = CELL_FLOOR;
+            say(m, EV_RIG, harm, i, 0);
+        }
+    }
+    for (i = 0; i < FIELD_CELLS; ++i) {
+        if (area[i] & HARM_BLAST) {
+            chip(m, i);
+        }
+    }
+    for (i = 0; i <= MIS_BODIES; ++i) {
+        harm = touched(m, c, i);
+        if (!harm) {
+            continue;
+        }
+        dmg = 0;
+        if (harm & HARM_BLAST) {
+            dmg = harm & HARM_THROWN ? BLAST_DMG : RIG_DMG;
+        } else if ((harm & HARM_THROWN) && (harm & HARM_SHORT)) {
+            dmg = EMP_DMG;
+        }
+        if (harm & HARM_FOG) {
+            say(m, EV_FOG, i, 0, 0);
+        }
+        if (i < MIS_BODY_FOE) {          /* ours: armor is some help */
+            if (harm & HARM_FOG) {
+                m->fogged |= (uint8_t)(1u << i);
+            }
+            if (dmg) {
+                armor = seat_armor(m, c, i);
+                dmg = dmg > armor + 1 ? (uint8_t)(dmg - armor) : 1;
+                say(m, EV_BLAST, i, 0, dmg);
+                hurt_seat(m, c, i, dmg);
+            }
+            continue;
+        }
+        f = &m->foe[i - MIS_BODY_FOE];   /* or for the turret, not used */
+        if (harm & HARM_SHORT) {
+            if (i == MIS_BODIES) {
+                if (m->turret_stun < RIG_TURNS) {
+                    m->turret_stun = RIG_TURNS;
+                }
+            } else if (f->frozen < RIG_TURNS) {
+                f->frozen = RIG_TURNS;
+            }
+            if (!dmg) {
+                say(m, EV_SHORT, i, 0, 0);
+            }
+        }
+        if (dmg) {
+            say(m, EV_BLAST, i, 0, dmg);
+        }
+        if (i == MIS_BODIES) {
+            if (dmg) {
+                hurt_turret(m, dmg);
+            }
+            continue;
+        }
+        if ((harm & HARM_FOG) && f->blinded < RIG_TURNS) {
+            f->blinded = RIG_TURNS;
+        }
+        if (harm & HARM_BLAST) {
+            f->armor = f->armor > 2 ? (uint8_t)(f->armor - 2) : 0;
+        }
+        hurt_foe(m, (uint8_t)(i - MIS_BODY_FOE), dmg);
+    }
+}
+
+/* Whatever the last shot set off. */
+static void settle(Mission *m, Campaign *c)
+{
+    if (primed) {
+        burst(m, c, ORD_COUNT, 0);
+    }
+}
+
+/* Somebody shoots at the thing in a cell, needing this much on the die. */
+static void shoot_rig(Mission *m, uint8_t body, uint8_t cell, int8_t mods)
+{
+    uint8_t roll = d20(m);
+    uint8_t hit = roll == 20 || (roll != 1 && roll + mods >= RIG_DC);
+
+    say(m, EV_SHOT_RIG, body, cell, hit);
+    if (hit) {
+        m->ground[cell] = CELL_RIGGED(RIG_KIND(m->ground[cell]), 0);
+        primed = 1;
+    }
+}
+
+/* The harm to one side in setting off the thing in a cell. None at all if it
+ * would catch any of the other. */
+static uint8_t rig_worth(const Mission *m, const Campaign *c, uint8_t cell,
+                         uint8_t theirs)
+{
+    uint16_t caught = mission_caught(m, c, ORD_SHOOT, cell);
+    uint8_t i, harm, sum = 0;
+    const Foe *f;
+
+    if (theirs ? caught >> MIS_BODY_FOE
+               : caught & ((1u << MIS_BODY_FOE) - 1)) {
+        return 0;
+    }
+    for (i = 0; i <= MIS_BODIES; ++i) {
+        harm = touched(m, c, i);
+        if (harm & HARM_BLAST) {
+            sum += RIG_DMG;
+        } else if (!harm || i < MIS_BODY_FOE) {
+            continue;
+        } else if (i == MIS_BODIES) {
+            sum += m->turret_stun ? 0 : 8;
+        } else {
+            f = &m->foe[i - MIS_BODY_FOE];
+            if (!f->frozen) {
+                sum += harm & HARM_SHORT ? 8 : f->blinded ? 0 : 5;
+            }
+        }
+    }
+    return sum;
+}
+
+/* The best thing to shoot at from a cell, for one side or the other, if any
+ * is worth it. Theirs only think of it for blowing up two of us or more. */
+static uint8_t best_rig(const Mission *m, const Campaign *c, uint8_t from,
+                        uint8_t theirs)
+{
+    uint8_t cell, worth, best = MIS_NONE;
+    uint8_t most = theirs ? RIG_CREW * RIG_DMG - 1 : RIG_WORTH - 1;
+
+    for (cell = 0; cell < FIELD_CELLS; ++cell) {
+        if (m->ground[cell] < CELL_RIG ||
+            !field_sees(m->ground, from, cell)) {
+            continue;
+        }
+        worth = rig_worth(m, c, cell, theirs);
+        if (worth > most) {
+            most = worth;
+            best = cell;
+        }
+    }
+    return best;
+}
+
 /* The living merc at this place in line; past the end, the last one. */
 static uint8_t nth_standing(const Campaign *c, uint8_t nth)
 {
@@ -1148,7 +1462,7 @@ static uint8_t guards_up(const Mission *m)
     return n;
 }
 
-static void frag_burst(Mission *m, uint8_t seat)
+static void frag_burst(Mission *m, Campaign *c, uint8_t seat)
 {
     uint8_t i, cell;
 
@@ -1158,6 +1472,10 @@ static void frag_burst(Mission *m, uint8_t seat)
             /* whatever they were crouched behind */
             for (cell = 0; cell < FIELD_CELLS; ++cell) {
                 if (field_dist(cell, m->at[MIS_BODY_FOE + i]) < 2) {
+                    if (m->ground[cell] >= CELL_RIG) {   /* straight off */
+                        m->ground[cell] = (uint8_t)
+                            (m->ground[cell] - RIG_LEFT(m->ground[cell]) + 1);
+                    }
                     chip(m, cell);
                 }
             }
@@ -1166,6 +1484,7 @@ static void frag_burst(Mission *m, uint8_t seat)
             hurt_foe(m, i, FRAG_DMG);
         }
     }
+    settle(m, c);
 }
 
 static uint8_t throw_frag(Mission *m, Campaign *c, uint8_t seat)
@@ -1182,7 +1501,7 @@ static uint8_t throw_frag(Mission *m, Campaign *c, uint8_t seat)
         return 0;
     }
     --c->items[ITEM_FRAG];
-    frag_burst(m, seat);
+    frag_burst(m, c, seat);
     return 1;
 }
 
@@ -1317,7 +1636,8 @@ static void patch_up(Mission *m, Campaign *c)
     }
 }
 
-/* Sizing up a shot at a foe, or for MIS_NONE at the turret: what is added to
+/* Sizing up a shot at a foe, a thing that goes off, or for MIS_NONE at the
+ * turret: what is added to
  * the roll, what it has to come to, and what a hit does, extra included.
  * Returns the cell that covers the target. */
 static uint8_t size_up(const Mission *m, const Campaign *c, uint8_t seat,
@@ -1327,7 +1647,8 @@ static uint8_t size_up(const Mission *m, const Campaign *c, uint8_t seat,
     const SquadMember *s = &c->squad[seat];
     const Foe *f;
     uint8_t there = target == MIS_NONE ? MIS_TURRET_CELL
-                                       : m->at[MIS_BODY_FOE + target];
+                  : target >= MIS_TGT_RIG ? target - MIS_TGT_RIG
+                                          : m->at[MIS_BODY_FOE + target];
     uint8_t cover = FIELD_NONE, spec = campaign_specialty(s->name);
     uint8_t ap = spec == SPEC_BREACHER && (m->kit & (1u << SPEC_BREACHER));
     uint8_t dmg = (uint8_t)(campaign_damage(s) + extra), pierce, armor;
@@ -1345,12 +1666,18 @@ static uint8_t size_up(const Mission *m, const Campaign *c, uint8_t seat,
         PG_GEAR_TIER(s->armor) < 5) {
         total = (int8_t)(total - 2);
     }
+    if (m->fogged & (1u << seat)) {
+        total = (int8_t)(total - FOG_AIM);
+    }
     need = (int8_t)(10 + m->def.sec_level / 2 + diff_dc[c->difficulty]);
     if (target == MIS_NONE) {
         dmg = dmg > 5 ? (uint8_t)(dmg - 2) : 3;
         if (spec == SPEC_BREACHER) {
             dmg = (uint8_t)(dmg + BREACH_TURRET + (ap ? AP_PIERCE : 0));
         }
+    } else if (target >= MIS_TGT_RIG) {
+        need = RIG_DC;
+        dmg = 0;
     } else {
         f = &m->foe[target];
         if (f->frozen || f->blinded) {
@@ -1398,6 +1725,11 @@ static void merc_shoot(Mission *m, Campaign *c, uint8_t seat, uint8_t target)
 
     /* Nothing in sight: they spend the turn getting somewhere better. */
     if (target == MIS_NONE && !TURRET_IN_SIGHT(m, seat)) {
+        return;
+    }
+    if (target != MIS_NONE && target >= MIS_TGT_RIG) {
+        size_up(m, c, seat, target, 0, &mods, &dc, &dmg);
+        shoot_rig(m, seat, (uint8_t)(target - MIS_TGT_RIG), mods);
         return;
     }
     roll = d20(m);
@@ -1462,6 +1794,15 @@ static void merc_fire(Mission *m, Campaign *c, uint8_t seat, uint8_t target)
             merc_shoot(m, c, seat, target);
         }
     }
+    settle(m, c);
+}
+
+/* What they shoot at left to themselves. */
+static uint8_t merc_target(const Mission *m, const Campaign *c, uint8_t seat)
+{
+    uint8_t rig = best_rig(m, c, m->at[seat], 0);
+
+    return rig == MIS_NONE ? aim_at(m, seat) : (uint8_t)(MIS_TGT_RIG + rig);
 }
 
 static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
@@ -1479,10 +1820,10 @@ static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
     if (campaign_specialty(c->squad[seat].name) == SPEC_HEAVY && m->frags &&
         guards_up(m) >= 2) {
         --m->frags;
-        frag_burst(m, seat);
+        frag_burst(m, c, seat);
         return;
     }
-    merc_fire(m, c, seat, aim_at(m, seat));
+    merc_fire(m, c, seat, merc_target(m, c, seat));
 }
 
 /* A random standing merc, or the captive, among those within reach: in
@@ -1610,6 +1951,13 @@ static void foe_turn(Mission *m, Campaign *c, uint8_t i)
     }
     from = m->at[MIS_BODY_FOE + i];
     close = mission_melee(f->archetype);
+    if (!close && !f->blinded) {
+        seat = best_rig(m, c, from, 1);
+        if (seat != MIS_NONE) {
+            shoot_rig(m, (uint8_t)(MIS_BODY_FOE + i), seat, (int8_t)f->atk);
+            return;
+        }
+    }
     seat = pick_victim(m, c, from, close ? REACH_HAND : REACH_SIGHT);
     if (seat == MIS_NONE) {
         return;
@@ -2029,6 +2377,7 @@ static void finish_turn(Mission *m, Campaign *c)
 {
     uint8_t i;
 
+    m->fogged = 0;
     if (m->vip_hp) {
         uint8_t enemy[MIS_FOES];
         uint8_t n = foes_at(m, enemy);
@@ -2041,8 +2390,10 @@ static void finish_turn(Mission *m, Campaign *c)
     turncoat_turn(m);
     for (i = 0; i < MIS_FOES; ++i) {
         foe_turn(m, c, i);
+        settle(m, c);
     }
     turret_turn(m, c);
+    settle(m, c);
     medic_turn(m, c);
 
     /* Statuses wear off; the vat-grown knit back together. */
@@ -2148,10 +2499,29 @@ static uint8_t ready(const Mission *m, const Campaign *c, uint8_t seat)
            !(m->acted & (1u << seat));
 }
 
-uint8_t mission_in_sight(const Mission *m, uint8_t seat, uint8_t target)
+uint8_t mission_in_sight(const Mission *m, const Campaign *c, uint8_t seat,
+                         uint8_t target)
 {
     if (target == MIS_TGT_TURRET) {
         return TURRET_IN_SIGHT(m, seat);
+    }
+    if (target >= MIS_TGT_RIG) {
+        target = (uint8_t)(target - MIS_TGT_RIG);
+        if (target >= FIELD_COLS && target < FIELD_CELLS) {
+            /* two that go up together, such as the ends of a car, are one */
+            uint8_t above = (uint8_t)(target - FIELD_COLS);
+
+            if (m->ground[above] >= CELL_RIG &&
+                RIG_KIND(m->ground[above]) == RIG_FUEL &&
+                m->ground[target] >= CELL_RIG &&
+                RIG_KIND(m->ground[target]) == RIG_FUEL &&
+                field_sees(m->ground, m->at[seat], above)) {
+                return 0;
+            }
+        }
+        return target < FIELD_CELLS && m->ground[target] >= CELL_RIG &&
+               field_sees(m->ground, m->at[seat], target) &&
+               (mission_caught(m, c, ORD_SHOOT, target) >> MIS_BODY_FOE);
     }
     return target < MIS_FOES && m->foe[target].hp &&
            field_sees(m->ground, m->at[seat], m->at[MIS_BODY_FOE + target]);
@@ -2201,41 +2571,26 @@ uint8_t mission_can_throw(const Mission *m, uint8_t seat, uint8_t cell)
            field_sees(m->ground, m->at[seat], cell);
 }
 
-uint16_t mission_caught(const Mission *m, const Campaign *c, uint8_t order,
-                        uint8_t cell)
-{
-    uint16_t caught = 0;
-    uint8_t i, up;
-
-    for (i = 0; i < MIS_BODIES; ++i) {
-        /* An EMP is nothing to anyone made of meat. */
-        up = i >= MIS_BODY_FOE
-            ? m->foe[i - MIS_BODY_FOE].hp &&
-              (order == ORD_FRAG || m->foe[i - MIS_BODY_FOE].is_tech)
-            : order == ORD_FRAG && (i == MIS_VIP ? m->vip_hp : seat_up(c, i));
-        if (up && field_dist(cell, m->at[i]) <= MIS_BLAST) {
-            caught |= (uint16_t)(1u << i);
-        }
-    }
-    if (m->turret_hp && field_dist(cell, MIS_TURRET_CELL) <= MIS_BLAST) {
-        caught |= (uint16_t)(1u << MIS_BODIES);
-    }
-    return caught;
-}
-
 uint8_t mission_best_shot(const Mission *m, const Campaign *c, uint8_t seat)
 {
     uint8_t i, pct, dmg, best = MIS_NONE;
     uint16_t score, most = 0;
 
-    /* The most harm it can be expected to do, and best of all the last. */
-    for (i = 0; i <= MIS_TGT_TURRET; ++i) {
-        if (!mission_in_sight(m, seat, i)) {
+    /* The most harm it can be expected to do, and best of all the last. A
+     * thing that would catch one of ours is there to be picked, if nobody else
+     * is in sight. */
+    for (i = 0; i < MIS_TARGETS; ++i) {
+        if ((i >= MIS_TGT_RIG && m->ground[i - MIS_TGT_RIG] < CELL_RIG) ||
+            !mission_in_sight(m, c, seat, i)) {
             continue;
         }
         pct = mission_shot(m, c, seat, i, &dmg);
+        if (i >= MIS_TGT_RIG) {
+            dmg = rig_worth(m, c, (uint8_t)(i - MIS_TGT_RIG), 0);
+        }
         score = (uint16_t)(1 + pct * dmg);
-        if (dmg >= (i == MIS_TGT_TURRET ? m->turret_hp : m->foe[i].hp)) {
+        if (i < MIS_TGT_RIG &&
+            dmg >= (i == MIS_TGT_TURRET ? m->turret_hp : m->foe[i].hp)) {
             score = (uint16_t)(score + pct * 10);
         }
         if (score > most) {
@@ -2304,14 +2659,10 @@ uint8_t mission_can_order(const Mission *m, const Campaign *c, uint8_t seat,
     }
 }
 
-/* It lands: everything beside it, whoever they are with. */
+/* It lands. */
 static void blast(Mission *m, Campaign *c, uint8_t seat, uint8_t order,
                   uint8_t cell)
 {
-    uint16_t caught = mission_caught(m, c, order, cell);
-    uint8_t i, dmg, armor;
-    Foe *f;
-
     if (order == ORD_EMP) {
         --c->items[ITEM_EMP];
     } else if (campaign_specialty(c->squad[seat].name) == SPEC_HEAVY &&
@@ -2321,39 +2672,7 @@ static void blast(Mission *m, Campaign *c, uint8_t seat, uint8_t order,
         --c->items[ITEM_FRAG];
     }
     say(m, EV_THROW, seat, cell, order);
-    for (i = 0; order == ORD_FRAG && i < FIELD_CELLS; ++i) {
-        if (field_dist(i, cell) <= MIS_BLAST) {
-            chip(m, i);
-        }
-    }
-    dmg = order == ORD_FRAG ? BLAST_DMG : EMP_DMG;
-    for (i = 0; i < MIS_BODIES; ++i) {
-        if (!(caught & (1u << i))) {
-            continue;
-        }
-        if (i < MIS_BODY_FOE) {          /* ours: armor is some help */
-            armor = seat_armor(m, c, i);
-            armor = dmg > armor + 1 ? (uint8_t)(dmg - armor) : 1;
-            say(m, EV_BLAST, i, 0, armor);
-            hurt_seat(m, c, i, armor);
-            continue;
-        }
-        f = &m->foe[i - MIS_BODY_FOE];
-        if (order == ORD_EMP) {
-            f->frozen = 2;
-        } else {
-            f->armor = f->armor > 2 ? (uint8_t)(f->armor - 2) : 0;
-        }
-        say(m, EV_BLAST, i, 0, dmg);
-        hurt_foe(m, (uint8_t)(i - MIS_BODY_FOE), dmg);
-    }
-    if (caught & (1u << MIS_BODIES)) {
-        if (order == ORD_EMP && m->turret_stun < 2) {
-            m->turret_stun = 2;
-        }
-        say(m, EV_BLAST, MIS_BODIES, 0, dmg);
-        hurt_turret(m, dmg);
-    }
+    burst(m, c, order, cell);
 }
 
 /* Whether a throw is worth one of these to somebody left to themselves. */
@@ -2400,7 +2719,7 @@ static void merc_decide(Mission *m, Campaign *c, uint8_t seat)
             return;
         }
     }
-    merc_fire(m, c, seat, aim_at(m, seat));
+    merc_fire(m, c, seat, merc_target(m, c, seat));
 }
 
 void mission_open_turn(Mission *m, Campaign *c, uint8_t action)
@@ -2432,7 +2751,7 @@ uint8_t mission_order(Mission *m, Campaign *c, uint8_t seat, uint8_t order,
         move_to(m, seat, where);
         return 1;
     case ORD_SHOOT:
-        if (!mission_in_sight(m, seat, where)) {
+        if (!mission_in_sight(m, c, seat, where)) {
             return 0;
         }
         m->events = 0;

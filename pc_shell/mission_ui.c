@@ -97,7 +97,9 @@ void mission_ui_haul_name(const Campaign *c, const Haul *h, char *buf,
 
 void mission_ui_spot(const MissionUi *u, uint8_t who, int *x, int *y)
 {
-    uint8_t cell = who == WHO_TURRET ? MIS_TURRET_CELL : MIS_CONSOLE_CELL;
+    uint8_t cell = who == WHO_TURRET ? MIS_TURRET_CELL
+                 : who >= WHO_RIG ? (uint8_t)(who - WHO_RIG)
+                                  : MIS_CONSOLE_CELL;
 
     if (who < MIS_BODIES) {
         *x = u->x[who];
@@ -106,6 +108,30 @@ void mission_ui_spot(const MissionUi *u, uint8_t who, int *x, int *y)
     }
     *x = SCENE_CELL_X(cell);
     *y = SCENE_CELL_Y(cell);
+    if (who >= WHO_RIG && cell < FIELD_COLS * 4 && !(cell / FIELD_COLS % 3) &&
+        mission_place_at(&u->m, u->m.room) == PLACE_GARAGE) {
+        *y += 8;                             /* the middle of the car */
+    }
+}
+
+const char *mission_ui_rig_name(const MissionUi *u, uint8_t kind)
+{
+    if (kind == RIG_POWER) {
+        return "FUSE BOX";
+    }
+    if (kind == RIG_COOLANT) {
+        return "COOLANT";
+    }
+    switch (mission_place_at(&u->m, u->m.room)) {
+    case PLACE_GARAGE:
+        return "CAR";
+    case PLACE_ALLEY:
+    case PLACE_YARD:
+    case PLACE_ROOF:
+        return "FUEL DRUM";
+    default:
+        return "BATTERY";
+    }
 }
 
 /* Where somebody is walking to: their cell, or once the room is won and seen
@@ -237,7 +263,7 @@ static uint8_t *seen_seat(MissionUi *u, uint8_t seat)
 static Fx *effect_at(MissionUi *u, uint8_t kind, int x0, int y0, int x1,
                      int y1, int color)
 {
-    static const uint8_t life[] = { 0, 14, 14, 20, 26, 36, 36, 12, 14, 40, 12 };
+    static const uint8_t life[] = { 0, 14, 14, 20, 26, 36, 36, 12, 14, 40, 12, 70 };
     int i, use = 0;
 
     for (i = 0; i < MU_FX; ++i) {
@@ -306,7 +332,66 @@ static uint8_t who_seat(uint8_t seat)
 
 static uint8_t who_target(uint8_t target)
 {
-    return target < MIS_FOES ? (uint8_t)(WHO_FOE + target) : WHO_TURRET;
+    return WHO_TARGET(target);
+}
+
+/* A blast that reaches the cells beside it: the middle and four corners. */
+static void booms(MissionUi *u, int x0, int y0, uint8_t cell, uint8_t kind,
+                  int color)
+{
+    uint8_t k;
+
+    for (k = 0; k < FIELD_CELLS; ++k) {
+        uint8_t off = field_dist(k, cell);
+
+        if (off > MIS_BLAST || (off && (k % FIELD_COLS == cell % FIELD_COLS ||
+                                    k / FIELD_COLS == cell / FIELD_COLS))) {
+            continue;
+        }
+#ifdef GW_C64
+        if (kind == FX_RING && off) {        /* rings are slow to draw there */
+            continue;
+        }
+#endif
+        effect_at(u, kind, x0, y0, SCENE_CELL_X(k), SCENE_CELL_Y(k), color);
+        if (kind == FX_BOOM) {
+            leaves(u, SCENE_CELL_X(k), SCENE_CELL_Y(k), MARK_SCORCH);
+        }
+    }
+    sid_audio_sfx(SID_SFX_EXPLODE);
+}
+
+/* A drum, a fuse box or a coolant pipe goes. */
+static void gone(MissionUi *u, uint8_t kind, uint8_t cell)
+{
+    int x = SCENE_CELL_X(cell), y = SCENE_CELL_Y(cell);
+
+    if (u->ground[cell] == CELL_FLOOR) {
+        return;                              /* the back end of a car */
+    }
+    u->ground[cell] = CELL_FLOOR;
+    leaves(u, x, y, MARK_RUBBLE);
+    if (mission_place_at(&u->m, u->m.room) == PLACE_GARAGE &&
+        cell < FIELD_CELLS - FIELD_COLS) {
+        u->ground[cell + FIELD_COLS] = CELL_FLOOR;       /* all at once */
+        effect_at(u, FX_BOOM, x, y + 16, x, y + 16, C_ORANGE);
+        leaves(u, x, y + 16, MARK_SCORCH);
+    }
+    if (kind == RIG_COOLANT) {
+        say(u, "COOLANT EVERYWHERE!");
+        effect_at(u, FX_CLOUD, x, y, x, y, C_CYAN);
+        sid_audio_sfx(SID_SFX_GLITCH);
+    } else {
+        say(u, "THE %s BLOWS!", mission_ui_rig_name(u, kind));
+        if (kind == RIG_FUEL) {
+            booms(u, x, y, cell, FX_BOOM, C_ORANGE);
+            flash(u, C_ORANGE);
+        } else {
+            effect_at(u, FX_RING, x, y, x, y, C_LBLUE);
+            effect_at(u, FX_CHIP, x, y, x, y, C_YELLOW);
+            sid_audio_sfx(SID_SFX_GLITCH);
+        }
+    }
 }
 
 /* One thing that happened: the line, the picture and the noise. */
@@ -501,14 +586,37 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
     case EV_COVER: {
         int x = SCENE_CELL_X(e->b), y = SCENE_CELL_Y(e->b);
 
-        u->ground[e->b] = e->v ? (uint8_t)(CELL_COVER + e->v - 1) : CELL_FLOOR;
+        u->ground[e->b] = e->v;
         effect_at(u, FX_CHIP, x, y, x, y, C_ORANGE);
         if (!e->v) {
             leaves(u, x, y, MARK_RUBBLE);
             say(u, "COVER SHOT TO PIECES");
+        } else if (e->v >= CELL_RIG) {
+            say(u, "THE %s IS HIT!", mission_ui_rig_name(u, RIG_KIND(e->v)));
         }
         break;
     }
+    case EV_SHOT_RIG:                       /* a body is numbered as WHO_* */
+        say(u, e->v ? "%s HITS THE %s" : "%s MISSES THE %s",
+            e->a >= WHO_FOE ? u->names[e->a - WHO_FOE]
+                            : seat_name(c, e->a, who),
+            mission_ui_rig_name(u, RIG_KIND(u->ground[e->b])));
+        effect(u, e->v ? FX_SHOT : FX_MISS, e->a, (uint8_t)(WHO_RIG + e->b),
+               !e->v ? C_MGREY : e->a >= WHO_FOE ? C_LRED : C_YELLOW);
+        sid_audio_sfx(SID_SFX_SHOT);
+        break;
+    case EV_RIG:
+        gone(u, e->a, e->b);
+        break;
+    case EV_SHORT:
+        say(u, "%s SHORTS OUT", e->a < MIS_BODIES
+            ? u->names[e->a - MIS_BODY_FOE] : "TURRET");
+        effect(u, FX_HACK, e->a, e->a, C_LBLUE);
+        break;
+    case EV_FOG:
+        say(u, "%s CAN'T SEE!", e->a >= MIS_BODY_FOE
+            ? u->names[e->a - MIS_BODY_FOE] : seat_name(c, e->a, who));
+        break;
     case EV_SWEEP:
         say(u, "CORPORATE SWEEPERS! TRACE +%d", MIS_SWEEP_TRACE);
         flash(u, C_LRED);
@@ -599,33 +707,16 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         break;
 #ifdef MIS_ORDERS
     case EV_THROW: {
-        int x0, y0, k, emp = e->v == ORD_EMP;
+        int x0, y0, emp = e->v == ORD_EMP;
 
         say(u, "%s: %s", seat_name(c, e->a, who),
             emp ? "EMP OUT!" : "FRAG OUT!");
         mission_ui_spot(u, who_seat(e->a), &x0, &y0);
-        for (k = 0; k < FIELD_CELLS; ++k) {
-            int off = field_dist((uint8_t)k, e->b);
-
-            /* the middle and the four corners of what it reaches */
-            if (off > MIS_BLAST || (off && (k % FIELD_COLS == e->b % FIELD_COLS
-                                    || k / FIELD_COLS == e->b / FIELD_COLS))) {
-                continue;
-            }
-#ifdef GW_C64
-            if (emp && off) {                /* rings are slow to draw there */
-                continue;
-            }
-#endif
-            effect_at(u, emp ? FX_RING : FX_BOOM, x0, y0, SCENE_CELL_X(k),
-                      SCENE_CELL_Y(k), emp ? C_LBLUE : C_ORANGE);
-            if (!emp) {
-                leaves(u, SCENE_CELL_X(k), SCENE_CELL_Y(k), MARK_SCORCH);
-            }
-        }
-        sid_audio_sfx(SID_SFX_EXPLODE);
+        booms(u, x0, y0, e->b, emp ? FX_RING : FX_BOOM,
+              emp ? C_LBLUE : C_ORANGE);
         break;
     }
+#endif
     case EV_BLAST:
         if (e->a >= MIS_BODIES) {
             say(u, "THE BLAST HITS TURRET -%u", e->v);
@@ -640,6 +731,7 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         }
         hurt(u, e->a, e->v);                /* bodies are numbered as WHO_* */
         break;
+#ifdef MIS_ORDERS
     case EV_DOWN:
         say(u, "%s KEEPS DOWN.", seat_name(c, e->a, who));
         break;
@@ -821,10 +913,31 @@ static uint8_t thrown(const MissionUi *u)
     return u->pick == PICK_EMP ? ORD_EMP : ORD_FRAG;
 }
 
-uint16_t mission_ui_caught(const MissionUi *u, const Campaign *c)
+/* Bodies hurt by the throw or the shot being lined up, as mission_caught().
+ * Worked out when the aim changes, for the pictures to look at as it is. */
+static uint16_t would_catch(MissionUi *u, const Campaign *c)
 {
-    return u->pick == PICK_FRAG || u->pick == PICK_EMP
-        ? mission_caught(&u->m, c, thrown(u), u->spot) : 0;
+    uint8_t order = ORD_SHOOT, cell = u->spot;
+
+    if (u->pick == PICK_SHOT) {
+        cell = u->target < MIS_TGT_RIG || u->target >= MIS_TARGETS
+            ? MIS_NONE : (uint8_t)(u->target - MIS_TGT_RIG);
+    } else if (u->pick == PICK_FRAG || u->pick == PICK_EMP) {
+        order = thrown(u);
+    } else {
+        cell = MIS_NONE;
+    }
+    if (u->aimed[0] == u->pick && u->aimed[1] == cell) {
+        return u->hurt;
+    }
+    u->aimed[0] = u->pick;
+    u->aimed[1] = cell;
+    u->hurt = 0;
+    if (cell != MIS_NONE) {
+        u->hurt = mission_caught(&u->m, c, order, cell);
+        memcpy(u->area, mission_spread(&u->m, order, cell), sizeof u->area);
+    }
+    return u->hurt;
 }
 
 /* On to the next of the crew with something left to do. */
@@ -844,14 +957,52 @@ static void next_seat(MissionUi *u, const Campaign *c, int step)
     }
 }
 
-static int in_sight(const MissionUi *u, uint8_t seat)
+/* A target for this seat. Most cells have nothing in them: no need to ask. */
+static uint8_t can_hit(const MissionUi *u, const Campaign *c, uint8_t seat,
+                       uint8_t target)
 {
-    int i, n = 0;
+    return !(target >= MIS_TGT_RIG &&
+             (target >= MIS_TARGETS ||
+              u->m.ground[target - MIS_TGT_RIG] < CELL_RIG)) &&
+           mission_in_sight(&u->m, c, seat, target);
+}
 
-    for (i = 0; i <= MIS_TGT_TURRET; ++i) {
-        n += mission_in_sight(&u->m, seat, (uint8_t)i);
+static int in_sight(const MissionUi *u, const Campaign *c, uint8_t seat)
+{
+    int n = 0;
+    uint8_t i;
+
+    for (i = 0; i < MIS_TARGETS; ++i) {
+        n += can_hit(u, c, seat, i);
     }
     return n;
+}
+
+/* What the seat up can shoot at, and whether a throw would do anything. The
+ * menu wants to know sixty times a second, and working it out takes the C64
+ * longer than that: only when somebody has done something. */
+static void look_round(MissionUi *u, const Campaign *c)
+{
+    const Mission *m = &u->m;
+    uint8_t now[sizeof u->asked];
+
+    now[0] = (uint8_t)(u->seat + 1);     /* never what a new job starts with */
+    now[1] = m->room;
+    now[2] = m->turn;
+    now[3] = m->open;
+    now[4] = m->moved;
+    now[5] = m->acted;
+    now[6] = m->at[u->seat];
+    now[7] = m->events;
+    if (!memcmp(now, u->asked, sizeof now)) {
+        return;
+    }
+    memcpy(u->asked, now, sizeof now);
+    u->aimed[0] = PICK_COUNT;
+    u->shots = (uint8_t)in_sight(u, c, u->seat);
+    u->throws =
+        mission_best_throw(m, c, u->seat, ORD_FRAG) != MIS_NONE ||
+        mission_best_throw(m, c, u->seat, ORD_EMP) != MIS_NONE;
 }
 
 static int hack_ready(const MissionUi *u, const Campaign *c)
@@ -879,13 +1030,21 @@ static void lead_rows(MissionUi *u, const Campaign *c)
     if (!mission_can_order(m, c, u->seat, ORD_DECIDE)) {
         next_seat(u, c, 1);
     }
-    if (u->pick == PICK_SHOT && !mission_in_sight(m, u->seat, u->target)) {
+    look_round(u, c);
+    if (u->pick == PICK_SHOT && !can_hit(u, c, u->seat, u->target)) {
         u->pick = PICK_NONE;
     }
+    would_catch(u, c);
     if (u->pick == PICK_SHOT) {
         pct = mission_shot(m, c, u->seat, u->target, &dmg);
-        row(u, CMD_DO, 0, "FIRE: %u%% TO HIT, -%u", pct, dmg);
-        n = in_sight(u, u->seat);
+        if (u->confirm) {
+            row(u, CMD_DO, 0, "PRESS AGAIN TO FIRE");
+        } else if (u->target >= MIS_TGT_RIG) {
+            row(u, CMD_DO, 0, "FIRE: %u%% TO SET IT OFF", pct);
+        } else {
+            row(u, CMD_DO, 0, "FIRE: %u%% TO HIT, -%u", pct, dmg);
+        }
+        n = u->shots;
         row(u, CMD_OTHER, n < 2, n < 2 ? "NO OTHER TARGET"
                                        : "NEXT TARGET (%d IN SIGHT)", n);
         row(u, CMD_BACK, 0, "BACK");
@@ -900,7 +1059,7 @@ static void lead_rows(MissionUi *u, const Campaign *c)
     frags = mission_throws(m, c, u->seat, ORD_FRAG);
     emps = mission_throws(m, c, u->seat, ORD_EMP);
     if (u->pick) {
-        row(u, CMD_DO, !mission_ui_caught(u, c),
+        row(u, CMD_DO, !would_catch(u, c),
             u->confirm ? "PRESS AGAIN TO THROW IT" : "THROW IT HERE");
         if (u->pick == PICK_FRAG ? emps : frags) {
             row(u, CMD_OTHER, 0, u->pick == PICK_FRAG
@@ -909,12 +1068,11 @@ static void lead_rows(MissionUi *u, const Campaign *c)
         row(u, CMD_BACK, 0, "BACK");
         return;
     }
-    n = in_sight(u, u->seat);
+    n = u->shots;
     row(u, CMD_SHOOT, !n, n ? "SHOOT  %d IN SIGHT" : "SHOOT  NONE IN SIGHT", n);
     moved = !mission_can_order(m, c, u->seat, ORD_MOVE);
     row(u, CMD_MOVE, moved, moved ? "MOVE  DONE" : "MOVE");
-    if (mission_best_throw(m, c, u->seat, ORD_FRAG) == MIS_NONE &&
-        mission_best_throw(m, c, u->seat, ORD_EMP) == MIS_NONE) {
+    if (!u->throws) {
         if (frags || emps) {
             row(u, CMD_THROW, 1, "THROW  NONE IN REACH");
         }
@@ -940,7 +1098,11 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
     const char *queued;
     int i;
 
-    if (u->view == MV_MENU && m->phase == MIS_COMBAT) {
+    if (u->view == MV_MENU && m->phase == MIS_COMBAT
+#ifdef MIS_ORDERS
+        && u->pick != PICK_SHOT              /* it has targets of its own */
+#endif
+        ) {
         keep_target(u);
     }
     u->safe_odds = mission_hack_odds(m, c);
@@ -1100,6 +1262,7 @@ static void open_room(MissionUi *u, const Campaign *c)
 #ifdef MIS_ORDERS
     u->seat = 0;
     u->pick = u->deck = u->want = 0;
+    u->asked[0] = 0;
 #endif
 }
 
@@ -1575,13 +1738,15 @@ static int step_spot(MissionUi *u, int dx, int dy)
     return 1;
 }
 
-static void next_shot(MissionUi *u, int step)
+static void next_shot(MissionUi *u, const Campaign *c, int step)
 {
     int i, t = u->target;
 
-    for (i = 0; i <= MIS_TGT_TURRET; ++i) {
-        t = (t + step + MIS_TGT_TURRET + 1) % (MIS_TGT_TURRET + 1);
-        if (mission_in_sight(&u->m, u->seat, (uint8_t)t)) {
+    u->confirm = 0;
+    for (i = 0; i < MIS_TARGETS; ++i) {
+        t += step;
+        t = t < 0 ? MIS_TARGETS - 1 : t >= MIS_TARGETS ? 0 : t;
+        if (can_hit(u, c, u->seat, (uint8_t)t)) {
             u->target = (uint8_t)t;
             return;
         }
@@ -1639,7 +1804,7 @@ static void start_on(MissionUi *u, Campaign *c, uint8_t cmd)
     case CMD_THROW:
         pick_throw(u, c, PICK_FRAG);
         if (!mission_throws(m, c, u->seat, ORD_FRAG) ||
-            (!mission_ui_caught(u, c) &&
+            (!would_catch(u, c) &&
              mission_throws(m, c, u->seat, ORD_EMP))) {
             pick_throw(u, c, PICK_EMP);
         }
@@ -1704,10 +1869,10 @@ static void set_lead(MissionUi *u, Campaign *c, uint8_t on)
     }
 }
 
-/* How many the throw would catch on our side, and the last of them. */
-static int own_caught(const MissionUi *u, const Campaign *c, uint8_t *who)
+/* How many it would catch on our side, and the last of them. */
+static int own_caught(MissionUi *u, const Campaign *c, uint8_t *who)
 {
-    uint16_t caught = mission_ui_caught(u, c);
+    uint16_t caught = would_catch(u, c);
     int i, n = 0;
 
     for (i = 0; i < MIS_BODY_FOE; ++i) {
@@ -1724,15 +1889,13 @@ static void go_ahead(MissionUi *u, Campaign *c)
     char who[10];
     uint8_t own = 0;
 
-    if (u->pick == PICK_SHOT) {
-        give(u, c, ORD_SHOOT, u->target);
-    } else if (u->pick == PICK_MOVE) {
+    if (u->pick == PICK_MOVE) {
         if (u->spot == u->m.at[u->seat]) {
             say(u, "PICK ONE OF THE LIT SPACES.");
         } else {
             give(u, c, ORD_MOVE, u->spot);
         }
-    } else if (!mission_ui_caught(u, c)) {
+    } else if (u->pick != PICK_SHOT && !would_catch(u, c)) {
         say(u, "THERE IS NOTHING THERE TO HIT.");
     } else if (!u->confirm && own_caught(u, c, &own)) {
         u->confirm = 1;
@@ -1741,6 +1904,8 @@ static void go_ahead(MissionUi *u, Campaign *c)
         } else {
             say(u, "%s IS TOO CLOSE!", seat_name(c, own, who));
         }
+    } else if (u->pick == PICK_SHOT) {
+        give(u, c, ORD_SHOOT, u->target);
     } else {
         give(u, c, thrown(u), u->spot);
     }
@@ -1755,7 +1920,7 @@ static void lead_choose(MissionUi *u, Campaign *c, uint8_t cmd)
         u->numb = 8;
         break;
     case CMD_SHOOT:
-        if (!in_sight(u, u->seat)) {
+        if (!in_sight(u, c, u->seat)) {
             say(u, "NOBODY IN SIGHT. MOVE FIRST.");
             break;
         }
@@ -1781,7 +1946,7 @@ static void lead_choose(MissionUi *u, Campaign *c, uint8_t cmd)
     case CMD_OTHER:
         u->confirm = 0;
         if (u->pick == PICK_SHOT) {
-            next_shot(u, 1);
+            next_shot(u, c, 1);
         } else if (mission_throws(&u->m, c, u->seat, u->pick == PICK_FRAG
                                   ? ORD_EMP : ORD_FRAG)) {
             pick_throw(u, c, u->pick == PICK_FRAG ? PICK_EMP : PICK_FRAG);
@@ -1869,7 +2034,7 @@ static int lead_key(MissionUi *u, Campaign *c, int key)
             return 0;
         }
         if (u->pick == PICK_SHOT) {
-            next_shot(u, d & 1 ? 1 : -1);
+            next_shot(u, c, d & 1 ? 1 : -1);
         } else if (!step_spot(u, way[d][0], way[d][1]) && d == 1) {
             point_at(u, 1);
             return 1;
@@ -1902,10 +2067,20 @@ static void lead_click(MissionUi *u, Campaign *c, int x, int y)
         lead_choose(u, c, CMD_SKIP);
         return;
     }
+    if ((u->pick == PICK_SHOT || !u->pick) && !u->deck && x >= 8 &&
+        cx < FIELD_COLS && y >= SCENE_ROW - 8 && cy < FIELD_ROWS) {
+        cell = (uint8_t)(MIS_TGT_RIG + FIELD_CELL(cx, cy));
+        if (can_hit(u, c, u->seat, cell)) {
+            t = cell;
+        } else if (cy && u->m.ground[FIELD_CELL(cx, cy)] >= CELL_RIG &&
+                   can_hit(u, c, u->seat, (uint8_t)(cell - FIELD_COLS))) {
+            t = (uint8_t)(cell - FIELD_COLS);   /* the back end of a car */
+        }
+    }
     if (u->pick == PICK_SHOT || !u->pick) {
         if (t != MIS_NONE && u->deck) {
             aim(u, t);
-        } else if (t != MIS_NONE && !mission_in_sight(&u->m, u->seat, t)) {
+        } else if (t != MIS_NONE && !mission_in_sight(&u->m, c, u->seat, t)) {
             say(u, "THEY CAN'T SEE THAT ONE FROM THERE.");
         } else if (t != MIS_NONE && !u->pick) {
             ask_for(u, c, CMD_SHOOT);
@@ -1916,6 +2091,7 @@ static void lead_click(MissionUi *u, Campaign *c, int x, int y)
             go_ahead(u, c);
         } else if (t != MIS_NONE) {
             u->target = t;
+            u->confirm = 0;
         } else {
             for (i = 0; i < CAM_SQUAD_MAX; ++i) {
                 mission_ui_spot(u, who_seat(i), &bx, &by);

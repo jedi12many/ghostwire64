@@ -24,7 +24,7 @@ SIM65   = cl65 -t sim6502 -O -Icore -I$(BJ)
 # campaign comparison) and nobody giving the crew orders (those have one of
 # their own), still fit.
 SIM65_TIGHT = cl65 -t sim65c02 -O -Cl -DGW_NO_SAVES -Icore -I$(BJ) \
-              -Wl -D,__STACKSIZE__=0x200
+              -Wl -D,__STACKSIZE__=0x180
 
 PROCGEN  = core/procgen.c
 CAMPAIGN = core/campaign.c $(BJ)/bit_jumper_core.c

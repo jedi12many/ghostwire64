@@ -13,7 +13,9 @@ enum { TILE_RAISED, TILE_TALL, TILE_TALL_ODD, TILE_LOW, TILE_LOW_A, TILE_LOW_B,
        TILE_FLOOR,           /* what lies under square at                   */
        TILE_MOVE };          /* the at'th thing that moves on the floor     */
 
-#define TILE_DOORS 12        /* as a place: walls are shut, sides open      */
+#define TILE_RIGS  12        /* as a place: raised is a drum, tall a battery,
+                              * front a fuse box and back a coolant pipe   */
+#define TILE_DOORS 13        /* as a place: walls are shut, sides open      */
 
 /* Four cells of eight lines, their colours, and where a TILE_MOVE belongs:
  * a square, or 255 when there are no more. */
