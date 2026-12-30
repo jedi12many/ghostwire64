@@ -500,6 +500,36 @@ uint8_t hub_call(Campaign *c, uint8_t i)
     return campaign_call(c, i) == CAM_NO_SEAT ? HUB_NO_ROOM : HUB_OK;
 }
 
+#ifndef __CC65__                             /* only the PC's menus ask */
+uint8_t hub_replace(Campaign *c, uint8_t seat, uint8_t who)
+{
+    Recruit r;
+
+    if (who < CAM_CONTACTS) {
+        if (who >= campaign_contacts(c)) {
+            return HUB_NOT_OWNED;
+        }
+        if (c->contacts[who].away) {
+            return HUB_LAID_UP;
+        }
+        return campaign_replace(c, seat, who, 0, 0) ? HUB_OK : HUB_NO_ROOM;
+    }
+    who = (uint8_t)(who - CAM_CONTACTS);
+    if (who >= HUB_RECRUITS) {
+        return HUB_NOT_OWNED;
+    }
+    hub_recruit(c, who, &r);
+    if (r.taken) {
+        return HUB_OWNED;
+    }
+    if (!campaign_replace(c, seat, CAM_CONTACTS, r.name, r.level)) {
+        return HUB_NO_ROOM;
+    }
+    c->hired_today |= (uint8_t)(1u << who);
+    return HUB_OK;
+}
+#endif
+
 uint8_t hub_call_driver(Campaign *c, uint8_t i)
 {
     return campaign_call_driver(c, i) ? HUB_OK : HUB_NOT_OWNED;

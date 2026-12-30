@@ -48,6 +48,9 @@ enum {
     A_TRAIN,
     A_DRILL,                 /* arg: 0 the dash, 1 the fight                */
     A_RIVAL, A_LEVEL, A_LOANER, A_PACE
+#ifdef MIS_ICONS
+    , A_STEP_IN              /* arg: hub_replace()'s who                    */
+#endif
 };
 
 typedef struct {

@@ -511,6 +511,75 @@ uint8_t campaign_fire(Campaign *c, uint8_t seat)
     return 1;
 }
 
+#ifndef __CC65__                             /* only the PC's menus ask */
+/* What the rolls and the damage make of it, near enough. */
+static int8_t gear_rank(uint8_t gear)
+{
+    uint8_t cond = PG_GEAR_COND(gear);
+
+    return (int8_t)(2 * PG_GEAR_TIER(gear) -
+                    (cond == BJ_COND_JUNK ? 3 : cond == BJ_COND_WORN));
+}
+
+uint8_t campaign_replace(Campaign *c, uint8_t seat, uint8_t i,
+                         const char *name, uint8_t level)
+{
+    uint8_t known = i < campaign_contacts(c), spare[2], n = 0, k, s;
+    SquadMember old, in;
+
+    if (seat >= CAM_SQUAD_MAX || !c->squad[seat].level) {
+        return 0;
+    }
+    old = c->squad[seat];
+    in = old;
+    if (!known) {
+        in.weapon = CAM_STARTER_WEAPON;
+        in.armor = CAM_STARTER_ARMOR;
+    } else {
+        in.weapon = c->contacts[i].weapon;
+        in.armor = c->contacts[i].armor;
+    }
+    if (gear_rank(old.weapon) > gear_rank(in.weapon)) {
+        spare[0] = in.weapon;
+        in.weapon = old.weapon;
+    } else {
+        spare[0] = old.weapon;
+    }
+    if (gear_rank(old.armor) > gear_rank(in.armor)) {
+        spare[1] = in.armor;
+        in.armor = old.armor;
+    } else {
+        spare[1] = old.armor;
+    }
+    for (k = 0; k < 2; ++k) {                /* handouts are left behind */
+        n = (uint8_t)(n + (spare[k] != CAM_STARTER_WEAPON &&
+                           spare[k] != CAM_STARTER_ARMOR));
+    }
+    if (n > stash_room(c)) {
+        return 0;
+    }
+    c->squad[seat].level = 0;
+    s = known ? campaign_call(c, i) : campaign_hire(c, name, level);
+    if (s == CAM_NO_SEAT) {
+        c->squad[seat] = old;
+        return 0;
+    }
+    if (s != seat) {                         /* an open one came first */
+        c->squad[seat] = c->squad[s];
+        memset(&c->squad[s], 0, sizeof c->squad[s]);
+    }
+    c->squad[seat].weapon = in.weapon;
+    c->squad[seat].armor = in.armor;
+    for (k = 0; k < 2; ++k) {
+        if (spare[k] != CAM_STARTER_WEAPON && spare[k] != CAM_STARTER_ARMOR) {
+            campaign_stash_add(c, spare[k]);
+        }
+    }
+    remember(c, &old, 0, CAM_STARTER_WEAPON, CAM_STARTER_ARMOR);
+    return 1;
+}
+#endif
+
 /* --- gear ----------------------------------------------------------------- */
 
 static uint8_t valid_gear(uint8_t gear, uint8_t kind)

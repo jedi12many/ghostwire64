@@ -116,6 +116,11 @@ uint8_t hub_driver(const Campaign *c, uint8_t i, Driver *out);
 uint8_t hub_hire_driver(Campaign *c, uint8_t i);
 /* Call merc i in the phone back onto the crew, or driver i to the wheel. */
 uint8_t hub_call(Campaign *c, uint8_t i);
+#ifndef __CC65__                             /* only the PC's menus ask */
+/* Give a seat to somebody else: contact who, or from CAM_CONTACTS up whoever is
+ * at the bar tonight. HUB_NO_ROOM is about the stash. */
+uint8_t hub_replace(Campaign *c, uint8_t seat, uint8_t who);
+#endif
 uint8_t hub_call_driver(Campaign *c, uint8_t i);
 const char *hub_trait_name(uint16_t trait);      /* one DRV_* bit            */
 const char *hub_cyber_name(uint8_t which);       /* enum Cyberware           */

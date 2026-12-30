@@ -2082,9 +2082,20 @@ static void build_merc(HubApp *app)
     add(A_SWAP, GEAR_ARMOR, cond_color(m->armor), "%s %s",
         hub_gear_name(m->armor), cond_name[PG_GEAR_COND(m->armor)]);
     BLANK();
+#ifdef MIS_ICONS
+    add(A_GO, SCR_REPLACE, C_WHITE, "REPLACE THEM");
+#else
     add(A_DISMISS, 0, C_LRED, app->confirm == A_DISMISS
         ? "PRESS AGAIN TO LET GO" : "LET THEM GO");
+#endif
     BACK();
+#ifdef MIS_ICONS
+    if (menu.row[app->cursor[SCR_MERC]].act == A_GO) {
+        info(C_WHITE, "SOMEBODY FROM YOUR PHONE OR THE BAR TAKES THEIR SEAT, "
+             "AND THE BETTER GEAR.");
+        return;
+    }
+#endif
     info(C_WHITE, "%s", spec_what[campaign_specialty(m->name)]);
     info_cyber(chrome, CYBER_WHAT);
     /* Three lines are all there is room for under the rows. */
@@ -2096,6 +2107,55 @@ static void build_merc(HubApp *app)
         info(C_MGREY, "PRESS GEAR TO SWAP IT.");
     }
 }
+
+#ifdef MIS_ICONS
+/* Everyone who could have this seat: the phone, then the bar, then whoever is
+ * laid up. Or nobody. */
+static void build_replace(HubApp *app, int selected)
+{
+    const Campaign *c = &app->c;
+    const SquadMember *m = &c->squad[app->seat];
+    const Row *r;
+    int i, pass, n = campaign_contacts(c);
+
+    set_title("REPLACE");
+    snprintf(menu.title, sizeof menu.title, "REPLACE %s", m->name);
+    for (pass = 0; pass < 2; ++pass) {
+        for (i = 0; i < n; ++i) {
+            const Contact *k = &c->contacts[i];
+
+            if (!k->away == !pass) {
+                add(A_STEP_IN, i, pass ? C_MGREY : C_WHITE, "%s, LEVEL %u",
+                    k->name, k->level);
+            }
+        }
+        for (i = 0; !pass && i < HUB_RECRUITS; ++i) {
+            Recruit k;
+
+            hub_recruit(c, (uint8_t)i, &k);
+            if (!k.taken) {
+                add(A_STEP_IN, CAM_CONTACTS + i, C_WHITE, "%s, LEVEL %u",
+                    k.name, k.level);
+            }
+        }
+    }
+    add(A_DISMISS, 0, C_LRED, app->confirm == A_DISMISS
+        ? "PRESS AGAIN TO LET GO" : "JUST LET THEM GO");
+    BACK();
+    r = &menu.row[selected];
+    if (r->act == A_STEP_IN && r->arg < CAM_CONTACTS &&
+        c->contacts[r->arg].away) {
+        info(C_LRED, "LAID UP FOR %u MORE DAY%s.", c->contacts[r->arg].away,
+             c->contacts[r->arg].away == 1 ? "" : "S");
+    } else if (r->act == A_DISMISS) {
+        info(C_WHITE, "%s GOES INTO YOUR PHONE, AND THEIR GEAR TO THE STASH.",
+             m->name);
+        info(C_LGREY, "THE SEAT STAYS OPEN.");
+    } else if (r->act == A_BACK) {
+        info(C_WHITE, "%s STAYS.", m->name);
+    }
+}
+#endif
 
 static void build_pick(HubApp *app)
 {
@@ -2158,6 +2218,9 @@ static void build(HubApp *app)
         case SCR_CREW:     build_crew(app, sel); break;
         case SCR_MERC:     build_merc(app); break;
         case SCR_RUNNER:   build_runner(app); break;
+#ifdef MIS_ICONS
+        case SCR_REPLACE:  build_replace(app, sel); break;
+#endif
         default:           build_pick(app); break;
         }
         if (sel >= menu.n) {
@@ -2389,6 +2452,9 @@ static void back(HubApp *app)
         { SCR_REPAIR, SCR_GARAGE }, { SCR_LOADOUT, SCR_PATCH },
         { SCR_RICK, SCR_CREW }, { SCR_CREW, SCR_PHONE },
         { SCR_MERC, SCR_CREW }, { SCR_PICK, SCR_MERC },
+#ifdef MIS_ICONS
+        { SCR_REPLACE, SCR_MERC },
+#endif
         { SCR_DRIVER, SCR_CREW }, { SCR_RUNNER, SCR_CREW },
         { SCR_PREP, SCR_PHONE }, { SCR_INTEL, SCR_PREP },
 #ifdef MIS_ICONS
@@ -2767,7 +2833,11 @@ static void activate(HubApp *app, const Row *r)
         break;
     case A_CALL:
         if (hub_call(c, r->arg) == HUB_NO_ROOM) {
+#ifdef MIS_ICONS
+            say(app, "THE CREW IS FULL. REPLACE SOMEBODY.");
+#else
             say(app, "THE CREW IS FULL. LET SOMEONE GO.");
+#endif
         } else if (c->contacts[r->arg].away) {
             say(app, "THEY'RE STILL LAID UP.");
         } else {
@@ -2808,6 +2878,29 @@ static void activate(HubApp *app, const Row *r)
             say(app, "MAKE ROOM IN THE STASH FIRST.");
         }
         break;
+#ifdef MIS_ICONS
+    case A_STEP_IN: {
+        char out[CAM_NAME_LEN];
+
+        memcpy(out, c->squad[app->seat].name, sizeof out);
+        switch (hub_replace(c, app->seat, r->arg)) {
+        case HUB_OK:
+            say(app, "%s IS IN FOR %s.", c->squad[app->seat].name, out);
+            save(app);
+            back_to(app, SCR_MERC);          /* here they are */
+            break;
+        case HUB_LAID_UP:
+            say(app, "THEY'RE STILL LAID UP.");
+            break;
+        case HUB_NO_ROOM:
+            say(app, "MAKE ROOM IN THE STASH FIRST.");
+            break;
+        default:
+            break;
+        }
+        break;
+    }
+#endif
     case A_EQUIP:
         if (campaign_equip(c, r->arg, app->seat)) {
             say(app, "EQUIPPED.");
@@ -2856,6 +2949,9 @@ HUB_OWN int tab_of(int screen)
         return 1;
     case SCR_CREW: case SCR_MERC: case SCR_PICK: case SCR_DRIVER:
     case SCR_RUNNER: case SCR_RICK: case SCR_LOADOUT:
+#ifdef MIS_ICONS
+    case SCR_REPLACE:
+#endif
         return 2;
     case SCR_PHONE: case SCR_FIXER: case SCR_BRIEF: case SCR_CALLS:
     case SCR_WHEELS:
@@ -3554,6 +3650,9 @@ static int place_icon(int screen)
     case SCR_MERC:
     case SCR_PICK:     return IC_CREW;
     case SCR_RUNNER:   return IC_DECK;
+#ifdef MIS_ICONS
+    case SCR_REPLACE:  return IC_LOOP;
+#endif
     default:           return IC_CONSOLE;
     }
 }

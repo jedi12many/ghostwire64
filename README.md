@@ -376,8 +376,12 @@ Hire someone else and the old one goes into your phone.
 Anyone who has worked for you stays in it, with their level and XP. Press P, or
 an open squad slot when somebody would come.
 
-* **Mercs.** Let someone go and you can call them back whenever there is a slot.
-  Their gear goes to your stash when they leave.
+* **Mercs.** **Replace** on a merc's page shows everyone who could have their
+  seat: the mercs on your phone, marked with a dish, and tonight's faces at the
+  bar, marked with a glass. Pick one and they swap. The better weapon and armor
+  stay in the seat, and the others go to your stash. **Just let go** leaves the
+  seat open instead. Whoever leaves is on your phone, to call back any time.
+  (The C64 has only **Let them go** so far.)
 * **Laid up.** A merc who goes down on a job goes home for a week. Every
   day counts, whether you spend it on a job or waiting, and **Wait for** under
   **Mercs you know** skips to the day the first of them is well.

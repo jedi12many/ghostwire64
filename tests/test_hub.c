@@ -669,7 +669,8 @@ static void test_screens(void)
     CHECK(app.c.stash[0] == CAM_STARTER_WEAPON);
 
     /* Dismissing takes two presses. */
-    CHECK(choose("LET THEM GO"));
+    CHECK(choose("REPLACE THEM") && app.screen == SCR_REPLACE);
+    CHECK(choose("JUST LET THEM GO"));
     CHECK(app.c.squad[0].level);
     key(UI_OK);
     CHECK(!app.c.squad[0].level && app.screen == SCR_CREW);
@@ -1542,6 +1543,7 @@ static void test_pad(void)
     int i;
 
     remove(SAVE);
+    remove(SAVE_CFG);
     hub_ui_init(&app, SAVE, 7);
     CHECK(choose("NEW GAME"));
     CHECK(strstr(hub_ui_selected(&app), "HANDLE") != 0);
@@ -2023,6 +2025,125 @@ static void sweep(void)
         }
     }
     CHECK(!bad);
+}
+
+static int on_phone(const char *name)
+{
+    int i;
+
+    for (i = 0; i < campaign_contacts(&app.c); ++i) {
+        if (!strcmp(app.c.contacts[i].name, name)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* Swapping a merc for somebody on the phone or at the bar. */
+static void test_replace(void)
+{
+    const uint8_t gun2 = PG_GEAR(GEAR_WEAPON, 2, BJ_COND_MINT);
+    const uint8_t gun3 = PG_GEAR(GEAR_WEAPON, 3, BJ_COND_MINT);
+    const uint8_t vest2 = PG_GEAR(GEAR_ARMOR, 2, BJ_COND_MINT);
+    Campaign *c = &app.c;
+    Recruit r;
+    char stranger[24];
+    int i;
+
+    remove(SAVE);
+    hub_ui_init(&app, SAVE, 5);
+    CHECK(choose("NEW GAME") && choose("JACK IN"));
+    if (app.screen == SCR_CREATE) {
+        key(UI_OK);
+    }
+    CHECK(app.screen == SCR_PHONE);
+    memset(c->squad, 0, sizeof c->squad);
+    memset(c->contacts, 0, sizeof c->contacts);
+    memset(c->stash, 0, sizeof c->stash);
+    CHECK(campaign_hire(c, "KESTREL", 2) == 0 && campaign_fire(c, 0));
+    CHECK(campaign_hire(c, "IVY", 3) == 0 && campaign_fire(c, 0));
+    campaign_hire(c, "RIVET", 3);
+    campaign_hire(c, "JUNO", 2);
+    c->contacts[on_phone("KESTREL")].weapon = gun3;
+    c->contacts[on_phone("KESTREL")].xp = 9;
+    c->squad[1].weapon = gun2;
+    c->squad[1].armor = vest2;
+
+    /* Somebody from the phone, into the same seat. Each piece of gear goes
+     * its own way: the better gun is theirs, the better vest was JUNO's. */
+    hub_ui_key(&app, UI_CHAR, '2');
+    CHECK(app.screen == SCR_MERC && choose("REPLACE THEM"));
+    CHECK(app.screen == SCR_REPLACE);
+    sweep();
+    CHECK(choose("KESTREL"));
+    CHECK(app.screen == SCR_MERC && app.seat == 1);
+    CHECK(!strcmp(c->squad[1].name, "KESTREL") && c->squad[1].xp == 9);
+    CHECK(c->squad[1].weapon == gun3 && c->squad[1].armor == vest2);
+    CHECK(c->stash[0] == gun2 && !c->stash[1]);
+    CHECK(on_phone("KESTREL") < 0 && on_phone("JUNO") >= 0);
+    CHECK(!strcmp(c->squad[0].name, "RIVET") && !c->squad[2].level);
+    CHECK(saved_matches());
+
+    /* A stranger, who is then not at the bar twice. */
+    for (i = 0; i < HUB_RECRUITS; ++i) {
+        hub_recruit(c, (uint8_t)i, &r);
+        if (!r.taken) {
+            break;
+        }
+    }
+    CHECK(i < HUB_RECRUITS);
+    snprintf(stranger, sizeof stranger, "%s, LEVEL", r.name);
+    CHECK(choose("REPLACE THEM") && choose(stranger));
+    CHECK(!strcmp(c->squad[1].name, r.name) && c->squad[1].weapon == gun3);
+    CHECK((c->hired_today >> i) & 1);
+    CHECK(choose("REPLACE THEM"));
+    CHECK(!choose_quietly(stranger));
+
+    /* Not somebody laid up, */
+    c->contacts[on_phone("IVY")].away = 3;
+    CHECK(choose("IVY"));
+    CHECK(app.screen == SCR_REPLACE && !strcmp(c->squad[1].name, r.name));
+    sweep();
+    /* and nothing is lost to a full stash. */
+    c->contacts[on_phone("IVY")].away = 0;
+    c->contacts[on_phone("IVY")].weapon = gun2;
+    for (i = 0; i < CAM_STASH_MAX; ++i) {
+        c->stash[i] = gun2;
+    }
+    CHECK(choose("IVY"));
+    CHECK(!strcmp(c->squad[1].name, r.name) && on_phone("IVY") >= 0);
+    CHECK(c->squad[1].weapon == gun3);
+    c->stash[4] = 0;
+    CHECK(choose("IVY"));
+    CHECK(!strcmp(c->squad[1].name, "IVY") && c->squad[1].weapon == gun3);
+    CHECK(c->stash[4] == gun2);
+
+    /* With the phone full, the greenest number makes way, and never the one
+     * who was called. */
+    memset(c->contacts, 0, sizeof c->contacts);
+    for (i = 0; i < CAM_CONTACTS; ++i) {
+        snprintf(c->contacts[i].name, sizeof c->contacts[i].name, "M%d", i);
+        c->contacts[i].level = 1;
+        c->contacts[i].weapon = CAM_STARTER_WEAPON;
+        c->contacts[i].armor = CAM_STARTER_ARMOR;
+    }
+    CHECK(choose("REPLACE THEM"));
+    sweep();
+    CHECK(choose("M0, "));
+    CHECK(!strcmp(c->squad[1].name, "M0") && on_phone("IVY") >= 0);
+    CHECK(campaign_contacts(c) == CAM_CONTACTS && on_phone("M1") >= 0);
+
+    /* Or nobody at all. */
+    memset(c->stash, 0, sizeof c->stash);
+    CHECK(choose("REPLACE THEM") && choose("JUST LET THEM GO"));
+    CHECK(c->squad[1].level);
+    key(UI_OK);
+    CHECK(!c->squad[1].level && app.screen == SCR_CREW);
+    /* Backing out changes nothing. */
+    hub_ui_key(&app, UI_CHAR, '1');
+    CHECK(choose("REPLACE THEM"));
+    key(UI_BACK);
+    CHECK(app.screen == SCR_MERC && !strcmp(c->squad[0].name, "RIVET"));
 }
 
 /* The cache: what a job calls for is starred and comes first, once there is
@@ -2651,6 +2772,7 @@ int main(int argc, char **argv)
         test_garage,
         test_frame,
         test_cache,
+        test_replace,
         test_bar_waits,
         test_bar_drivers,
         test_recovery,

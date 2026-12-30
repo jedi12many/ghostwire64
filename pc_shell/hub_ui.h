@@ -30,6 +30,9 @@ enum UiScreen {
     SCR_PAYLOAD,             /* what a full dash installs                  */
     SCR_RUNNER,              /* the netrunner's own page                   */
     SCR_TRAIN,               /* the two minigames on their own             */
+#ifdef MIS_ICONS
+    SCR_REPLACE,             /* who could have a merc's seat instead        */
+#endif
     SCR_COUNT
 };
 

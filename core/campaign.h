@@ -279,6 +279,14 @@ uint8_t campaign_hire(Campaign *c, const char *name, uint8_t level);
 /* Better kit than the starter goes to the stash, and they stay in the phone.
  * 0 if the kit would not fit. */
 uint8_t campaign_fire(Campaign *c, uint8_t seat);
+#ifndef __CC65__                             /* only the PC's menus ask */
+/* Somebody else for a seat, in one go: contact i from the phone or, past its
+ * end, a stranger. The better weapon and armor stay in the seat, the others go
+ * to the stash, and whoever had it goes into the phone. 0 if it cannot be done,
+ * which for anyone who could come means a full stash. */
+uint8_t campaign_replace(Campaign *c, uint8_t seat, uint8_t i,
+                         const char *name, uint8_t level);
+#endif
 uint8_t campaign_max_hp(uint8_t level);
 uint8_t campaign_attack(uint8_t level);           /* bonus on the d20       */
 uint8_t campaign_damage(const SquadMember *m);

@@ -292,6 +292,9 @@ void tiles_lay(HubApp *app, const Menu *m)
     case SCR_CALLS:
         grid(app, m, L_PERSON, TOP, 4, 58, A_CALL, 0, 0);
         break;
+    case SCR_REPLACE:
+        grid(app, m, L_PERSON, TOP, 4, 58, A_STEP_IN, 0, 0);
+        break;
     case SCR_WHEELS:
         grid(app, m, L_PERSON, TOP, 4, 58, A_GO, A_CALL_DRIVER, 0);
         break;
@@ -334,7 +337,8 @@ void tiles_lay(HubApp *app, const Menu *m)
     }
     row_of_rest(m, L_KEY, FOOT_Y, FOOT_H);
 
-    /* As they are read: a row at a time, from the left. */
+    /* As they are read: a row at a time, from the left, and the keys last,
+     * though a long page goes on below them. */
     picks = 0;
     for (i = 0; i < m->n; ++i) {
         if (!PICKS(&m->row[i])) {
@@ -343,7 +347,12 @@ void tiles_lay(HubApp *app, const Menu *m)
         for (j = picks++; j > 0; --j) {
             const Tile *a = &tile[order[j - 1]], *b = &tile[i];
 
-            if (a->y < b->y || (a->y == b->y && a->x <= b->x)) {
+            if (a->look != b->look &&
+                (a->look == L_KEY || b->look == L_KEY)) {
+                if (b->look == L_KEY) {
+                    break;
+                }
+            } else if (a->y < b->y || (a->y == b->y && a->x <= b->x)) {
                 break;
             }
             order[j] = order[j - 1];
@@ -679,6 +688,7 @@ static const char *place_name(const HubApp *app, int screen)
 {
     switch (screen) {
     case SCR_CALLS:   return "MERCS";
+    case SCR_REPLACE: return "REPLACE";
     case SCR_WHEELS:  return "DRIVERS";
     case SCR_DRIVER:  return app->c.driver.name;
     case SCR_RUNNER:  return app->c.netrunner.handle;
@@ -707,7 +717,8 @@ static const char *word_for(const HubApp *app, const Row *r)
     case A_TITLE:      return "SAVE + QUIT";
     case A_ACCEPT:     return "TAKE THE JOB";
     case A_DROP:       return app->confirm == A_DROP ? "SURE?" : "DROP JOB";
-    case A_DISMISS:    return app->confirm == A_DISMISS ? "SURE?" : "LET GO";
+    case A_DISMISS:    return app->confirm == A_DISMISS ? "SURE?"
+                                                        : "JUST LET GO";
     case A_PLANT:      return "BACKDOOR";
     case A_PLANT_AUTO: return "AUTORUN";
     case A_ROLL:       return "ROLL OUT";
@@ -749,6 +760,14 @@ static int who_is(const HubApp *app, const Row *r, Who *w)
         w->level = k.level;
         w->taken = k.taken;
         break;
+    case A_STEP_IN:
+        if (r->arg >= CAM_CONTACTS) {
+            hub_recruit(c, (uint8_t)(r->arg - CAM_CONTACTS), &k);
+            name = k.name;
+            w->level = k.level;
+            break;
+        }
+        /* fall through */
     case A_CALL:
         name = c->contacts[r->arg].name;
         w->level = c->contacts[r->arg].level;
@@ -1204,6 +1223,11 @@ static void draw_person(const HubApp *app, const Row *r, const Tile *t, int on)
     back_of(t, on, w.taken ? C_GREEN : C_DGREY);
     face(app, &w, t->x + (t->w - 34) / 2, t->y + 3, 1,
          w.taken ? C_LGREEN : C_LBLUE);
+    if (r->act == A_STEP_IN) {               /* where they would come from */
+        hud_icon(t->x + 1, t->y + 2,
+                 r->arg < CAM_CONTACTS ? IC_DISH : IC_GLASS, 1,
+                 r->arg < CAM_CONTACTS ? C_LGREEN : C_YELLOW);
+    }
     middle(t->x + 2, t->y + 40, t->w - 4,
            w.away ? C_MGREY : on ? C_WHITE : C_LGREY, w.name);
     if (w.away) {
@@ -2201,7 +2225,8 @@ int tiles_draw(const HubApp *app, const Menu *m, int sel)
     if (screen == SCR_LOADOUT || screen == SCR_RUNNER ||
         (screen == SCR_PICK && app->kind == GEAR_DECK)) {
         marked = UI_SLOT_DECK;
-    } else if (screen == SCR_MERC || screen == SCR_PICK) {
+    } else if (screen == SCR_MERC || screen == SCR_PICK ||
+               screen == SCR_REPLACE) {
         marked = 1 + app->seat;
     } else if (screen == SCR_DRIVER) {
         marked = UI_SLOT_DRV;
