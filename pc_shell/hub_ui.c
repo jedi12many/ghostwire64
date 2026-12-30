@@ -2371,7 +2371,7 @@ static void start_game(HubApp *app)
     go(app, SCR_PHONE);
     say(app, "WELCOME TO THE DEAD DROP, %s.", app->c.netrunner.handle);
     say(app, TAB("[C] HIRE A CREW. THEN RING A FIXER.",
-                 "HIRE A CREW UNDER CREW, THEN RING A FIXER."));
+                 "HIRE A CREW, THEN RING A FIXER."));
     save(app);
 }
 

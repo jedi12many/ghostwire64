@@ -572,6 +572,7 @@ static void test_screens(void)
     CHECK(choose("JACK IN"));
     CHECK(app.screen == SCR_PHONE && app.has_save);
     CHECK(!strcmp(app.c.netrunner.handle, "NEX"));
+    CHECK(strstr(app.log[HUB_LOG - 1], "THEN RING A FIXER."));  /* all of it */
     CHECK(app.c.difficulty == DIFF_HARD);
     CHECK(saved_matches());
 
