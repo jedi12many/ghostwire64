@@ -17,7 +17,11 @@
 #pragma static-locals(off)
 #endif
 
+#ifdef GW_C64
 static uint8_t ox, oy;           /* top left of the picture                 */
+#else                            /* the shops show just the front of it     */
+static int ox, oy;
+#endif
 static uint8_t rack_x, rack_y;   /* where the lights go                     */
 
 static void box(int x, int y, int w, int h, int color)
@@ -331,8 +335,13 @@ void garage_draw(int x, int y, uint8_t chassis, uint8_t mods, unsigned clock,
     };
     uint8_t i, k;
 
+#ifdef GW_C64
     ox = (uint8_t)x;
     oy = (uint8_t)y;
+#else
+    ox = x;
+    oy = y;
+#endif
     if (fresh) {
         fit(chassis, mods);
     }

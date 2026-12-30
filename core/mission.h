@@ -332,6 +332,9 @@ enum MisOrder {
 
 /* --- what goes off -------------------------------------------------------- */
 #define MIS_BLAST   1    /* how far a throw reaches, all round              */
+#define MIS_THROW_DMG 14 /* a frag that was aimed                           */
+#define MIS_EMP_DMG   18 /* and an EMP, to machines                         */
+#define MIS_RIG_DMG   10 /* a drum, a battery or a car going up             */
 
 /* What a frag, an EMP or a shot at the thing in that cell would do, with
  * whatever else it sets off: for each cell, HARM_* bits. Good until the next

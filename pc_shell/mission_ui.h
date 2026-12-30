@@ -19,6 +19,13 @@
 #include "shell.h"
 #include "ui_keys.h"
 
+/* The orders as a row of icons under the room, with a card beside it about
+ * whoever or whatever they are about. The C64 still has the list, and so does
+ * a build with MIS_LIST, to try that on the PC. */
+#if !defined(GW_C64) && !defined(MIS_LIST)
+#define MIS_ICONS
+#endif
+
 enum MissionView {
     MV_MENU = 0,         /* in the van, watching and giving orders          */
     MV_HACK,             /* at the deck, in the dash                        */
@@ -42,7 +49,10 @@ enum MissionCmd {
     CMD_DO,              /* there, on that one                           */
     CMD_OTHER,           /* the next target, or the other grenade        */
     CMD_BACK,
-    CMD_SKIP             /* on to what comes of it                       */
+    CMD_SKIP,            /* on to what comes of it                       */
+    /* With icons, what there is no room for on the first row. */
+    CMD_MORE, CMD_MAP, CMD_CREW,
+    CMD_COUNT
 };
 
 /* What is being picked on the cam, for an order. */
@@ -62,10 +72,21 @@ enum MissionPick { PICK_NONE = 0, PICK_SHOT, PICK_MOVE, PICK_FRAG, PICK_EMP,
 
 #define SLOT_TARGET   6      /* the dossier's page for what is targeted     */
 
+#ifdef MIS_ICONS
+#define MU_LOG        12     /* on the right, under the card                */
+#else
 #define MU_LOG        3
+#endif
 #define MU_COLS       26     /* of the middle pane                          */
 #define MU_CMDS       12
 #define MU_ROWS       5      /* commands on screen at once                  */
+#define MU_KEYS       7      /* or as icons                                 */
+#define MU_KEYS_Y     106    /* those are here in the pane...               */
+#define MU_KEYS_TALL  30
+#define MU_STRIP_Y    168    /* you and the driver, then the crew two by two */
+#define MU_STRIP_TALL 16
+#define MU_STRIP_STEP 72
+#define MU_HINT_Y     141    /* ...and what the one picked does, in words   */
 #define MU_FX         48
 #define MU_SPEEDS     4
 /* The pages of the after-action ledger. The finds and the level ups are only
@@ -166,6 +187,9 @@ typedef struct {
     uint16_t hurt;       /* who would be caught, as mission_caught()        */
     uint8_t area[FIELD_CELLS];   /* and what would go up, HARM_* bits       */
 #endif
+#ifdef MIS_ICONS
+    uint8_t more;        /* the second row of icons is up                   */
+#endif
 } MissionUi;
 
 /* Start the job on the books. */
@@ -198,6 +222,15 @@ uint8_t mission_ui_leading(const MissionUi *u);
 uint8_t mission_ui_playing(const MissionUi *u);
 #endif
 void mission_ui_commands(MissionUi *u, const Campaign *c);
+#ifdef MIS_ICONS
+/* How many icons are on screen, from u->scroll on, and how far apart. */
+int mission_ui_keys(MissionUi *u, int *step);
+/* Where a UI_SLOT_* has its badge, on the screen. */
+void mission_ui_strip_at(int slot, int *x, int *y);
+/* What the seat up could shoot at from there. */
+uint8_t mission_ui_can_hit(const MissionUi *u, const Campaign *c,
+                           uint8_t target);
+#endif
 /* Where WHO_* is on the cam just now, pane-local. */
 void mission_ui_spot(const MissionUi *u, uint8_t who, int *x, int *y);
 /* 1 once a turn: the clock shows on the screen. */

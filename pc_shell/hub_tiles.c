@@ -1,0 +1,2212 @@
+/* The Dead Drop in pictures. See hub_tiles.h. */
+#include "hub_tiles.h"
+
+#ifdef MIS_ICONS                             /* the C64 has lists instead */
+
+#include <stdio.h>
+#include <string.h>
+
+#include "card.h"
+#include "deaddrop.h"
+#include "garage.h"
+#include "gfx.h"
+#include "hud.h"
+#include "portrait.h"
+
+#define TABS_Y   17
+#define TABS_H   12
+#define TAB_W    52
+#define TOP      31                      /* what is on the page, on screen  */
+#define WIDE     BJ_PANE_W
+#define FOOT_Y   152                     /* the row of keys under it        */
+#define FOOT_H   15
+#define END      (FOOT_Y - 2)            /* and where the page ends         */
+#define MORE_X   (PANE_X + WIDE - 60)    /* what is below it, beside them   */
+
+/* What a pick looks like. */
+enum {
+    L_NONE,                  /* not placed yet                              */
+    L_KEY,                   /* a small icon and a word                     */
+    L_BIG,                   /* a larger one, over the word                 */
+    L_FIXER, L_PIN, L_PLACE, L_SHELF, L_GEAR, L_SPARE, L_ITEM, L_SWITCH,
+    L_CHOICE, L_COND, L_PERSON, L_MEMBER, L_WORN, L_TRAIT
+};
+
+typedef struct {
+    int x, y, w, h;
+    uint8_t look, hidden;
+} Tile;
+
+static Tile tile[MAX_ROWS];
+static uint8_t order[MAX_ROWS];          /* the picks, as they are read     */
+static int picks;
+static int more;                         /* 1 + the first below the page    */
+static int steps;                        /* of the plan, on the prep page   */
+static uint8_t cut;                      /* some words did not fit          */
+
+/* --- where things go ------------------------------------------------------ */
+
+static void put(int i, int look, int x, int y, int w, int h)
+{
+    if (i < 0) {
+        return;
+    }
+    tile[i].look = (uint8_t)look;
+    tile[i].x = x;
+    tile[i].y = y;
+    tile[i].w = w;
+    tile[i].h = h;
+}
+
+/* The next pick from i on that has no place yet and is one of up to three
+ * kinds, or -1. */
+static int next_of(const Menu *m, int i, int a, int b, int c)
+{
+    for (; i < m->n; ++i) {
+        int act = m->row[i].act;
+
+        if (!tile[i].look && PICKS(&m->row[i]) &&
+            (act == a || act == b || act == c)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* The pick that leads to a screen. */
+static int way_to(const Menu *m, int screen)
+{
+    int i;
+
+    for (i = 0; i < m->n; ++i) {
+        if (m->row[i].act == A_GO && m->row[i].arg == screen &&
+            !tile[i].look) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/* All of those kinds in rows of so many, scrolled if they go past END. */
+static void grid(HubApp *app, const Menu *m, int look, int y, int cols, int h,
+                 int a, int b, int c)
+{
+    int i, n = 0, at = 0, w = WIDE / cols, fit = (END + 2 - y) / (h + 2);
+    int sel = app->cursor[app->screen];
+
+    for (i = next_of(m, 0, a, b, c); i >= 0; i = next_of(m, i, a, b, c)) {
+        if (i == sel) {
+            at = n / cols;
+        }
+        put(i, look, PANE_X + n % cols * w, n / cols * (h + 2), w - 1, h);
+        ++n;
+    }
+    n = (n + cols - 1) / cols;               /* rows of them */
+    if (n <= fit) {
+        app->scroll = 0;
+    } else {
+        if (app->scroll > at) {
+            app->scroll = (uint8_t)at;
+        } else if (at >= app->scroll + fit) {
+            app->scroll = (uint8_t)(at - fit + 1);
+        }
+        if (app->scroll > n - fit) {
+            app->scroll = (uint8_t)(n - fit);
+        }
+    }
+    for (i = 0; i < m->n; ++i) {
+        if (tile[i].look == look) {
+            tile[i].y += y - app->scroll * (h + 2);
+            tile[i].hidden = tile[i].y < y || tile[i].y + h > END + 2;
+        }
+    }
+}
+
+/* Whatever is left, in a row along the bottom. */
+static void row_of_rest(const Menu *m, int look, int y, int h)
+{
+    int i, n = 0, k = 0, wide = tiles_hidden(m) ? MORE_X - PANE_X : WIDE;
+
+    for (i = 0; i < m->n; ++i) {
+        n += PICKS(&m->row[i]) && !tile[i].look;
+    }
+    for (i = 0; i < m->n; ++i) {
+        if (PICKS(&m->row[i]) && !tile[i].look) {
+            int x = wide * k / n, to = wide * (k + 1) / n;
+
+            /* One on its own does not need the whole width. */
+            put(i, look, PANE_X + x, y, (n == 1 ? 68 : to - x - 1), h);
+            ++k;
+        }
+    }
+}
+
+/* The corps' ground: the two of them you can work from the start are at the
+ * bottom of the hill. */
+#define MAP_Y   69
+#define PLOT_W  103
+#define PLOT_H  40
+
+static void plot_at(int corp, int *x, int *y)
+{
+    *x = PANE_X + (corp == CORP_AETHER || corp == CORP_OMNIBANK ? PLOT_W + 2
+                                                                 : 0);
+    *y = MAP_Y + (corp == CORP_KUROGANE || corp == CORP_AETHER ? PLOT_H + 2
+                                                                : 0);
+}
+
+static void lay_fixer(HubApp *app, const Menu *m)
+{
+    uint8_t used[CORP_COUNT];
+    Offer o;
+    int i, x, y;
+
+    memset(used, 0, sizeof used);
+    for (i = next_of(m, 0, A_OFFER, 0, 0); i >= 0;
+         i = next_of(m, i, A_OFFER, 0, 0)) {
+        if (!row_offer(&app->c, m->row[i].arg, &o)) {
+            o.corp = 0;
+        }
+        plot_at(o.corp, &x, &y);
+        put(i, L_PIN, x + 6 + used[o.corp] * 25, y + 9 + used[o.corp] % 2 * 9,
+            17, 15);
+        ++used[o.corp];
+    }
+}
+
+/* The job in the order you do it. */
+static void lay_prep(const Menu *m)
+{
+    int step[5], n = 0, i;
+
+    step[n++] = next_of(m, 0, A_PLANT, 0, 0);
+    step[n++] = next_of(m, 0, A_PLANT_AUTO, 0, 0);
+    if (step[0] < 0) {                       /* done: it is drawn as done */
+        n = 0;
+        step[n++] = -1;
+    } else if (step[1] < 0) {
+        n = 1;
+    }
+    i = way_to(m, SCR_PAYLOAD);
+    if (i >= 0) {
+        step[n++] = i;
+    }
+    step[n++] = way_to(m, SCR_INTEL);
+    i = way_to(m, SCR_PACK);
+    if (i >= 0) {
+        step[n++] = i;
+    }
+    if (n < 5) {                             /* drawn even if it is too soon */
+        step[n++] = next_of(m, 0, A_ROLL, 0, 0);
+    }
+    steps = n;
+    for (i = 0; i < n; ++i) {
+        if (step[i] >= 0) {
+            put(step[i], L_BIG, PANE_X + i * 42, TOP, 39, 30);
+        }
+    }
+}
+
+void tiles_lay(HubApp *app, const Menu *m)
+{
+    int i, j, y = TOP;
+
+    memset(tile, 0, sizeof tile);
+    more = 0;
+    switch (app->screen) {
+    case SCR_PHONE:
+        for (i = 0; i < HUB_FIXERS; ++i) {
+            put(i, L_FIXER, PANE_X + i * 70, TOP + DEADDROP_TALL + 2, 68, 45);
+        }
+        row_of_rest(m, L_BIG, 136, 31);
+        break;
+    case SCR_FIXER:
+        lay_fixer(app, m);
+        break;
+    case SCR_SHOPS:
+        for (i = next_of(m, 0, A_GO, 0, 0); i >= 0;
+             i = next_of(m, i, A_GO, 0, 0), y += 40) {
+            put(i, L_PLACE, PANE_X, y, WIDE, 38);
+        }
+        break;
+    case SCR_MARKET:
+        grid(app, m, L_SHELF, TOP + 9, 3, 53, A_CATEGORY, A_GO, 0);
+        break;
+    case SCR_GEAR:
+        put(0, L_COND, PANE_X, TOP, WIDE, 15);
+        grid(app, m, L_GEAR, TOP + 17, app->kind == GEAR_DECK ? 3 : 2, 49,
+             A_BUY_GEAR, 0, 0);
+        break;
+    case SCR_ORDNANCE:
+    case SCR_KIT:
+        grid(app, m, L_ITEM, TOP, app->screen == SCR_KIT ? 3 : 4, 57,
+             A_BUY_ITEM, 0, 0);
+        break;
+    case SCR_SELL:
+    case SCR_PICK:
+        grid(app, m, L_SPARE, TOP, 4, 38, A_SELL, A_EQUIP, 0);
+        break;
+    case SCR_REPAIR:
+        grid(app, m, L_SPARE, TOP + 9, 4, 34, A_REPAIR, 0, 0);
+        break;
+    case SCR_PATCH:
+        grid(app, m, L_ITEM, TOP, 4, 28, A_SOFTWARE, 0, 0);
+        break;
+    case SCR_PAYLOAD:
+        grid(app, m, L_ITEM, TOP + 12, 3, 48, A_INSTALL, 0, 0);
+        break;
+    case SCR_GARAGE:
+        i = way_to(m, SCR_REPAIR);           /* between the kit and the mods */
+        grid(app, m, L_ITEM, TOP + GARAGE_TALL + 2, 4, 33, A_BUY_ITEM, A_MOD,
+             A_CHASSIS);
+        for (j = 0; j < m->n; ++j) {         /* the kits go last */
+            if (m->row[j].act == A_CHASSIS) {
+                put(j, L_ITEM, PANE_X + WIDE / 2, tile[j].y, WIDE / 2 - 1, 33);
+            } else if (m->row[j].act == A_BUY_ITEM) {
+                put(j, L_ITEM, PANE_X, TOP + GARAGE_TALL + 37, 51, 33);
+            } else if (m->row[j].act == A_MOD) {
+                put(j, L_ITEM, PANE_X + m->row[j].arg * 52,
+                    TOP + GARAGE_TALL + 2, 51, 33);
+            }
+        }
+        put(i, L_BIG, PANE_X + 52, TOP + GARAGE_TALL + 37, 51, 33);
+        break;
+    case SCR_LOADOUT:
+        for (i = next_of(m, 0, A_DAEMON, 0, 0), j = 0; i >= 0;
+             i = next_of(m, i, A_DAEMON, 0, 0), ++j) {
+            put(i, L_SWITCH, PANE_X + j * 70, TOP + 10, 68, 62);
+        }
+        put(next_of(m, 0, A_PROGRAM, 0, 0), L_CHOICE, PANE_X, 106, 103, 42);
+        put(next_of(m, 0, A_TRACK, 0, 0), L_CHOICE, PANE_X + 105, 106, 103,
+            42);
+        break;
+    case SCR_RICK:
+        i = way_to(m, SCR_DRIVER);
+        grid(app, m, L_PERSON, TOP, 4, 58, A_RECRUIT, 0, 0);
+        put(i, L_PERSON, PANE_X, TOP + 60, 51, 58);
+        for (i = next_of(m, 0, A_DRIVER, 0, 0), j = 1; i >= 0;
+             i = next_of(m, i, A_DRIVER, 0, 0), ++j) {
+            put(i, L_PERSON, PANE_X + j * 52, TOP + 60, 51, 58);
+        }
+        break;
+    case SCR_CALLS:
+        grid(app, m, L_PERSON, TOP, 4, 58, A_CALL, 0, 0);
+        break;
+    case SCR_WHEELS:
+        grid(app, m, L_PERSON, TOP, 4, 58, A_GO, A_CALL_DRIVER, 0);
+        break;
+    case SCR_CREW:
+        for (i = 0, j = 0; i < m->n; ++i) {
+            if (m->row[i].act == A_MERC ||
+                (m->row[i].act == A_GO && m->row[i].arg == SCR_RICK && j < 4)) {
+                put(i, L_MEMBER, PANE_X + j * 52, TOP, 51, 86);
+                ++j;
+            }
+        }
+        for (i = 0, j = 0; i < m->n; ++i) {
+            if (PICKS(&m->row[i]) && !tile[i].look && m->row[i].act != A_BACK) {
+                put(i, L_BIG, PANE_X + j * 52, TOP + 88, 51, 31);
+                ++j;
+            }
+        }
+        break;
+    case SCR_MERC:
+        for (i = next_of(m, 0, A_SWAP, 0, 0), j = 0; i >= 0;
+             i = next_of(m, i, A_SWAP, 0, 0), ++j) {
+            put(i, L_WORN, PANE_X + j * 105, 120, 103, 30);
+        }
+        break;
+    case SCR_RUNNER:
+        put(way_to(m, SCR_LOADOUT), L_WORN, PANE_X, 120, 103, 30);
+        put(next_of(m, 0, A_DECK, 0, 0), L_WORN, PANE_X + 105, 120, 103, 30);
+        break;
+    case SCR_DRIVER:
+        for (i = next_of(m, 0, A_TRAIT, 0, 0), y = 64; i >= 0;
+             i = next_of(m, i, A_TRAIT, 0, 0), y += 13) {
+            put(i, L_TRAIT, PANE_X + 72, y, 136, 12);
+        }
+        break;
+    case SCR_PREP:
+        lay_prep(m);
+        break;
+    default:
+        break;
+    }
+    row_of_rest(m, L_KEY, FOOT_Y, FOOT_H);
+
+    /* As they are read: a row at a time, from the left. */
+    picks = 0;
+    for (i = 0; i < m->n; ++i) {
+        if (!PICKS(&m->row[i])) {
+            continue;
+        }
+        for (j = picks++; j > 0; --j) {
+            const Tile *a = &tile[order[j - 1]], *b = &tile[i];
+
+            if (a->y < b->y || (a->y == b->y && a->x <= b->x)) {
+                break;
+            }
+            order[j] = order[j - 1];
+        }
+        order[j] = (uint8_t)i;
+    }
+    for (i = 0; i < picks && !more; ++i) {
+        const Tile *t = &tile[order[i]];
+
+        if (t->hidden && t->y > TOP + 20) {
+            more = 1 + order[i];
+        }
+    }
+}
+
+/* --- getting about -------------------------------------------------------- */
+
+int tiles_first(const Menu *m)
+{
+    (void)m;
+    return picks ? order[0] : 0;
+}
+
+int tiles_step(const Menu *m, int from, int key)
+{
+    const Tile *t = &tile[from];
+    int i, at = 0, best = -1, least = 0;
+
+    (void)m;
+    for (i = 0; i < picks; ++i) {
+        if (order[i] == from) {
+            at = i;
+        }
+    }
+    if (key == UI_LEFT || key == UI_RIGHT) {
+        return picks ? order[(at + (key == UI_LEFT ? picks - 1 : 1)) % picks]
+                     : from;
+    }
+    for (i = 0; i < picks; ++i) {
+        const Tile *to = &tile[order[i]];
+        int down = key == UI_DOWN ? to->y - (t->y + t->h)
+                                  : t->y - (to->y + to->h);
+        int side = to->x > t->x + t->w ? to->x - t->x - t->w
+                 : t->x > to->x + to->w ? t->x - to->x - to->w : 0;
+        int off = 2 * to->x + to->w - 2 * t->x - t->w, far;
+
+        if (order[i] == from || down < -6) { /* pins may lap a little */
+            continue;
+        }
+        far = (down < 0 ? 0 : down) * 8 + side * 4 + (off < 0 ? -off : off) / 8;
+        if (best < 0 || far < least) {
+            best = order[i];
+            least = far;
+        }
+    }
+    return best >= 0 ? best : key == UI_UP ? -1 : from;
+}
+
+int tiles_hit(const Menu *m, int x, int y)
+{
+    int i;
+
+    for (i = 0; i < m->n; ++i) {
+        const Tile *t = &tile[i];
+
+        if (t->look && !t->hidden && x >= t->x && x < t->x + t->w &&
+            y >= t->y && y < t->y + t->h) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int tiles_slot_hit(int x, int y)
+{
+    int i, sx, sy;
+
+    for (i = 0; i <= UI_SLOT_DRV; ++i) {
+        mission_ui_strip_at(i, &sx, &sy);
+        if (x >= sx && x < sx + MU_STRIP_STEP - 1 && y >= sy &&
+            y < sy + MU_STRIP_TALL) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+int tiles_tab_hit(int x, int y)
+{
+    x -= PANE_X;
+    return y >= TABS_Y && y < TABS_Y + TABS_H && x >= 0 && x < WIDE
+               ? x / TAB_W : -1;
+}
+
+int tiles_more_hit(const Menu *m, int x, int y)
+{
+    (void)m;
+    return more && y >= FOOT_Y && y < FOOT_Y + FOOT_H && x >= MORE_X &&
+                   x < PANE_X + WIDE ? more - 1 : -1;
+}
+
+int tiles_hidden(const Menu *m)
+{
+    int i;
+
+    for (i = 0; i < m->n; ++i) {
+        if (tile[i].hidden) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int tiles_muddled(const Menu *m)
+{
+    int i, j;
+
+    for (i = 0; i < m->n; ++i) {
+        const Tile *a = &tile[i];
+
+        if (!PICKS(&m->row[i]) || a->hidden) {
+            continue;
+        }
+        if (!a->look || a->x < PANE_X || a->x + a->w > PANE_X + WIDE ||
+            a->y < TOP || a->y + a->h > PANE_Y + BJ_PANE_H) {
+            return 1;
+        }
+        for (j = 0; j < i; ++j) {
+            const Tile *b = &tile[j];
+
+            if (b->look && !b->hidden && a->x < b->x + b->w &&
+                b->x < a->x + a->w && a->y < b->y + b->h &&
+                b->y < a->y + a->h) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* --- words ---------------------------------------------------------------- */
+
+/* A small line in the middle of w. */
+static void middle(int x, int y, int w, int color, const char *s)
+{
+    int wide = ui_tiny_wide(s, COLS);
+
+    if (wide - 1 > w) {
+        cut = 1;
+    }
+    ui_tiny(x + (w + 1 - wide) / 2, y, color, "%s", s);
+}
+
+/* What a thing is called, small, over as many as two lines in the middle.
+ * Files go without their endings. */
+static void label(int x, int y, int w, int color, const char *name)
+{
+    char buf[COLS + 1];
+    const char *rest;
+    char *dot;
+    int n;
+
+    snprintf(buf, sizeof buf, "%s", name);
+    dot = strrchr(buf, '.');
+    if (dot && strlen(dot) == 4 && dot[1] >= 'A') {
+        *dot = 0;
+    }
+    for (n = 0; buf[n]; ++n) {
+        if (buf[n] == '_') {
+            buf[n] = ' ';
+        }
+    }
+    n = ui_tiny_fit(buf, w + 1);             /* no gap after the last letter */
+    rest = buf + n + (buf[n] == ' ');
+    if (!*rest) {
+        middle(x, y + 3, w, color, buf);
+        return;
+    }
+    buf[n && buf[n - 1] == ' ' ? n - 1 : n] = 0;
+    middle(x, y, w, color, buf);
+    middle(x, y + 7, w, color, rest);
+}
+
+static void price(int x, int y, int w, int color, uint32_t yen)
+{
+    char buf[16];
+
+    snprintf(buf, sizeof buf, GLYPH_YEN "%lu", (unsigned long)yen);
+    middle(x, y, w, color, buf);
+}
+
+static int seg(int x, int y, int w, int part, int of, int color)
+{
+    int wide = of ? w * part / of : 0;
+
+    gfx_rect(x, y, wide, 5, color);
+    return x + wide;
+}
+
+/* --- pictures ------------------------------------------------------------- */
+
+#define G(X, Y, W, H, C) \
+    gfx_rect(x + (X) * s, y + (Y) * s, (W) * s, (H) * s, C)
+
+/* A gun, side on, 48 x 16. a is the body and b the rest. */
+static void draw_gun(int x, int y, int tier, int s, int a, int b)
+{
+    switch (tier) {
+    case 1:                                  /* a pistol */
+        G(14, 4, 18, 5, a); G(14, 3, 16, 1, b); G(32, 5, 3, 2, b);
+        G(15, 9, 6, 6, a); G(22, 9, 5, 1, b); G(26, 9, 1, 3, b);
+        break;
+    case 2:
+        G(8, 4, 22, 5, a); G(30, 5, 6, 2, b); G(10, 2, 14, 1, b);
+        G(12, 9, 4, 6, a); G(21, 9, 4, 7, b); G(2, 5, 6, 2, b);
+        G(2, 5, 2, 6, b);
+        break;
+    case 3:
+        G(10, 4, 22, 5, a); G(32, 5, 10, 2, b); G(40, 3, 1, 2, b);
+        G(14, 2, 12, 1, b); G(13, 9, 4, 5, a); G(22, 9, 5, 6, b);
+        G(24, 13, 5, 3, b); G(0, 5, 10, 5, b); G(0, 5, 3, 7, b);
+        break;
+    case 4:
+        G(9, 4, 24, 6, a); G(33, 6, 10, 2, b); G(15, 0, 12, 3, b);
+        G(17, 1, 8, 1, C_LRED); G(11, 10, 4, 5, a); G(23, 10, 5, 5, b);
+        G(0, 5, 9, 3, a); G(0, 5, 4, 7, a); G(28, 10, 4, 3, a);
+        break;
+    default:
+        G(6, 5, 20, 6, a); G(26, 4, 20, 2, b); G(26, 9, 20, 2, b);
+        G(26, 6, 18, 1, C_CYAN); G(26, 8, 18, 1, C_CYAN);
+        G(10, 2, 10, 3, b); G(10, 11, 4, 5, a); G(18, 11, 8, 4, b);
+        G(0, 6, 6, 5, a);
+        break;
+    }
+}
+
+/* A vest, more of it the better it is. */
+static void draw_vest(int x, int y, int tier, int s, int a, int b)
+{
+    G(14, 1, 7, 4, a); G(27, 1, 7, 4, a); G(14, 4, 20, 11, a);
+    G(23, 6, 1, 8, b);
+    if (tier >= 2) {                         /* plates */
+        G(16, 6, 6, 3, b); G(25, 6, 6, 3, b); G(16, 10, 6, 3, b);
+        G(25, 10, 6, 3, b);
+    }
+    if (tier >= 3) {                         /* the shoulders */
+        G(10, 1, 5, 5, b); G(33, 1, 5, 5, b);
+    }
+    if (tier >= 4) {                         /* the arms */
+        G(10, 7, 3, 7, a); G(35, 7, 3, 7, a); G(21, 0, 6, 2, b);
+    }
+    if (tier >= 5) {                         /* power */
+        G(22, 6, 3, 3, C_CYAN); G(10, 9, 3, 1, C_CYAN); G(35, 9, 3, 1, C_CYAN);
+    }
+}
+
+static void draw_deck(int x, int y, int tier, int s, int a, int b)
+{
+    int i;
+
+    G(8, 2, 32, 13, a); G(8, 14, 32, 1, b); G(11, 4, 13, 7, C_BLACK);
+    for (i = 0; i < 3; ++i) {
+        G(12, 5 + i * 2, 5 + (i * 4 + tier * 3) % 7, 1, C_LGREEN);
+        G(27, 4 + i * 2, 11, 1, b);
+    }
+    for (i = 0; i < tier; ++i) {
+        G(11 + i * 3, 12, 2, 1, i < 3 ? C_CYAN : C_YELLOW);
+    }
+    if (tier >= 3) {
+        G(37, 0, 1, 2, b); G(34, 0, 1, 2, b);
+    }
+    if (tier >= 4) {
+        G(4, 5, 4, 2, b); G(40, 5, 4, 2, b);
+    }
+    if (tier >= 5) {
+        G(2, 5, 2, 8, C_PURPLE); G(44, 5, 2, 8, C_PURPLE);
+    }
+}
+
+static void draw_gear(int x, int y, uint8_t gear, int s, int on)
+{
+    static const uint8_t vest[5] = {
+        C_BROWN, C_MGREY, C_GREEN, C_LBLUE, C_PURPLE
+    };
+    int t = PG_GEAR_TIER(gear);
+    int a = on ? C_LGREY : C_MGREY, b = on ? C_WHITE : C_LGREY;
+
+    switch (PG_GEAR_KIND(gear)) {
+    case GEAR_WEAPON: draw_gun(x, y, t, s, a, b); break;
+    case GEAR_ARMOR:  draw_vest(x, y, t, s, vest[(t + 4) % 5], b); break;
+    default:          draw_deck(x, y, t, s, a, b); break;
+    }
+}
+#undef G
+
+/* A picture for a pick: programs and tools get one that says what they do. */
+static int pic(const HubApp *app, const Row *r)
+{
+    static const uint8_t soft[] = {
+        IC_EYE, IC_LOCK, IC_CLOCK, IC_MOVE, IC_AIM, IC_BOLT, IC_LOOP, IC_LOOP,
+        IC_NOTE, IC_NOTE, IC_NOTE, IC_BOT, IC_TURRET, IC_KIT, IC_GUARD
+    };
+    static const uint8_t load[] = {
+        IC_CHIP, IC_EYE, IC_BOT, IC_TURRET, IC_KIT, IC_GUARD
+    };
+
+    switch (r->act) {
+    case A_SOFTWARE:
+        return r->arg < sizeof soft ? soft[r->arg] : IC_CHIP;
+    case A_INSTALL:
+        return r->arg < sizeof load ? load[r->arg] : IC_CHIP;
+    case A_DAEMON:
+        return r->arg == 0 ? IC_SKIP : r->arg == 1 ? IC_CLOCK : IC_MOVE;
+    case A_ROLL:
+        return IC_VAN;
+    case A_BUY_ITEM:
+        if (r->arg == ITEM_BREACH_SPIKE) {
+            return IC_LOCK;
+        }
+        if (r->arg == ITEM_AP_ROUNDS) {
+            return IC_AIM;
+        }
+        break;
+    default:
+        break;
+    }
+    return row_icon(app, r);
+}
+
+/* --- what a pick is called ------------------------------------------------ */
+
+static const char *place_name(const HubApp *app, int screen)
+{
+    switch (screen) {
+    case SCR_CALLS:   return "MERCS";
+    case SCR_WHEELS:  return "DRIVERS";
+    case SCR_DRIVER:  return app->c.driver.name;
+    case SCR_RUNNER:  return app->c.netrunner.handle;
+    case SCR_RICK:    return app->screen == SCR_DRIVER ? "ANOTHER" : "HIRE";
+    case SCR_LOADOUT: return "LOADOUT";
+    case SCR_REPAIR:  return "REPAIR";
+    case SCR_INTEL:   return "INTEL";
+    case SCR_PREP:    return "PREP";
+    case SCR_PACK:    return "PACK";
+    case SCR_PAYLOAD: return "PAYLOAD";
+    case SCR_PHONE:   return "CALL";
+    case SCR_MARKET:  return "MARKET";
+    case SCR_PATCH:   return "PATCH";
+    default:          return "GO";
+    }
+}
+
+static const char *word_for(const HubApp *app, const Row *r)
+{
+    static char days[16];
+
+    switch (r->act) {
+    case A_GO:         return place_name(app, r->arg);
+    case A_SLEEP:      return "WAIT A DAY";
+    case A_HEAL:       return "WAIT FOR THEM";
+    case A_TITLE:      return "SAVE + QUIT";
+    case A_ACCEPT:     return "TAKE THE JOB";
+    case A_DROP:       return app->confirm == A_DROP ? "SURE?" : "DROP JOB";
+    case A_DISMISS:    return app->confirm == A_DISMISS ? "SURE?" : "LET GO";
+    case A_PLANT:      return "BACKDOOR";
+    case A_PLANT_AUTO: return "AUTORUN";
+    case A_ROLL:       return "ROLL OUT";
+    case A_DECK:       return "DECK";
+    default:
+        snprintf(days, sizeof days, "BACK");
+        return days;
+    }
+}
+
+static int is_red(const Row *r)
+{
+    return r->act == A_DROP || r->act == A_DISMISS;
+}
+
+/* --- people --------------------------------------------------------------- */
+
+typedef struct {
+    char name[CAM_NAME_LEN];
+    int kind, level, away, down, taken;
+    const Driver *driver;
+} Who;
+
+/* Whoever a pick stands for. 0 if it is nobody. */
+static int who_is(const HubApp *app, const Row *r, Who *w)
+{
+    static Driver d;
+    static Recruit k;
+    const Campaign *c = &app->c;
+    const char *name = 0;
+
+    memset(w, 0, sizeof *w);
+    w->kind = FACE_MERC;
+    switch (r->act) {
+    case A_RECRUIT:
+        hub_recruit(c, r->arg, &k);
+        name = k.name;
+        w->level = k.level;
+        w->taken = k.taken;
+        break;
+    case A_CALL:
+        name = c->contacts[r->arg].name;
+        w->level = c->contacts[r->arg].level;
+        w->away = c->contacts[r->arg].away;
+        break;
+    case A_MERC:
+        name = c->squad[r->arg].name;
+        w->level = c->squad[r->arg].level;
+        w->down = !c->squad[r->arg].hp;
+        break;
+    case A_DRIVER:
+        hub_driver(c, r->arg, &d);
+        w->driver = &d;
+        break;
+    case A_CALL_DRIVER:
+        w->driver = &c->drivers[r->arg];
+        break;
+    case A_GO:
+        if (r->arg == SCR_DRIVER) {
+            w->driver = &c->driver;
+            w->taken = 1;
+        } else if (r->arg == SCR_RUNNER) {
+            name = c->netrunner.handle;
+            w->kind = FACE_RUNNER;
+            w->level = c->netrunner.level;
+        }
+        break;
+    case A_FIXER:
+        name = fixer_face[r->arg];
+        w->kind = FACE_FIXER;
+        break;
+    default:
+        break;
+    }
+    if (w->driver) {
+        name = w->driver->name;
+        w->level = w->driver->level;
+        w->kind = FACE_DRIVER;
+    }
+    if (name) {
+        snprintf(w->name, sizeof w->name, "%s", name);
+    }
+    return name != 0;
+}
+
+static void face(const HubApp *app, const Who *w, int x, int y, int scale,
+                 int frame)
+{
+    portrait_draw(x, y, w->name, w->kind, scale,
+                  w->down || w->away ? C_RED : frame,
+                  w->kind == FACE_MERC
+                      ? campaign_cyber(&app->c, w->name, (uint8_t)w->level)
+                      : 0);
+}
+
+static void stars(int x, int y, int n)
+{
+    int i;
+
+    for (i = 0; i < CAM_LEVEL_MAX; ++i) {
+        hud_icon(x + i * 8, y, IC_STAR, 1, i < n ? C_YELLOW : C_DGREY);
+    }
+}
+
+static const char *const daemon_name[3] = {
+    "GROUND SLAM", "CLOCK SLIP", "PHASE DASH"
+};
+
+/* --- the tiles ------------------------------------------------------------ */
+
+static void back_of(const Tile *t, int on, int edge)
+{
+    gfx_rect(t->x, t->y, t->w, t->h, on ? C_BLUE : C_BLACK);
+    hud_box(t->x, t->y, t->w, t->h, on ? C_YELLOW : edge);
+    if (on) {
+        hud_box(t->x + 1, t->y + 1, t->w - 2, t->h - 2, C_YELLOW);
+    }
+}
+
+static void draw_key(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    const char *word = word_for(app, r);
+    int edge = is_red(r) ? C_RED : r->color == C_LGREEN ? C_GREEN : C_LBLUE;
+    int ink = on ? C_BLACK : is_red(r) ? C_LRED
+            : r->color == C_LGREEN ? C_LGREEN : C_WHITE;
+    int icon = pic(app, r);
+
+    if (on) {
+        gfx_rect(t->x, t->y, t->w, t->h, C_YELLOW);
+    } else {
+        gfx_rect(t->x, t->y, t->w, t->h, C_BLACK);
+        hud_box(t->x, t->y, t->w, t->h, edge);
+    }
+    if (t->look == L_KEY) {
+        int w = ui_tiny_wide(word, COLS), x = t->x + (t->w - w - 10) / 2;
+
+        if (w + 13 > t->w) {
+            cut = 1;
+        }
+        hud_icon(x, t->y + 4, icon, 1, ink);
+        ui_tiny(x + 11, t->y + 5, ink, "%s", word);
+        return;
+    }
+    hud_icon(t->x + (t->w - 16) / 2, t->y + (t->h > 30 ? 5 : 4), icon, 2, ink);
+    middle(t->x + 1, t->y + 23, t->w - 2, on ? C_BLACK : C_CYAN, word);
+}
+
+static void draw_fixer(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    const Campaign *c = &app->c;
+    int story, n = fixer_jobs(c, r->arg, &story);
+    int open = campaign_fixer_answers(c, r->arg), x = t->x + 40;
+    Who w;
+
+    who_is(app, r, &w);
+    back_of(t, on, story ? C_YELLOW : C_DGREY);
+    face(app, &w, t->x + 2, t->y + 2, 1, open ? C_LBLUE : C_DGREY);
+    middle(t->x + 2, t->y + 37, t->w - 4, open ? C_WHITE : C_MGREY,
+           hub_fixer_name(r->arg));
+    if (!open) {
+        hud_icon(x + 3, t->y + 6, IC_LOCK, 2, C_MGREY);
+        ui_tiny(x, t->y + 27, C_LRED, "LEVEL");
+        ui_tiny(x + 21, t->y + 27, C_LRED, "%u",
+                campaign_fixer_level(r->arg));
+        return;
+    }
+    hud_icon(x, t->y + 6, IC_JOBS, 1, n ? C_LGREEN : C_DGREY);
+    ui_text(x + 11, t->y + 6, n ? C_WHITE : C_MGREY, "%d", n);
+    ui_tiny(x, t->y + 16, C_LGREY, n == 1 ? "JOB" : "JOBS");
+    if (story) {
+        hud_icon(x + 3, t->y + 22, IC_STAR, 2, C_YELLOW);
+    }
+}
+
+static void draw_pin(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    int color = r->color, x = t->x, y = t->y;
+    Offer o;
+
+    row_offer(&app->c, r->arg, &o);
+    gfx_rect(x - 1, y - 1, t->w + 2, t->h + 2, C_BLACK);
+    gfx_rect(x, y, t->w, t->h, on ? C_YELLOW : C_BLACK);
+    hud_box(x, y, t->w, t->h, on ? C_WHITE : color);
+    gfx_rect(x + 6, y + t->h, 5, 2, on ? C_WHITE : color);
+    gfx_rect(x + 7, y + t->h + 2, 3, 1, on ? C_WHITE : color);
+    color = on ? C_BLACK : color;
+    if (r->arg == HUB_OFFERS) {
+        hud_icon(x + 4, y + 4, IC_STAR, 1, color);
+    } else if (o.sec > 9) {
+        ui_text(x + 1, y + 4, color, "%u", o.sec);
+    } else {
+        ui_text(x + 5, y + 4, color, "%u", o.sec);
+    }
+}
+
+/* A door in the wall of the Dead Drop: the way it looks, and its name. */
+static void draw_place(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    static const uint8_t neon[3] = { C_PURPLE, C_ORANGE, C_CYAN };
+    int k = r->arg == SCR_MARKET ? 0 : r->arg == SCR_GARAGE ? 1 : 2, i;
+    int x = t->x + 3, y = t->y + 3;
+
+    back_of(t, on, C_DGREY);
+    gfx_clip(x, y, 78, t->h - 6);
+    gfx_rect(x, y, 78, t->h - 6, C_BLACK);
+    if (k == 0) {
+        gfx_rect(x, y + 25, 78, 2, C_BROWN);
+        draw_gun(x + 2, y + 6, 3, 1, C_MGREY, C_LGREY);
+        draw_vest(x + 38, y + 8, 3, 1, C_GREEN, C_LGREY);
+        for (i = 0; i < 6; ++i) {
+            gfx_rect(x + 4 + i * 13, y + 28, 8, 4, i & 1 ? C_DGREY : C_BROWN);
+        }
+    } else if (k == 1) {
+        garage_draw(x - 90, y - 13, app->c.vehicle.chassis,
+                    app->c.vehicle.mods, app->tick, 1);
+    } else {
+        gfx_rect(x, y + 25, 78, 2, C_BLUE);
+        for (i = 0; i < 4; ++i) {
+            hud_icon(x + 3 + i * 19, y + 5, i == 3 ? IC_NOTE : IC_CHIP, 2,
+                     i == 0 ? C_LGREEN : i == 1 ? C_CYAN
+                     : i == 2 ? C_YELLOW : C_LRED);
+        }
+        draw_deck(x + 14, y + 22, 4, 1, C_MGREY, C_LGREY);
+    }
+    gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);
+    gfx_text(t->x + 85, t->y + 10, r->text, on ? C_YELLOW : neon[k]);
+    gfx_rect(t->x + 85, t->y + 20, (int)strlen(r->text) * 8, 1,
+             on ? C_YELLOW : neon[k]);
+    ui_tiny(t->x + 85, t->y + 25, on ? C_WHITE : C_LGREY,
+            k == 0 ? "GUNS, ARMOR, DECKS, KIT"
+            : k == 1 ? "VANS, MODS, REPAIRS" : "HACKS, CHIPS, PAYLOADS");
+}
+
+static void draw_shelf(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    static const char *const word[] = { "GUNS", "ARMOR", "DECKS" };
+    int x = t->x + (t->w - 48) / 2, y = t->y + 12, i;
+
+    back_of(t, on, C_DGREY);
+    gfx_rect(t->x + 3, t->y + 34, t->w - 6, 2, on ? C_LBLUE : C_DGREY);
+    if (r->act == A_CATEGORY) {
+        draw_gear(x, y, PG_GEAR(r->arg, 3, BJ_COND_MINT), 1, on);
+        middle(t->x + 2, t->y + 42, t->w - 4, on ? C_WHITE : C_CYAN,
+               word[r->arg % 3]);
+        return;
+    }
+    for (i = 0; i < 2; ++i) {
+        static const uint8_t two[3][2] = {
+            { IC_BOMB, IC_BOLT }, { IC_KIT, IC_WRENCH }, { IC_CASH, IC_CASH }
+        };
+        int k = r->arg == SCR_ORDNANCE ? 0 : r->arg == SCR_KIT ? 1 : 2;
+
+        hud_icon(x + 4 + i * 24, y + 4, two[k][i], 2,
+                 k == 2 ? C_YELLOW : on ? C_WHITE : C_LGREY);
+    }
+    if (r->arg == SCR_SELL) {
+        char buf[24];
+
+        snprintf(buf, sizeof buf, "SELL %d", stash_count(&app->c));
+        middle(t->x + 2, t->y + 42, t->w - 4, on ? C_WHITE : C_CYAN, buf);
+    } else {
+        middle(t->x + 2, t->y + 42, t->w - 4, on ? C_WHITE : C_CYAN,
+               r->arg == SCR_KIT ? "SPECIALIST KIT" : "BOMBS + TOOLS");
+    }
+}
+
+/* The three states a thing can be bought in. */
+static void draw_cond(const HubApp *app, const Tile *t, int on)
+{
+    static const uint8_t shade[3] = { C_LGREEN, C_YELLOW, C_LRED };
+    int i;
+
+    back_of(t, on, C_DGREY);
+    ui_tiny(t->x + 5, t->y + 5, on ? C_WHITE : C_LGREY, "CONDITION");
+    for (i = 0; i < 3; ++i) {
+        int x = t->x + 52 + i * 51;
+
+        if (app->cond == i) {
+            gfx_rect(x, t->y + 3, 48, 9, shade[i]);
+        }
+        middle(x, t->y + 5, 48, app->cond == i ? C_BLACK : C_MGREY,
+               cond_name[i]);
+    }
+}
+
+static void draw_ware(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    uint8_t gear = PG_GEAR(app->kind, r->arg, app->cond);
+    uint32_t cost = hub_gear_price(gear);
+    int big = t->w >= 98, can = app->c.nuyen >= cost;
+    char buf[12];
+
+    back_of(t, on, C_DGREY);
+    gfx_rect(t->x + 3, t->y + 36, t->w - 6, 1, on ? C_LBLUE : C_DGREY);
+    draw_gear(t->x + (t->w - (big ? 96 : 48)) / 2, t->y + (big ? 3 : 12),
+              gear, big ? 2 : 1, on);
+    ui_tiny(t->x + 5, t->y + 40, on ? C_WHITE : C_LGREY, "T%u", r->arg);
+    snprintf(buf, sizeof buf, GLYPH_YEN "%lu", (unsigned long)cost);
+    ui_tiny(t->x + t->w - 4 - ui_tiny_wide(buf, 12), t->y + 40,
+            can ? C_YELLOW : C_LRED, "%s", buf);
+}
+
+/* A piece out of the stash, or somebody's. */
+static void draw_spare(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    const Campaign *c = &app->c;
+    uint8_t gear = r->act == A_REPAIR ? gear_at(c, r->arg) : c->stash[r->arg];
+    int where = r->arg >> 4;
+
+    back_of(t, on, C_DGREY);
+    draw_gear(t->x + 1, t->y + 2, gear, 1, on);
+    ui_tiny(t->x + 4, t->y + 19, on ? C_WHITE : C_LGREY, "T%u",
+            PG_GEAR_TIER(gear));
+    ui_tiny(t->x + t->w - 3 - ui_tiny_wide(cond_name[PG_GEAR_COND(gear)], 9),
+            t->y + 19, PG_GEAR_COND(gear) ? cond_color(gear) : C_LGREEN, "%s",
+            cond_name[PG_GEAR_COND(gear)]);
+    if (r->act == A_SELL) {
+        price(t->x + 2, t->y + 29, t->w - 4, C_YELLOW, hub_sell_price(gear));
+    } else if (r->act == A_REPAIR) {
+        middle(t->x + 2, t->y + 26, t->w - 4, C_CYAN,
+               where == REPAIR_DECK ? "YOURS" : where == REPAIR_STASH ? "STASH"
+               : c->squad[r->arg & 15].name);
+    } else {
+        int tier = PG_GEAR_TIER(gear);
+        char buf[16];
+
+        snprintf(buf, sizeof buf, PG_GEAR_KIND(gear) == GEAR_WEAPON ? "DMG %d"
+                 : PG_GEAR_KIND(gear) == GEAR_ARMOR ? "ARMOR %d" : "%d MU",
+                 PG_GEAR_KIND(gear) == GEAR_WEAPON ? gear_dmg[tier - 1]
+                 : PG_GEAR_KIND(gear) == GEAR_ARMOR ? tier
+                                                    : gear_ram[tier - 1]);
+        middle(t->x + 2, t->y + 29, t->w - 4, C_LGREY, buf);
+    }
+}
+
+/* Anything you buy by the piece: an icon, a name, and a price or a tick. */
+static void draw_item(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    const Campaign *c = &app->c;
+    int icon = pic(app, r), have = -1, owned = 0, x = t->x, w = t->w;
+    int color = C_CYAN, can;
+    const char *name;
+    uint32_t cost = 0;
+
+    switch (r->act) {
+    case A_BUY_ITEM:
+        name = hub_item_name(r->arg);
+        cost = hub_item_price(r->arg);
+        have = c->items[r->arg];
+        break;
+    case A_SOFTWARE:
+        name = HUB_STOCK[r->arg].name;
+        cost = HUB_STOCK[r->arg].price;
+        owned = hub_owns(c, r->arg);
+        color = icon == IC_NOTE ? C_LRED
+              : HUB_STOCK[r->arg].kind == SOFT_PROGRAM ? C_YELLOW
+              : HUB_STOCK[r->arg].kind == SOFT_PAYLOAD ? C_ORANGE : C_CYAN;
+        break;
+    case A_MOD:
+        name = hub_mod_name((uint8_t)(1u << r->arg));
+        cost = hub_garage_price(c, hub_mod_price((uint8_t)(1u << r->arg)));
+        owned = (c->vehicle.mods >> r->arg) & 1;
+        break;
+    case A_CHASSIS:
+        name = hub_chassis_name((uint8_t)(c->vehicle.chassis + 1));
+        cost = hub_garage_price(c, hub_chassis_price(
+                                       (uint8_t)(c->vehicle.chassis + 1)));
+        break;
+    default:
+        name = hub_payload_name(r->arg);
+        owned = c->job.payload == r->arg;
+        break;
+    }
+    can = c->nuyen >= cost;
+    back_of(t, on, owned ? C_GREEN : C_DGREY);
+    color = owned ? C_LGREEN : on ? C_WHITE : can ? color : C_MGREY;
+    if (t->h < 32) {                         /* a cart on Patch's rack */
+        hud_icon(x + 4, t->y + 3, icon, 1, color);
+        if (owned) {
+            hud_icon(x + w - 12, t->y + 3, IC_CHECK, 1, C_LGREEN);
+        } else {
+            price(x + 14, t->y + 5, w - 17, can ? C_YELLOW : C_LRED, cost);
+        }
+        label(x + 2, t->y + 13, w - 4, on ? C_WHITE : C_LGREY, name);
+        return;
+    }
+    if (t->h < 40) {                         /* at the garage */
+        hud_icon(x + (w > 60 ? 20 : 4), t->y + 3, icon, 1, color);
+        if (owned) {
+            hud_icon(x + w - 12, t->y + 3, IC_CHECK, 1, C_LGREEN);
+        } else {
+            price(x + 14, t->y + 5, w - 17, can ? C_YELLOW : C_LRED, cost);
+        }
+        label(x + 2, t->y + 16, w - 4, on ? C_WHITE : C_LGREY, name);
+        return;
+    }
+    hud_icon(x + (w - 16) / 2, t->y + 8, icon, 2, color);
+    if (have > 0) {
+        ui_text(x + w - 11, t->y + 3, C_LGREEN, "%d", have);
+    }
+    label(x + 2, t->y + 28, w - 4, on ? C_WHITE : C_LGREY, name);
+    if (r->act == A_INSTALL) {
+        if (owned) {
+            hud_icon(x + w - 12, t->y + 4, IC_CHECK, 1, C_LGREEN);
+        }
+        return;
+    }
+    price(x + 2, t->y + t->h - 11, w - 4, can ? C_YELLOW : C_LRED, cost);
+}
+
+/* A daemon, the button that sets it off, and whether it is loaded. */
+static void draw_switch(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    static const uint8_t down[8] = {
+        0x18, 0x18, 0x18, 0x18, 0xFF, 0x7E, 0x3C, 0x18
+    };
+    static const char *const press[3] = { "DOWN", "LEFT", "RIGHT" };
+    int state = r->color, x = t->x + (t->w - 16) / 2;
+
+    (void)app;
+    back_of(t, on, state == C_LGREEN ? C_GREEN : C_DGREY);
+    if (r->arg == 0) {
+        gfx_glyph(x, t->y + 6, down, 2, state);
+    } else {
+        hud_icon(x, t->y + 6, r->arg == 1 ? IC_BACK : IC_MOVE, 2, state);
+    }
+    middle(t->x + 2, t->y + 25, t->w - 4, C_LGREY, press[r->arg % 3]);
+    middle(t->x + 2, t->y + 36, t->w - 4,
+           state == C_MGREY ? C_MGREY : C_WHITE, daemon_name[r->arg % 3]);
+    if (state != C_MGREY) {
+        gfx_rect(t->x + 15, t->y + 46, t->w - 30, 10,
+                 state == C_LGREEN ? C_GREEN : C_DGREY);
+    }
+    middle(t->x + 2, t->y + 49, t->w - 4, state == C_MGREY ? C_MGREY : C_WHITE,
+           state == C_LGREEN ? "ON" : state == C_WHITE ? "OFF"
+           : state == C_YELLOW ? "NO ROOM" : "NOT OWNED");
+}
+
+/* The attack or the music: what is in now, and a press for the next. */
+static void draw_choice(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    char buf[COLS + 1];
+    char *from = strchr(r->text, '<') ? strchr((char *)r->text, '<') + 1 : 0;
+
+    back_of(t, on, C_DGREY);
+    hud_icon(t->x + 5, t->y + 5, row_icon(app, r), 2, on ? C_WHITE : C_CYAN);
+    ui_tiny(t->x + 27, t->y + 6, C_LGREY,
+            r->act == A_PROGRAM ? "ATTACK" : "MUSIC");
+    hud_icon(t->x + t->w - 12, t->y + 4, IC_LOOP, 1, C_LBLUE);
+    snprintf(buf, sizeof buf, "%s", from ? from : r->text);
+    if (strchr(buf, '>')) {
+        *strchr(buf, '>') = 0;
+    }
+    middle(t->x + 2, t->y + 29, t->w - 4, on ? C_YELLOW : C_WHITE, buf);
+}
+
+static void draw_person(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    Who w;
+    char buf[24];
+
+    who_is(app, r, &w);
+    back_of(t, on, w.taken ? C_GREEN : C_DGREY);
+    face(app, &w, t->x + (t->w - 34) / 2, t->y + 3, 1,
+         w.taken ? C_LGREEN : C_LBLUE);
+    middle(t->x + 2, t->y + 40, t->w - 4,
+           w.away ? C_MGREY : on ? C_WHITE : C_LGREY, w.name);
+    if (w.away) {
+        snprintf(buf, sizeof buf, "OUT %dD", w.away);
+        middle(t->x + 2, t->y + 49, t->w - 4, C_LRED, buf);
+        return;
+    }
+    if (w.taken) {
+        middle(t->x + 2, t->y + 49, t->w - 4, C_LGREEN,
+               w.driver ? "YOURS" : "ON CREW");
+        return;
+    }
+    snprintf(buf, sizeof buf, "%s %d", w.driver ? "DRIVER"
+             : hub_specialty_name(campaign_specialty(w.name)), w.level);
+    middle(t->x + 2, t->y + 49, t->w - 4, C_CYAN, buf);
+}
+
+/* One of the crew at full length, or the seat they might have. */
+static void draw_member(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    const SquadMember *s;
+    int x = t->x + 5, y = t->y, max;
+    Who w;
+
+    back_of(t, on, C_DGREY);
+    if (r->act != A_MERC) {
+        hud_icon(t->x + 18, y + 22, IC_RUNNER, 2, on ? C_WHITE : C_DGREY);
+        middle(t->x + 2, y + 45, t->w - 4, on ? C_WHITE : C_MGREY, "OPEN");
+        middle(t->x + 2, y + 56, t->w - 4, C_CYAN, "HIRE AT");
+        middle(t->x + 2, y + 63, t->w - 4, C_CYAN, "THE BAR");
+        return;
+    }
+    s = &app->c.squad[r->arg];
+    max = campaign_max_hp(s->level);
+    who_is(app, r, &w);
+    face(app, &w, t->x + 8, y + 3, 1, C_LBLUE);
+    middle(t->x + 2, y + 39, t->w - 4, C_WHITE, s->name);
+    middle(t->x + 2, y + 46, t->w - 4, C_CYAN,
+           hub_specialty_name(campaign_specialty(s->name)));
+    stars(x + 1, y + 52, s->level);
+    hud_bar(x, y + 61, 41, 4, s->hp, max, hud_health_color(s->hp, max));
+    hud_icon(x, y + 66, IC_GUN, 1, cond_color(s->weapon));
+    ui_pips(x + 11, y + 67, PG_GEAR_TIER(s->weapon), 5, 6, C_WHITE);
+    hud_icon(x, y + 76, IC_ARMOR, 1, cond_color(s->armor));
+    ui_pips(x + 11, y + 77, PG_GEAR_TIER(s->armor), 5, 6, C_WHITE);
+}
+
+/* What somebody has in hand. */
+static void draw_worn(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    const Campaign *c = &app->c;
+    uint8_t gear;
+
+    back_of(t, on, C_DGREY);
+    if (r->act == A_GO) {                    /* the deck's settings */
+        hud_icon(t->x + 16, t->y + 7, IC_CHIP, 2, on ? C_WHITE : C_CYAN);
+        ui_tiny(t->x + 52, t->y + 5, C_WHITE, "LOADOUT");
+        ui_tiny(t->x + 52, t->y + 14, C_LGREY, "DAEMONS,");
+        ui_tiny(t->x + 52, t->y + 21, C_LGREY, "ATTACK");
+        return;
+    }
+    gear = r->act == A_DECK ? c->deck.gear
+         : r->arg == GEAR_WEAPON ? c->squad[app->seat].weapon
+                                 : c->squad[app->seat].armor;
+    draw_gear(t->x + 2, t->y + 7, gear, 1, on);
+    ui_para(t->x + 52, t->y + 5, t->w - 54, 7, t->y + 12,
+            on ? C_WHITE : C_LGREY, hub_gear_name(gear));
+    ui_tiny(t->x + 52, t->y + 21, C_LGREY, "T%u", PG_GEAR_TIER(gear));
+    ui_tiny(t->x + 64, t->y + 21,
+            PG_GEAR_COND(gear) ? cond_color(gear) : C_LGREEN, "%s",
+            cond_name[PG_GEAR_COND(gear)]);
+}
+
+static void draw_trait(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    back_of(t, on, r->color == C_LRED ? C_RED : C_GREEN);
+    hud_icon(t->x + 4, t->y + 2, row_icon(app, r), 1, r->color);
+    ui_tiny(t->x + 17, t->y + 4, on ? C_WHITE : r->color, "%s", r->text);
+}
+
+static void draw_tile(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    switch (t->look) {
+    case L_FIXER:  draw_fixer(app, r, t, on); break;
+    case L_PIN:    draw_pin(app, r, t, on); break;
+    case L_PLACE:  draw_place(app, r, t, on); break;
+    case L_SHELF:  draw_shelf(app, r, t, on); break;
+    case L_COND:   draw_cond(app, t, on); break;
+    case L_GEAR:   draw_ware(app, r, t, on); break;
+    case L_SPARE:  draw_spare(app, r, t, on); break;
+    case L_ITEM:   draw_item(app, r, t, on); break;
+    case L_SWITCH: draw_switch(app, r, t, on); break;
+    case L_CHOICE: draw_choice(app, r, t, on); break;
+    case L_PERSON: draw_person(app, r, t, on); break;
+    case L_MEMBER: draw_member(app, r, t, on); break;
+    case L_WORN:   draw_worn(app, r, t, on); break;
+    case L_TRAIT:  draw_trait(app, r, t, on); break;
+    default:       draw_key(app, r, t, on); break;
+    }
+}
+
+/* --- the pages behind them ------------------------------------------------ */
+
+/* The words on a page from row i on, small, down to floor. */
+static int read_rows(const Menu *m, int i, int x, int y, int w, int floor)
+{
+    for (; i < m->n && m->row[i].act == A_TEXT; ++i) {
+        const char *s = m->row[i].text;
+
+        while (*s == ' ') {
+            ++s;
+        }
+        if (!*s) {
+            continue;
+        }
+        if (y > floor) {
+            cut = 1;
+            break;
+        }
+        y = ui_para(x, y, w, 7, floor, m->row[i].color, s);
+    }
+    return y;
+}
+
+/* The city, a block for each corp, lit where this fixer has work. */
+static void page_fixer(const HubApp *app, const Menu *m)
+{
+    static const uint8_t brick[CORP_COUNT] = {
+        C_BROWN, C_PURPLE, C_GREEN, C_LBLUE
+    };
+    const Campaign *c = &app->c;
+    int open = campaign_fixer_answers(c, app->fixer), i, k, x, y;
+    const char *talk[2];
+    Offer o;
+
+    portrait_draw(PANE_X, TOP, fixer_face[app->fixer], FACE_FIXER, 1,
+                  open ? C_LBLUE : C_DGREY, 0);
+    hud_box(PANE_X + 39, TOP, WIDE - 39, 19, C_LBLUE);
+    gfx_rect(PANE_X + 36, TOP + 8, 3, 1, C_LBLUE);
+    for (i = k = 0; i < m->n && m->row[i].act == A_TEXT; ++i) {
+        if (m->row[i].color == C_CYAN && m->row[i].text[0] && k < 2) {
+            talk[k++] = m->row[i].text;
+        }
+    }
+    while (k-- > 0) {
+        ui_tiny(PANE_X + 43, TOP + 4 + k * 7, C_WHITE, "%s", talk[k]);
+    }
+    for (i = 0; i < 4; ++i) {                /* terms, trade, trust, story */
+        const char *s = m->row[i].text;
+
+        while (*s == ' ') {
+            ++s;
+        }
+        ui_tiny(PANE_X + 39 + (i & 1) * 84, TOP + 22 + i / 2 * 7,
+                m->row[i].color, "%s", s);
+    }
+
+    for (k = 0; k < CORP_COUNT; ++k) {
+        unsigned r = 77u + (unsigned)k * 31u;
+        int lit = 0, bx, by;
+
+        for (i = 0; i < m->n; ++i) {
+            lit |= m->row[i].act == A_OFFER &&
+                   row_offer(c, m->row[i].arg, &o) && o.corp == k;
+        }
+        plot_at(k, &x, &y);
+        gfx_rect(x, y, PLOT_W, PLOT_H, C_BLACK);
+        for (by = y + 9; by < y + PLOT_H - 7; by += 11) {
+            for (bx = x + 2; bx < x + PLOT_W - 9; bx += 11) {
+                int w, h;
+
+                r = r * 109u + 89u;
+                w = 6 + (int)(r >> 5) % 4;
+                h = 6 + (int)(r >> 9) % 4;
+                gfx_rect(bx, by, w, h, lit ? brick[k] : C_DGREY);
+                if (lit && ((r >> 12) & 1)) {
+                    gfx_rect(bx + 2, by + 2, 2, 2, C_YELLOW);
+                }
+            }
+        }
+        ui_tiny(x + 2, y + 1, lit ? C_WHITE : C_MGREY, "%s",
+                district_name[k]);
+    }
+    gfx_rect(PANE_X, MAP_Y + PLOT_H, WIDE, 1, C_LBLUE);
+    gfx_rect(PANE_X + PLOT_W, MAP_Y, 1, 2 * PLOT_H + 2, C_LBLUE);
+    if (!open) {
+        gfx_rect(PANE_X + 44, MAP_Y + 28, 120, 25, C_BLACK);
+        hud_box(PANE_X + 44, MAP_Y + 28, 120, 25, C_RED);
+        hud_icon(PANE_X + 50, MAP_Y + 32, IC_LOCK, 2, C_LRED);
+        ui_tiny(PANE_X + 72, MAP_Y + 38, C_LRED, "ANSWERS AT LEVEL %u",
+                campaign_fixer_level(app->fixer));
+    }
+}
+
+/* Who is in a room: two or three to a row, smaller if it is a crowd. */
+static void draw_crowd(int x, int y, int w, const uint8_t *icon,
+                       const uint8_t *color, int n)
+{
+    int big = n <= w / 17 * 2, step = big ? 17 : 10, per = w / step, i;
+
+    for (i = 0; i < n; ++i) {
+        int row = i / per, in = n - row * per < per ? n - row * per : per;
+
+        hud_icon(x + (w - in * step) / 2 + i % per * step,
+                 y + row * step + (big && n <= per ? 8 : 0), icon[i],
+                 big ? 2 : 1, color[i]);
+    }
+}
+
+/* The place, a box to a room, with whoever the backdoor saw in it. */
+static void draw_rooms(const Campaign *c, const Site *s, int y, int h)
+{
+    int r, i, w = (WIDE - (s->rooms - 1) * 7) / s->rooms;
+
+    for (r = 0; r < s->rooms; ++r) {
+        int x = PANE_X + r * (w + 7), last = r + 1 == s->rooms, n = 0;
+        int seen = (c->job.intel & INTEL_DONE) || (s->ear && !r);
+        uint8_t icon[12], color[12];
+
+        hud_box(x, y, w, h, last ? C_YELLOW : C_LGREY);
+        gfx_rect(x + 1, y + 1, w - 2, 8, C_DGREY);
+        ui_tiny(x + 3, y + 3, C_WHITE, last ? "THE VAULT" : "ROOM %d", r + 1);
+        if (!last) {
+            gfx_rect(x + w - 1, y + h / 2 - 3, 9, 1, C_LGREY);
+            gfx_rect(x + w - 1, y + h / 2 + 4, 9, 1, C_LGREY);
+            gfx_rect(x + w - 1, y + h / 2 - 2, 9, 6, C_BLACK);
+            gfx_rect(x + w + 1, y + h / 2, 5, 2, C_LGREEN);
+        }
+        if (!seen || (s->dark && last)) {
+            hud_icon(x + (w - 16) / 2, y + (h - 8) / 2, s->dark && last
+                     ? IC_LOCK : IC_ASK, 2, s->dark && last ? C_LRED : C_MGREY);
+            continue;
+        }
+#define ADD(i_, c_) (icon[n] = (uint8_t)(i_), color[n++] = (uint8_t)(c_))
+        for (i = 0; i < s->guards[r] && n < 9; ++i) {
+            ADD(IC_GUARD, C_LRED);
+        }
+        for (i = 0; i < s->bots[r] && n < 9; ++i) {
+            ADD(IC_BOT, C_CYAN);
+        }
+        if (s->gun[r]) {
+            ADD(IC_TURRET, C_ORANGE);
+        }
+        if (last && s->sysop && c->job.data >= 2) {
+            ADD(IC_CONSOLE, C_PURPLE);
+        }
+        if (last) {
+            ADD(IC_VAULT, C_YELLOW);
+        }
+#undef ADD
+        draw_crowd(x + 2, y + 11, w - 4, icon, color, n);
+    }
+}
+
+/* Whose place, what for, and how far the backdoor got. */
+static void job_line(const Campaign *c, const Site *s, int y)
+{
+    char buf[COLS + 1];
+    int i, x;
+
+    if (c->job.story) {
+        snprintf(buf, sizeof buf, "%s",
+                 story_mission(c->job.story, c->story_part)->title);
+    } else {
+        snprintf(buf, sizeof buf, "%s",
+                 objective_name[s->def.objective_type]);
+    }
+    hud_icon(PANE_X, y - 1, c->job.story ? IC_STAR : IC_JOBS, 1, C_YELLOW);
+    ui_tiny(PANE_X + 12, y, C_WHITE, "%s", corp_name[c->job.corp]);
+    x = PANE_X + 17 + ui_tiny_wide(corp_name[c->job.corp], COLS);
+    ui_tiny(x, y, C_CYAN, "%s", buf);
+    ui_tiny(PANE_X + 140, y, C_LGREY, "BACKDOOR");
+    for (i = 0; i < BJ_MARKS; ++i) {
+        gfx_rect(PANE_X + 177 + i * 8, y - 1, 7, 7,
+                 i < c->job.data ? C_LGREEN
+                 : c->job.intel & INTEL_ALERT ? C_RED : C_DGREY);
+    }
+}
+
+static void page_prep(const HubApp *app, const Menu *m)
+{
+    const Campaign *c = &app->c;
+    const Site *s;
+    int i;
+
+    if (!c->job.active) {
+        hud_icon(PANE_X + 88, 64, IC_JOBS, 4, C_DGREY);
+        gfx_text(PANE_X + 24, 104, "NOTHING ON THE BOOKS", C_LGREY);
+        middle(PANE_X, 118, WIDE, C_CYAN, "RING A FIXER ON YOUR PHONE");
+        return;
+    }
+    s = survey(c);
+    if (c->job.intel & INTEL_DONE) {         /* the first step, behind you */
+        hud_box(PANE_X, TOP, 39, 30, C_GREEN);
+        hud_icon(PANE_X + 11, TOP + 4, IC_CHIP, 2, C_LGREEN);
+        hud_icon(PANE_X + 29, TOP + 2, IC_CHECK, 1, C_LGREEN);
+        middle(PANE_X, TOP + 23, 39, C_LGREEN, "BACKDOOR");
+    } else {
+        i = PANE_X + (steps - 1) * 42;
+        hud_icon(i + 11, TOP + 4, IC_VAN, 2, C_DGREY);
+        hud_box(i, TOP, 39, 30, C_DGREY);
+        middle(i, TOP + 23, 39, C_DGREY, "ROLL OUT");
+    }
+    for (i = 0; i < steps - 1; ++i) {        /* one step, then the next */
+        gfx_rect(PANE_X + i * 42 + 39, TOP + 14, 3, 2, C_LBLUE);
+    }
+    job_line(c, s, 67);
+    draw_rooms(c, s, 76, 48);
+    read_rows(m, 1 + (c->job.story != 0), PANE_X, 129, WIDE, 143);
+}
+
+/* Who to bring or what to pack, and whether you have it. */
+static void draw_need(const Need *n, int x, int y, int w)
+{
+    static const struct { const char *what; uint8_t icon, color; } foe[] = {
+        { "GUN", IC_TURRET, C_ORANGE }, { "TURRET", IC_TURRET, C_ORANGE },
+        { "BOTS", IC_BOT, C_CYAN }, { "GUARDS", IC_GUARD, C_LRED },
+        { "CROWD", IC_GUARD, C_LRED }, { "ARMOR", IC_ARMOR, C_LGREY },
+        { "VAULT", IC_VAULT, C_YELLOW }, { "BOSS", IC_SKULL, C_LRED },
+        { "VIP", IC_RUNNER, C_YELLOW }, { "PAY", IC_CASH, C_YELLOW },
+        { "LONG", IC_CLOCK, C_LGREY }, { "KIT", IC_KIT, C_LGREY }
+    };
+    int i, k = (int)(sizeof foe / sizeof foe[0]) - 1;
+    int color = n->have == 1 ? C_LGREEN : n->have ? C_CYAN : C_ORANGE;
+
+    for (i = 0; i < k; ++i) {
+        if (!strcmp(foe[i].what, n->against)) {
+            break;
+        }
+    }
+    hud_box(x, y, w, 17, n->have == 1 ? C_GREEN : C_DGREY);
+    hud_icon(x + 4, y + 4, foe[i].icon, 1, foe[i].color);
+    gfx_rect(x + 14, y + 8, 4, 1, C_LBLUE);
+    ui_tiny(x + 21, y + 3, C_WHITE, "%s", n->what);
+    ui_tiny(x + 21, y + 10, color, "%s",
+            n->have == 1 ? "READY" : n->have ? "ON YOUR PHONE" : "YOU NEED IT");
+    hud_icon(x + w - 11, y + 4, n->have == 1 ? IC_CHECK
+             : n->have ? IC_DISH : IC_CROSS, 1, color);
+}
+
+static void page_intel(const HubApp *app, const Menu *m)
+{
+    const Campaign *c = &app->c;
+    const Site *s = survey(c);
+    int i, w = m->needs ? 104 : WIDE;
+
+    job_line(c, s, TOP + 1);
+    draw_rooms(c, s, TOP + 9, 48);
+    read_rows(m, 0, PANE_X, TOP + 62, w, END - 6);
+    for (i = 0; i < m->needs; ++i) {
+        const Need *n = &m->need[i];
+        int y = TOP + 62 + i * 11;
+        int color = n->have == 1 ? C_LGREEN : n->have ? C_CYAN : C_ORANGE;
+
+        hud_icon(PANE_X + 108, y - 2, n->have == 1 ? IC_CHECK
+                 : n->have ? IC_DISH : IC_CROSS, 1, color);
+        ui_tiny(PANE_X + 119, y, C_WHITE, "%s", n->what);
+        ui_tiny(PANE_X + 157, y, C_LGREY, "%s", n->against);
+        ui_tiny(PANE_X + 185, y, color, "%s",
+                n->have == 1 ? "READY" : n->have ? "CALL" : "NEED");
+    }
+}
+
+static void page_pack(const Menu *m)
+{
+    int i;
+
+    for (i = 0; i < m->needs; ++i) {
+        draw_need(&m->need[i], PANE_X + i % 2 * 105, TOP + i / 2 * 19, 103);
+    }
+    if (!m->needs) {
+        ui_tiny(PANE_X, TOP + 4, C_LGREEN, "NOTHING SPECIAL.");
+    }
+}
+
+/* Where the money goes: a strip of it, and what each part is. */
+static void draw_split(const Campaign *c, const Offer *o, int y)
+{
+    uint32_t pay = hub_pay(c, o->sec);
+    int part[4], i, x = PANE_X, cx = PANE_X;
+    static const char *const who[4] = { "YOU", "FIXER", "CREW", "DRIVER" };
+    static const uint8_t shade[4] = { C_YELLOW, C_ORANGE, C_LGREEN, C_LBLUE };
+
+    part[1] = hub_fixer_cut(o->fixer);
+    part[2] = campaign_payroll_pct(c);
+    part[3] = campaign_driver_cut(c);
+    part[0] = 100 - part[1] - part[2] - part[3];
+    part[0] = part[0] < 0 ? 0 : part[0];
+    ui_tiny(PANE_X, y, C_LGREY, "THE PAY, " GLYPH_YEN "%lu",
+            (unsigned long)pay);
+    for (i = 0; i < 4; ++i) {
+        x = seg(x, y + 8, WIDE, part[i], 100, shade[i]);
+        gfx_rect(cx, y + 17, 5, 5, shade[i]);
+        ui_tiny(cx + 8, y + 17, C_LGREY, "%s %d%%", who[i], part[i]);
+        cx += 52;
+    }
+}
+
+static void page_brief(const HubApp *app, const Menu *m)
+{
+    const Campaign *c = &app->c;
+    const Offer *o = &app->offer;
+    static MissionDef def;
+    int i, x, w, y = TOP, rows = 0;
+
+    if (o->story) {                          /* a story is for reading */
+        while (rows < m->n && m->row[rows].act == A_TEXT) {
+            ++rows;
+        }
+        if (rows * 8 <= END + 2 - TOP) {
+            int step = rows * 9 <= END + 2 - TOP ? 9 : 8;
+
+            for (i = 0; i < rows; ++i) {
+                gfx_text(PANE_X, y + i * step, m->row[i].text, m->row[i].color);
+            }
+        } else {
+            read_rows(m, 0, PANE_X, y, WIDE, END - 5);
+        }
+        return;
+    }
+    procgen_generate_mission(&def, o->corp, o->sec, o->seed);
+    hud_icon(PANE_X, y, def.objective_type == OBJ_DATA_SIPHON ? IC_DISK
+             : def.objective_type == OBJ_SERVER_SABOTAGE ? IC_CONSOLE
+             : def.objective_type == OBJ_ASSET_HEIST ? IC_VAULT : IC_RUNNER, 2,
+             C_YELLOW);
+    gfx_text(PANE_X + 22, y, objective_name[def.objective_type], C_WHITE);
+    ui_tiny(PANE_X + 22, y + 11, C_CYAN, "%s, %s", corp_name[o->corp],
+            district_name[def.district_id % CORP_COUNT]);
+    ui_tiny(PANE_X, y + 23, C_LGREY, "SECURITY %u", o->sec);
+    ui_pips(PANE_X + 54, y + 22, o->sec, 10, 15,
+            o->sec >= 7 ? C_LRED : o->sec >= 4 ? C_YELLOW : C_LGREEN);
+
+    w = (WIDE - (def.room_count - 1) * 7) / def.room_count;
+    for (i = 0; i < def.room_count; ++i) {
+        int last = i + 1 == def.room_count;
+
+        x = PANE_X + i * (w + 7);
+        hud_box(x, y + 33, w, 40, last ? C_YELLOW : C_LGREY);
+        gfx_rect(x + 1, y + 34, w - 2, 8, C_DGREY);
+        ui_tiny(x + 3, y + 36, C_WHITE, last ? "THE VAULT" : "ROOM %d", i + 1);
+        hud_icon(x + (w - 16) / 2, y + (last ? 44 : 49),
+                 last ? IC_VAULT : IC_ASK, 2, last ? C_YELLOW : C_MGREY);
+        if (last) {
+            char buf[24];
+
+            snprintf(buf, sizeof buf, GLYPH_YEN "%u", def.vault_bonus);
+            middle(x + 1, y + 63, w - 2, C_YELLOW, buf);
+        } else {
+            gfx_rect(x + w - 1, y + 50, 9, 6, C_BLACK);
+            gfx_rect(x + w + 1, y + 52, 5, 2, C_LGREEN);
+        }
+    }
+    draw_split(c, o, y + 80);
+    if (c->job.active && !same_job(c, o)) {
+        ui_tiny(PANE_X, y + 109, C_YELLOW, "FINISH OR DROP YOUR JOB FIRST.");
+    }
+}
+
+/* A number that is better when there is more of it. */
+static void stat(int x, int y, int icon, const char *what, int n, int max,
+                 int w, int color)
+{
+    hud_icon(x, y - 1, icon, 1, C_LGREY);
+    ui_tiny(x + 11, y, C_LGREY, "%s", what);
+    hud_bar(x + 46, y, w - 62, 5, n, max, color);
+    ui_tiny(x + w - 12, y, C_WHITE, "%d", n);
+}
+
+static void page_merc(const HubApp *app)
+{
+    const Campaign *c = &app->c;
+    const SquadMember *s = &c->squad[app->seat];
+    int max = campaign_max_hp(s->level), x = PANE_X + 72, y = TOP, i, k = 0;
+    uint8_t chrome = campaign_cyber(c, s->name, s->level);
+
+    portrait_draw(PANE_X, y, s->name, FACE_MERC, 2, s->hp ? C_LBLUE : C_RED,
+                  chrome);
+    gfx_text(x, y, hub_specialty_name(campaign_specialty(s->name)), C_YELLOW);
+    stars(PANE_X + WIDE - 41, y, s->level);
+    ui_tiny(x, y + 11, C_LGREY, "XP %u", s->xp);
+    ui_tiny(x + 40, y + 11, C_LGREY, "TAKES %u%% OF THE PAY",
+            campaign_cut_pct(s->level));
+    stat(x, y + 21, IC_KIT, "HEALTH", s->hp, max, 136,
+         hud_health_color(s->hp, max));
+    stat(x, y + 30, IC_AIM, "ATTACK", campaign_attack(s->level), 10, 136,
+         C_CYAN);
+    stat(x, y + 39, IC_GUN, "DAMAGE", campaign_damage(s), 20, 136, C_CYAN);
+    stat(x, y + 48, IC_BOLT, "PIERCE", campaign_pierce(s), 10, 136, C_CYAN);
+    stat(x, y + 57, IC_ARMOR, "ARMOR", campaign_armor(s), 8, 136, C_CYAN);
+    stat(x, y + 66, IC_EYE, "SEARCH", campaign_search(s->name, s->level),
+         CAM_SKILL_MAX, 136, C_LGREEN);
+    stat(x, y + 75, IC_LOCK, "LOCKS", campaign_locks(s->name, s->level),
+         CAM_SKILL_MAX, 136, C_LGREEN);
+    for (i = 0; i < CYB_COUNT; ++i) {
+        if (chrome & (1u << i)) {
+            ui_tiny(PANE_X, y + 71 + 7 * k++, C_CYAN, "%s",
+                    hub_cyber_name((uint8_t)i));
+        }
+    }
+    if (s->level < CYB_SECOND) {
+        ui_tiny(PANE_X, y + 71 + 7 * k, C_MGREY, "CYBER AT LV %d",
+                s->level < CYB_FIRST ? CYB_FIRST : CYB_SECOND);
+    }
+}
+
+static void page_runner(const HubApp *app, const Menu *m)
+{
+    const Campaign *c = &app->c;
+    int x = PANE_X + 72, y = TOP;
+
+    portrait_draw(PANE_X, y, c->netrunner.handle, FACE_RUNNER, 2, C_LBLUE, 0);
+    gfx_text(x, y, "NETRUNNER", C_YELLOW);
+    ui_tiny(x, y + 11, C_LGREY, "LEVEL %u", c->netrunner.level);
+    ui_tiny(x + 40, y + 11, C_LGREY, "XP %u", c->netrunner.xp);
+    ui_tiny(x + 74, y + 11, C_LGREY, "CRED %u", c->cred);
+    stat(x, y + 21, IC_BOLT, "REFLEX", c->netrunner.ref, 10, 136, C_CYAN);
+    stat(x, y + 30, IC_DECK, "CPU", campaign_deck_cpu(c), 6, 136, C_CYAN);
+    stat(x, y + 39, IC_CHIP, "RAM", campaign_ram(c), 64, 136, C_CYAN);
+    read_rows(m, FACE_ROWS, x, y + 50, 136, y + 82);
+}
+
+static void page_driver(const HubApp *app)
+{
+    const Driver *d = &app->c.driver;
+    int x = PANE_X + 72, y = TOP;
+
+    portrait_draw(PANE_X, y, d->name, FACE_DRIVER, 2, C_LBLUE, 0);
+    gfx_text(x, y, "THE DRIVER", C_YELLOW);
+    stars(PANE_X + WIDE - 41, y, d->level);
+    ui_tiny(x, y + 11, C_LGREY, "XP %u", d->xp);
+    ui_tiny(x + 40, y + 11, C_LGREY, "TAKES %u%% OF THE PAY",
+            campaign_driver_cut(&app->c));
+    ui_tiny(x, y + 23, C_CYAN, "WHAT YOU KNOW ABOUT THEM");
+}
+
+/* What is on the page besides what can be picked. */
+static void draw_page(const HubApp *app, const Menu *m, const Row *r)
+{
+    const Vehicle *v = &app->c.vehicle;
+
+    switch (app->screen) {
+    case SCR_PHONE:
+        deaddrop_draw(PANE_X, TOP, app->tick);
+        break;
+    case SCR_GARAGE:                         /* with what is under the cursor */
+        garage_draw(PANE_X, TOP, (uint8_t)(v->chassis + (r->act == A_CHASSIS)),
+                    (uint8_t)(r->act == A_MOD ? v->mods | 1 << r->arg
+                                              : v->mods), app->tick, 1);
+        break;
+    case SCR_FIXER:  page_fixer(app, m); break;
+    case SCR_BRIEF:  page_brief(app, m); break;
+    case SCR_PREP:   page_prep(app, m); break;
+    case SCR_INTEL:  page_intel(app, m); break;
+    case SCR_PACK:   page_pack(m); break;
+    case SCR_MERC:   page_merc(app); break;
+    case SCR_RUNNER: page_runner(app, m); break;
+    case SCR_DRIVER: page_driver(app); break;
+    case SCR_LOADOUT:                        /* the first row is a heading */
+        ui_tiny(PANE_X, TOP + 1, C_LGREY, "%s", m->row[0].text + 2);
+        break;
+    default:
+        if (m->n && m->row[0].act == A_TEXT) {
+            read_rows(m, 0, PANE_X, TOP + 1, WIDE, TOP + 20);
+        }
+        break;
+    }
+}
+
+/* --- the card ------------------------------------------------------------- */
+
+#define CARD_END (CARD_Y + CARD_H - 8)   /* the last line on it starts here */
+
+/* A paragraph. A warning is on a tag: red letters would not stand out. */
+static int say_card(int y, int color, const char *s)
+{
+    int tag = color == C_LRED ? C_RED : color == C_ORANGE ? C_ORANGE : -1;
+
+    if (color == C_MGREY || color == C_LBLUE) {
+        color = C_LGREY;
+    }
+    while (*s) {
+        int n = ui_tiny_fit(s, IN_W);
+
+        if (y > CARD_END) {
+            cut = 1;
+            break;
+        }
+        if (tag >= 0) {
+            gfx_rect(IN_X - 1, y - 1, ui_tiny_wide(s, n) + 1, 7, tag);
+        }
+        ui_tiny(IN_X, y, tag >= 0 ? C_WHITE : color, "%.*s", n, s);
+        for (s += n; *s == ' '; ++s) {
+        }
+        y += 7;
+    }
+    return y;
+}
+
+/* What the page says about the pick. Lines that only broke to fit the old
+ * list are put back together. */
+static void card_info(const Menu *m, int y)
+{
+    char all[256];
+    int i;
+
+    for (i = 0; i < m->lines; ++i) {
+        size_t n;
+
+        snprintf(all, sizeof all, "%s", m->info[i]);
+        while (i + 1 < m->lines && m->info_color[i] == C_MGREY &&
+               m->info_color[i + 1] == C_MGREY && (n = strlen(all)) > 14 &&
+               !strchr(".!?%", all[n - 1]) && !strchr(m->info[i + 1], ':')) {
+            ++i;
+            snprintf(all + n, sizeof all - n, " %s", m->info[i]);
+        }
+        y = say_card(y, m->info_color[i], all) + 2;
+    }
+}
+
+/* A name at the head of the card, over two lines if it has to be. */
+static int card_name(int y, int color, const char *s)
+{
+    if ((int)strlen(s) * 8 <= IN_W) {
+        gfx_text(IN_X, y, s, color);
+        return y + 11;
+    }
+    return ui_para(IN_X, y + 1, IN_W, 7, y + 8, color, s) + 3;
+}
+
+/* n of max as a bar, and as it will be. */
+static int gauge(int y, const char *what, int now, int next, int max)
+{
+    int color = next > now ? C_LGREEN : next < now ? C_LRED : C_WHITE;
+    int w = 40, low = next < now ? next : now, high = next < now ? now : next;
+
+    ui_tiny(IN_X, y, C_LGREY, "%s", what);
+    gfx_rect(IN_X + 34, y, w, 5, C_BLACK);
+    gfx_rect(IN_X + 34, y, w * (high > max ? max : high) / max, 5, color);
+    gfx_rect(IN_X + 34, y, w * (low > max ? max : low) / max, 5, C_LGREY);
+    ui_tiny(IN_X + 78, y, color == C_LRED ? C_YELLOW : color, "%d", next);
+    return y + 9;
+}
+
+/* A piece of gear: what it does, against now if that is known, and for each of
+ * the crew if it is on sale. */
+static void card_gear(const HubApp *app, uint8_t gear, uint8_t now, int shop)
+{
+    const Campaign *c = &app->c;
+    int t = PG_GEAR_TIER(gear) - 1, u = now ? PG_GEAR_TIER(now) - 1 : t, i;
+    int y = card_name(CARD_Y + 4, C_YELLOW, hub_gear_name(gear));
+    int kind = PG_GEAR_KIND(gear), mod = campaign_roll_mod(gear), spare = 0;
+
+    ui_tiny(IN_X, y, C_WHITE, "TIER %d", t + 1);
+    ui_tiny(IN_X + 32, y, PG_GEAR_COND(gear) ? C_YELLOW : C_LGREEN, "%s",
+            cond_name[PG_GEAR_COND(gear)]);
+    y += 8;
+    ui_rule(y);
+    y += 4;
+    if (kind == GEAR_WEAPON) {
+        y = gauge(y, "DAMAGE", gear_dmg[u], gear_dmg[t], 16);
+        y = gauge(y, "PIERCE", gear_pierce[u], gear_pierce[t], 6);
+    } else if (kind == GEAR_ARMOR) {
+        y = gauge(y, "ARMOR", u + 1, t + 1, 5);
+    } else {
+        y = gauge(y, "RAM", gear_ram[u], gear_ram[t], 40);
+        y = gauge(y, "CPU", u, t, 4);
+        y = gauge(y, "PROGRAMS", gear_prog[u], gear_prog[t], 3);
+        y = gauge(y, "THRUST", 60 + u * 20, 60 + t * 20, 140);
+        y = gauge(y, "DAEMONS", u >= 3 ? 3 : u >= 1 ? 2 : 1,
+                  t >= 3 ? 3 : t >= 1 ? 2 : 1, 3);
+    }
+    if (mod) {
+        ui_tiny(IN_X, y, C_YELLOW, "%d TO ROLLS%s", mod,
+                PG_GEAR_COND(gear) == BJ_COND_JUNK ? ", GLITCHES" : "");
+        y += 8;
+    }
+    if (!shop) {
+        for (i = 0; i < CAM_STASH_MAX; ++i) {
+            spare += c->stash[i] && PG_GEAR_KIND(c->stash[i]) == kind;
+        }
+        if (app->screen == SCR_SELL) {
+            y += 2;
+            ui_tiny(IN_X, y, C_LGREY, "THEY PAY");
+            ui_text(IN_X + 40, y - 1, C_YELLOW, GLYPH_YEN "%lu",
+                    (unsigned long)hub_sell_price(gear));
+            if (kind != GEAR_DECK) {         /* they fill the card       */
+                say_card(y + 11, C_LGREY, "HALF OF WHAT IT COSTS.");
+            }
+        } else if (app->screen != SCR_PICK) {
+            char buf[COLS + 1];
+
+            snprintf(buf, sizeof buf, "%d IN THE STASH TO SWAP IT FOR.",
+                     spare);
+            say_card(y + 2, spare ? C_LGREEN : C_LGREY,
+                     spare ? buf : "NOTHING IN THE STASH TO SWAP IT FOR.");
+        } else {
+            say_card(y + 2, C_LGREY, "WHAT IS IN USE GOES TO THE STASH.");
+        }
+        return;
+    }
+    if (kind == GEAR_DECK) {
+        return;
+    }
+    for (i = 0; i < CAM_SQUAD_MAX && y <= CARD_END; ++i) {
+        SquadMember s = c->squad[i];
+        int was, is;
+
+        if (!s.level) {
+            continue;
+        }
+        was = kind == GEAR_WEAPON ? campaign_damage(&s) : campaign_armor(&s);
+        if (kind == GEAR_WEAPON) {
+            s.weapon = gear;
+        } else {
+            s.armor = gear;
+        }
+        is = kind == GEAR_WEAPON ? campaign_damage(&s) : campaign_armor(&s);
+        ui_tiny(IN_X, y, C_WHITE, "%s", s.name);
+        ui_tiny(IN_X + 50, y, is > was ? C_LGREEN : C_LGREY, "%d > %d", was,
+                is);
+        y += 7;
+    }
+}
+
+/* A job: what it is, how hard, and what is in it for you. */
+static void card_job(const HubApp *app, const Offer *o)
+{
+    const Campaign *c = &app->c;
+    static MissionDef def;
+    uint32_t pay = hub_pay(c, o->sec), keep;
+    unsigned took = hub_fixer_cut(o->fixer);
+    int y = card_name(CARD_Y + 4, C_YELLOW, corp_name[o->corp]), color;
+    char buf[COLS + 1];
+
+    procgen_generate_mission(&def, o->corp, o->sec, o->seed);
+    ui_tiny(IN_X, y - 1, C_CYAN, "%s", o->story
+            ? story_mission(o->story, c->story_part)->title
+            : objective_name[def.objective_type]);
+    y += 8;
+    ui_tiny(IN_X, y, C_LGREY, "SEC %u", o->sec);
+    ui_pips(IN_X + 28, y, o->sec, 10, 6,
+            o->sec >= 7 ? C_LRED : o->sec >= 4 ? C_YELLOW : C_LGREEN);
+    y += 10;
+    ui_rule(y);
+    keep = pay - pay * took / 100 - pay * campaign_payroll_pct(c) / 100 -
+           pay * campaign_driver_cut(c) / 100;
+    if (campaign_driver_has(c, DRV_EXPENSES)) {
+        keep = keep > DRV_EXPENSE ? keep - DRV_EXPENSE : 0;
+    }
+    ui_tiny(IN_X, y + 4, C_LGREY, "YOU KEEP");
+    ui_text(IN_X, y + 11, C_YELLOW, GLYPH_YEN "%lu", (unsigned long)keep);
+    ui_tiny(IN_X + 58, y + 4, C_LGREY, "OF");
+    ui_tiny(IN_X + 58, y + 13, C_LGREY, GLYPH_YEN "%lu", (unsigned long)pay);
+    y += 23;
+    if (sysop_line(c, o, same_job(c, o) ? c->job.data : 0, buf, sizeof buf,
+                   &color)) {
+        y = say_card(y, color, buf) + 2;
+    }
+    if (same_job(c, o)) {
+        y = say_card(y, C_LGREEN, "THIS IS YOUR JOB.") + 2;
+    } else if (c->job.active) {
+        y = say_card(y, C_YELLOW, "YOU ALREADY HAVE A JOB.") + 2;
+    }
+    if (!crew_count(c)) {
+        say_card(y, C_LRED, "NO CREW! HIRE AT THE BAR.");
+    } else if (hub_risk(c, o->sec, o->story) != RISK_NONE) {
+        int hard = hub_risk(c, o->sec, o->story) == RISK_TOO_HARD;
+
+        say_card(y, hard ? C_LRED : C_ORANGE, hard ? "TOO HARD FOR THIS CREW"
+                                                   : "RISKY FOR THIS CREW");
+    }
+}
+
+/* Somebody: the face, the trade and what they are good at. */
+static void card_who(const HubApp *app, const Menu *m, const Row *r,
+                     const Who *w)
+{
+    const Campaign *c = &app->c;
+    const char *name = r->act == A_FIXER ? hub_fixer_name(r->arg) : w->name;
+    int y = CARD_Y + 4, i, spec = campaign_specialty(w->name);
+    uint8_t chrome;
+
+    face(app, w, IN_X, y, 1, C_LGREEN);
+    ui_name(SIDE_X, y + 1, SIDE_W, C_WHITE, name);
+    if (r->act == A_FIXER) {
+        ui_tiny(SIDE_X, y + 12, C_CYAN, "TAKES %u%%", hub_fixer_cut(r->arg));
+        ui_tiny(SIDE_X, y + 20, C_LGREY, "TRUST");
+        ui_pips(SIDE_X, y + 27, c->trust[r->arg],
+                campaign_fixer_needs(r->arg), 7, C_LGREEN);
+    } else {
+        ui_tiny(SIDE_X, y + 12, C_CYAN, "%s",
+                w->kind == FACE_DRIVER ? "DRIVER"
+                : w->kind == FACE_RUNNER ? "NETRUNNER"
+                : hub_specialty_name((uint8_t)spec));
+        stars(SIDE_X, y + 20, w->level);
+        if (w->kind != FACE_RUNNER) {
+            ui_tiny(SIDE_X, y + 30, C_LGREY, "TAKES %u%%",
+                    w->driver ? campaign_driver_rate(w->driver)
+                              : campaign_cut_pct((uint8_t)w->level));
+        }
+    }
+    y += 37;
+    ui_rule(y);
+    y += 4;
+    if (w->kind != FACE_MERC || w->away || r->act == A_MERC) {
+        card_info(m, y);
+        return;
+    }
+    y = say_card(y, C_WHITE, spec_what[spec]) + 2;
+    ui_tiny(IN_X, y, C_LGREY, "HEALTH %u",
+            campaign_max_hp((uint8_t)w->level));
+    ui_tiny(IN_X + 50, y, C_LGREY, "ATTACK +%u",
+            campaign_attack((uint8_t)w->level));
+    y += 8;
+    ui_tiny(IN_X, y, C_LGREY, "SEARCH");
+    ui_pips(IN_X + 34, y, campaign_search(w->name, (uint8_t)w->level),
+            CAM_SKILL_MAX, 7, C_LGREEN);
+    y += 8;
+    ui_tiny(IN_X, y, C_LGREY, "LOCKS");
+    ui_pips(IN_X + 34, y, campaign_locks(w->name, (uint8_t)w->level),
+            CAM_SKILL_MAX, 7, C_LGREEN);
+    y += 8;
+    chrome = campaign_cyber(c, w->name, (uint8_t)w->level);
+    for (i = 0; i < CYB_COUNT && y <= CARD_END; ++i) {
+        if (chrome & (1u << i)) {
+            ui_tiny(IN_X, y, C_CYAN, "%s", hub_cyber_name((uint8_t)i));
+            y += 7;
+        }
+    }
+}
+
+/* Everyone the backdoor saw, all told. */
+static void card_site(const Campaign *c)
+{
+    const Site *s = survey(c);
+    int i, y = CARD_Y + 5;
+    struct { int icon, color, n; const char *what; } who[4] = {
+        { IC_GUARD, C_LRED, s->humans, "GUARD" },
+        { IC_BOT, C_CYAN, s->machines, "BOT" },
+        { IC_TURRET, C_ORANGE, s->turrets, "TURRET" },
+        { IC_ARMOR, C_LGREY, s->armor, "TOP ARMOR" }
+    };
+
+    ui_tiny(IN_X, y, C_YELLOW, "WAITING FOR YOU");
+    ui_rule(y + 8);
+    y += 13;
+    if (!(c->job.intel & INTEL_DONE)) {
+        y = say_card(y, C_LGREY, "NOBODY KNOWS YET.") + 2;
+        say_card(y, C_WHITE, "PLANT THE BACKDOOR TO FIND OUT.");
+        return;
+    }
+    if (c->job.data < 1) {                   /* only heads were counted */
+        who[1].what = who[2].what = who[3].what = 0;
+    }
+    for (i = 0; i < 4; ++i, y += 18) {
+        if (!who[i].what) {
+            hud_icon(IN_X, y, IC_ASK, 2, C_LBLUE);
+            ui_tiny(IN_X + 38, y + 5, C_LGREY, "NOT SEEN");
+            continue;
+        }
+        hud_icon(IN_X, y, who[i].icon, 2, who[i].n ? who[i].color : C_MGREY);
+        ui_text(IN_X + 22, y + 4, C_WHITE, "%d", who[i].n);
+        ui_tiny(IN_X + 38, y + 5, C_LGREY, "%s%s", who[i].what,
+                i < 3 && who[i].n != 1 ? "S" : "");
+    }
+}
+
+static void draw_card(const HubApp *app, const Menu *m, const Row *r)
+{
+    const Campaign *c = &app->c;
+    int y;
+    Offer o;
+    Who w;
+
+    ui_card(app->confirm && is_red(r) ? C_RED : C_LBLUE);
+    if (app->screen == SCR_BRIEF && !(app->confirm && is_red(r))) {
+        card_job(app, &app->offer);
+        return;
+    }
+    if (r->act == A_OFFER && row_offer(c, r->arg, &o)) {
+        card_job(app, &o);
+        return;
+    }
+    if (r->act == A_BUY_GEAR) {
+        card_gear(app, PG_GEAR(app->kind, r->arg, app->cond),
+                  app->kind == GEAR_DECK ? c->deck.gear : 0, 1);
+        return;
+    }
+    if (r->act == A_SELL) {
+        card_gear(app, c->stash[r->arg], 0, 0);
+        return;
+    }
+    if (r->act == A_DECK || r->act == A_SWAP) {
+        card_gear(app, r->act == A_DECK ? c->deck.gear
+                  : r->arg == GEAR_WEAPON ? c->squad[app->seat].weapon
+                                          : c->squad[app->seat].armor, 0, 0);
+        return;
+    }
+    if (app->screen == SCR_INTEL) {
+        card_site(c);
+        return;
+    }
+    if (r->act == A_EQUIP) {
+        const SquadMember *s = &c->squad[app->seat];
+
+        card_gear(app, c->stash[r->arg], app->kind == GEAR_DECK ? c->deck.gear
+                  : app->kind == GEAR_WEAPON ? s->weapon : s->armor, 0);
+        return;
+    }
+    if (who_is(app, r, &w)) {
+        card_who(app, m, r, &w);
+        return;
+    }
+    hud_icon(IN_X, CARD_Y + 5, pic(app, r), 2,
+             is_red(r) ? C_LRED : C_YELLOW);
+    y = CARD_Y + 5;
+    {
+        const char *s = r->act == A_BUY_ITEM ? hub_item_name(r->arg)
+                      : r->act == A_SOFTWARE ? HUB_STOCK[r->arg].name
+                      : r->act == A_REPAIR ? hub_gear_name(gear_at(c, r->arg))
+                      : r->act == A_MOD ? hub_mod_name((uint8_t)(1u << r->arg))
+                      : r->act == A_CHASSIS
+                          ? hub_chassis_name((uint8_t)(c->vehicle.chassis + 1))
+                      : r->act == A_INSTALL ? hub_payload_name(r->arg)
+                      : r->act == A_CONDITION ? "CONDITION"
+                      : app->screen == SCR_CREW && r->act == A_GO &&
+                        r->arg == SCR_RICK && r->text[0] < 'A' ? "AN OPEN SEAT"
+                      : r->act == A_PROGRAM ? "YOUR ATTACK"
+                      : r->act == A_TRACK ? "YOUR MUSIC"
+                      : r->act == A_DAEMON ? daemon_name[r->arg % 3]
+                      : r->text;
+
+        ui_para(IN_X + 21, y + (ui_tiny_wide(s, COLS) > IN_W - 21 ? 2 : 6),
+                IN_W - 21, 7, y + 16, C_WHITE, s);
+    }
+    ui_rule(y + 21);
+    card_info(m, y + 26);
+}
+
+/* --- all of it ------------------------------------------------------------ */
+
+static void draw_top(const HubApp *app, const Menu *m)
+{
+    const Campaign *c = &app->c;
+    int hot = c->trace >= 60;
+
+    gfx_rect(0, 0, SCREEN_W, 16, C_BLUE);
+    gfx_text(0, 0, m->title, C_CYAN);
+    ui_text(160, 0, C_WHITE, "DAY%u", c->day);
+    ui_text(224, 0, hot ? C_LRED : C_YELLOW, "TRACE");
+    hud_bar(267, 1, 22, 6, c->trace, 100, hot ? C_LRED : C_LGREEN);
+    ui_text(292, 0, hot ? C_LRED : C_WHITE, "%u%%", c->trace);
+    if (c->nuyen < 1000000u) {
+        ui_text(0, 8, C_YELLOW, GLYPH_YEN "%lu", (unsigned long)c->nuyen);
+    } else {
+        ui_text(0, 8, C_YELLOW, GLYPH_YEN "%luK",
+                (unsigned long)(c->nuyen / 1000u));
+    }
+    if (app->debug) {
+        gfx_text(64, 8, "F5 WIN  F6 CASH  F7 REP", C_ORANGE);
+        return;
+    }
+    ui_text(64, 8, C_WHITE, "L%u", c->netrunner.level);
+    ui_text(88, 8, C_LBLUE, "CR%u", c->cred);
+    hud_icon(136, 8, IC_BOMB, 1, C_LGREEN);
+    ui_text(145, 8, C_LGREEN, "%u", c->items[ITEM_FRAG]);
+    hud_icon(162, 8, IC_BOLT, 1, C_LGREEN);
+    ui_text(171, 8, C_LGREEN, "%u", c->items[ITEM_EMP]);
+    hud_icon(188, 8, IC_KIT, 1, C_LGREEN);
+    ui_text(197, 8, C_LGREEN, "%u", c->items[ITEM_REPAIR_KIT]);
+    ui_text(224, 8, C_WHITE, "STASH %d/%d", stash_count(c), CAM_STASH_MAX);
+}
+
+static void draw_tabs(const HubApp *app)
+{
+    static const uint8_t icon[HUD_TABS] = {
+        IC_JOBS, IC_SHOP, IC_CREW, IC_DISH
+    };
+    static const char *const word[HUD_TABS] = {
+        "JOB", "SHOP", "CREW", "PHONE"
+    };
+    int i, open = tab_of(app->screen);
+
+    for (i = 0; i < HUD_TABS; ++i) {
+        int x = PANE_X + i * TAB_W, on = app->panel == i + 1;
+        int ink = on ? C_BLACK : i == open ? C_WHITE : C_LGREY;
+        int w = ui_tiny_wide(word[i], 9) + 11, in = x + (TAB_W - 1 - w) / 2;
+
+        gfx_rect(x, TABS_Y, TAB_W - 1, TABS_H,
+                 on ? C_YELLOW : i == open ? C_LBLUE : C_BLACK);
+        if (!on && i != open) {
+            hud_box(x, TABS_Y, TAB_W - 1, TABS_H, C_DGREY);
+        }
+        hud_icon(in, TABS_Y + 2, icon[i], 1, i == open && !on ? C_YELLOW : ink);
+        ui_tiny(in + 12, TABS_Y + 4, ink, "%s", word[i]);
+    }
+}
+
+int tiles_draw(const HubApp *app, const Menu *m, int sel)
+{
+    const Campaign *c = &app->c;
+    int i, marked = HUD_NO_SLOT, screen = app->screen;
+    uint8_t hp[CAM_SQUAD_MAX];
+
+    cut = 0;
+    draw_top(app, m);
+    draw_tabs(app);
+    gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);
+    draw_page(app, m, &m->row[sel]);
+    for (i = 0; i < m->n; ++i) {
+        if (tile[i].look && !tile[i].hidden) {
+            draw_tile(app, &m->row[i], &tile[i], i == sel && !app->panel);
+        }
+    }
+    if (more) {
+        ui_tiny(MORE_X + 12, FOOT_Y + 5, C_YELLOW, "MORE BELOW");
+    }
+    gfx_noclip();
+
+    draw_card(app, m, &m->row[sel]);
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        hp[i] = c->squad[i].level ? c->squad[i].hp : 0;
+    }
+    if (screen == SCR_LOADOUT || screen == SCR_RUNNER ||
+        (screen == SCR_PICK && app->kind == GEAR_DECK)) {
+        marked = UI_SLOT_DECK;
+    } else if (screen == SCR_MERC || screen == SCR_PICK) {
+        marked = 1 + app->seat;
+    } else if (screen == SCR_DRIVER) {
+        marked = UI_SLOT_DRV;
+    }
+    ui_strip(c, hp, marked, 0);
+    ui_log(app->log[0], sizeof app->log[0], HUB_LOG);
+    return cut;
+}
+
+#endif

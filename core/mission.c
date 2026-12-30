@@ -35,11 +35,11 @@ static const uint8_t hack_turns[DO_COUNT] = { 0, 2, 1, 1, 0, 0, 0, 0, 0 };
 #define DMG_BASE        4      /* plus 1.1 per security level              */
 #define BREATHER        4      /* between rooms: a quarter of max HP back  */
 #define CRIT_BONUS      5
-#define EMP_DMG        18      /* 12, half again against machines          */
+#define EMP_DMG         MIS_EMP_DMG  /* 12, half again against machines    */
 #define EMP_WORTH      18      /* only thrown at this much HP              */
 #define FRAG_DMG       10
-#define BLAST_DMG      14      /* one that was aimed: more, but only there */
-#define RIG_DMG        10      /* a drum, a battery or a car going up      */
+#define BLAST_DMG       MIS_THROW_DMG
+#define RIG_DMG         MIS_RIG_DMG
 #define RIG_DC          8      /* it does not dodge                        */
 #define RIG_TURNS       2      /* what a short or a cloud does lasts       */
 #define RIG_WORTH      16      /* the harm that makes one worth a shot     */

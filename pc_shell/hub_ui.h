@@ -36,6 +36,11 @@ enum UiScreen {
 enum { TITLE_PC = 0, TITLE_C64, TITLE_STYLES };
 
 #define UI_LOG_COLS 40
+#ifdef MIS_ICONS
+#define HUB_LOG 12           /* lines of log kept                           */
+#else
+#define HUB_LOG 3
+#endif
 
 enum Scanlines { SCAN_OFF = 0, SCAN_LIGHT, SCAN_HEAVY, SCAN_COUNT };
 #define WINDOW_MIN  2
@@ -95,13 +100,19 @@ typedef struct {
     uint8_t pad_held;        /* BJ_IN_*, set by the platform every frame,   */
     uint8_t pad_tapped;      /* for the minigame; the tick takes the taps   */
 
-    char log[3][UI_LOG_COLS + 1];     /* newest last */
+    char log[HUB_LOG][UI_LOG_COLS + 1];    /* newest last */
     const char *save_path;
     uint16_t new_seed;       /* dice for the next new game                  */
     uint8_t has_save;
     uint8_t debug;
     uint8_t quit;
 } HubApp;
+
+#ifndef GW_C64
+/* What the corps and the kinds of job are called. */
+const char *hub_ui_corp(uint8_t corp);
+const char *hub_ui_objective(uint8_t kind);
+#endif
 
 void hub_ui_init(HubApp *app, const char *save_path, uint16_t new_seed);
 /* The next window size, remembered. */

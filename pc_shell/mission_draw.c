@@ -16,6 +16,9 @@
 #ifdef GW_C64
 #include "shell64.h"
 #endif
+#ifdef MIS_ICONS
+#include "mission_card.h"
+#endif
 
 /* The room on the cam, pane-local. */
 #define ROOM_Y       SCENE_Y
@@ -43,6 +46,7 @@ static void textf(int col, int y, int color, const char *fmt, ...)
     text(col, y, buf, color);
 }
 
+#ifndef MIS_ICONS
 static void scr(int x, int y, int color, const char *fmt, ...)
 {
     char buf[UI_COLS + 1];
@@ -53,9 +57,11 @@ static void scr(int x, int y, int color, const char *fmt, ...)
     va_end(ap);
     gfx_text(x, y, buf, color);
 }
+#endif
 
 /* --- the frame ------------------------------------------------------------ */
 
+#ifndef MIS_ICONS
 static void top_bar(const MissionUi *u, const Campaign *c)
 {
     static const char *title[UI_MODE_COUNT] = {
@@ -156,6 +162,7 @@ static void bottom(const MissionUi *u, const Campaign *c)
                  i == MU_LOG - 1 ? C_LGREEN : C_LBLUE);
     }
 }
+#endif
 
 /* --- the cam -------------------------------------------------------------- */
 
@@ -187,6 +194,13 @@ static uint16_t glyph3(char ch)
     }
     return ch == '-' ? 0x0380 : ch == '.' ? 0x0004 : 0;
 }
+
+#ifdef MIS_ICONS
+uint16_t mission_glyph(char ch)
+{
+    return ch == ',' ? 0x0028 : ch == '\'' ? 0x4800 : glyph3(ch);
+}
+#endif
 
 /* Pane-local, centred on x, kept inside the walls, with a shadow. Two letters
  * make one pattern. */
@@ -332,6 +346,18 @@ static int foe_color(const Foe *f)
     return f->frozen ? C_LBLUE : f->blinded ? C_YELLOW
          : f->is_tech ? C_CYAN : C_LRED;
 }
+
+#ifdef MIS_ICONS
+int mission_boss(const Foe *f)
+{
+    return boss(f);
+}
+
+int mission_foe_color(const Foe *f)
+{
+    return foe_color(f);
+}
+#endif
 
 #ifdef MIS_ORDERS
 /* One of the crew, going by whether they have had their turn. */
@@ -1044,6 +1070,7 @@ static void lead_marks(const MissionUi *u)
     }
 }
 
+#ifndef MIS_ICONS                            /* there it is on the card */
 /* The line over the menu: who is up, or what they are about to do. */
 static void lead_line(const MissionUi *u, const Campaign *c)
 {
@@ -1117,6 +1144,7 @@ static void lead_line(const MissionUi *u, const Campaign *c)
           campaign_max_hp(s->level));
 }
 #endif
+#endif
 
 static void target_marks(const MissionUi *u)
 {
@@ -1169,6 +1197,7 @@ static void target_marks(const MissionUi *u)
     }
 }
 
+#ifndef MIS_ICONS
 /* The line between the picture and the commands: what is targeted. */
 static void target_line(const MissionUi *u, const Campaign *c)
 {
@@ -1201,6 +1230,7 @@ static void target_line(const MissionUi *u, const Campaign *c)
               u->names[u->target], f->hp, f->armor);
     }
 }
+#endif
 
 static void commands(MissionUi *u)
 {
@@ -1700,7 +1730,11 @@ static void draw_dossier(const MissionUi *u, const Campaign *c)
     int slot = u->slot;
 
     textf(0, 0, C_YELLOW, "DOSSIER");
+#ifdef MIS_ICONS
+    textf(9, 0, C_MGREY, "LEFT/RIGHT: WHO");
+#else
     textf(9, 0, C_DGREY, "0-5 CREW E:TARGET");
+#endif
 
     if (slot == UI_SLOT_DECK) {
         uint16_t roms = c->deck.roms;
@@ -1875,6 +1909,7 @@ static void draw_map(const MissionUi *u)
     }
 }
 
+#ifndef MIS_ICONS                            /* those have it all on the cam */
 static void draw_deck(const MissionUi *u, const Campaign *c)
 {
     textf(0, 0, C_YELLOW, "THE DECK");
@@ -1888,6 +1923,7 @@ static void draw_deck(const MissionUi *u, const Campaign *c)
     textf(0, 104, u->m.payload ? C_CYAN : C_DGREY, "PAYLOAD  %s",
           hub_payload_name(u->m.payload));
 }
+#endif
 
 /* --- all of it ------------------------------------------------------------ */
 
@@ -1918,6 +1954,11 @@ static void mix_pages(const MissionUi *u, const uint8_t sum[4])
 static void draw_frame(const MissionUi *u, const Campaign *c,
                        const uint8_t sum[4])
 {
+#ifdef MIS_ICONS                             /* quick enough to do it all */
+    (void)sum;
+    mission_card_frame(u, c);
+    mission_card_draw(u, c);
+#else
     uint8_t flash = (uint8_t)(u->sh.ui.alert_ticks / 6 & 1);
 
     gfx_mix(sum, 4);
@@ -1951,6 +1992,7 @@ static void draw_frame(const MissionUi *u, const Campaign *c,
     if (gfx_panel(PN_BOTTOM)) {
         bottom(u, c);
     }
+#endif
 }
 
 /* Work the orders out again if anything they hang on has changed, and add them
@@ -1993,8 +2035,12 @@ static void draw_van(MissionUi *u, const Campaign *c, const uint8_t page[4])
         gfx_noclip();
         gfx_mix(page, 4);
         if (gfx_panel(PN_ORDERS)) {
+#ifdef MIS_ICONS
+            mission_card_keys(u);
+#else
             target_line(u, c);
             commands(u);
+#endif
         }
         return;
     }
@@ -2008,11 +2054,17 @@ static void draw_van(MissionUi *u, const Campaign *c, const uint8_t page[4])
         commands(u);
     } else if (u->tab == UI_MODE_DOSSIER) {
         draw_dossier(u, c);
+#ifdef MIS_ICONS
+    } else {
+        draw_map(u);
+    }
+#else
     } else if (u->tab == UI_MODE_MAP) {
         draw_map(u);
     } else {
         draw_deck(u, c);
     }
+#endif
     gfx_noclip();
 }
 

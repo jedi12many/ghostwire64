@@ -26,23 +26,31 @@ It uses the Raylib copy in `bit_jumper/third_party/` (see that README).
 make run
 ```
 
-The hub sits in the same frame as a job: the list in the middle with an icon on
+The hub has a frame of its own: the list in the middle with an icon on
 each row, your deck, crew and driver down the right, the log underneath. Home is
 your phone, under a view of the bar (`pc_shell/deaddrop.c`): rain at the window,
 the neon over the counter and Booth Four.
 
 | At the Dead Drop | Keys | Mouse |
 | :--- | :--- | :--- |
-| Move and pick | Arrows (or W, A, S, D), Enter | Click a row |
-| Change a setting on a row | Left, Right | |
+| Move and pick | Arrows (or W, A, S, D), Enter | Point, then click |
+| Change a setting | Enter on it | Click it |
 | Back | Esc | Click **BACK** |
 | Job, Shop, Crew, Phone | J, M, C, P | Click the tabs |
-| You, a merc, the driver | 0 to 5 | Click the squad list |
+| You, a merc, the driver | 0 to 5 | Click them along the foot |
 
-On every page a blue panel is something to read, and a row with an icon on black
-is something to pick. What you read comes first, the choices come under it, and
-the panel at the bottom is about the row you are on. Warnings are red or orange
+Every page is pictures to pick from: fixers and mercs by their faces, jobs as pins
+on a map of the city, gear as what it looks like, a job as its rooms in a row. Left
+and Right go through them one by one, Up and Down to what is above or below, and Up
+from the top row goes on to the tabs. The card on the right is about whatever you
+are on: what it is, what it does, and what would change for whom. Under it is the
+log, and along the foot are the crew with their health. A frame lit in yellow is
+where you are, a blue panel is something to read, and warnings are red or orange
 tags.
+
+On the C64 the same pages are lists: a row with an icon on black is something to
+pick, a blue panel is something to read, the panel at the bottom is about the row
+you are on, Left and Right change a setting, and the squad list is on the right.
 
 Each tab has its own things:
 
@@ -78,10 +86,10 @@ roof, the racks, the mesh and the Loot-Mule beside it. Move to a mod or the next
 vehicle to see it before you buy. The four vehicles and their mods are tables in
 `pc_shell/garage.c`.
 
-An open slot in the squad list takes you to Slick-Rick's. You can run four mercs
+An open seat on the crew page takes you to Slick-Rick's. You can run four mercs
 from the start: they make their own way to the job, and the van is only yours
 and the driver's. Tab and Shift+Tab go
-round the four tabs, here and on a job. Options and the netrunner creation
+round the four tabs. Options and the netrunner creation
 screen come before there is a game, so they have no frame. The game saves itself
 to `savegame.dat` after every change.
 
@@ -91,8 +99,9 @@ Every merc and driver has a face of their own, and a merc is dressed for their
 trade. The netrunner's follows the handle. They show where one person is the
 subject: a merc's, the driver's and your own page (0 opens yours, with the deck
 loadout and deck swap), the dossier on a job, the highlighted name in the bar,
-phone and crew lists, and a **Level up** page in the ledger. The squad list and
-the mission cam keep their icons and dots. A merc's cyberware shows on their
+phone and crew lists, a **Level up** page in the ledger, and on the card of
+whoever is up on a job. The crew strip and the mission cam keep their icons and
+dots. A merc's cyberware shows on their
 face, lit. The parts are in `pc_shell/portrait.c`.
 
 ## The window and a pad
@@ -107,8 +116,8 @@ Everything can be done from a gamepad:
 | :--- | :--- |
 | Cross or left stick | Move, change a setting, pick a target |
 | A, B | Pick, back (on a job, B also pauses) |
-| Right, from a list | On to the four buttons beside it; A opens one, Left goes back |
-| LB, RB | Previous and next tab, or ledger page |
+| Up, from the top of a page | On to the four tabs; A opens one, Down goes back. On a job Left and Right go along the orders |
+| LB, RB | Previous and next tab, ledger page, or on a job target or crew member |
 | Y, Start | On a job: look at your target, pause |
 | LT, RT | On a job: slower, faster |
 | X | At the deck, and in a Sys-Op fight: `AUTORUN.SH` |
@@ -392,13 +401,22 @@ turret; buy the other two at Patch's Stall.
 
 | On the job | Keys | Mouse |
 | :--- | :--- | :--- |
-| Change target | Left, Right (or A, D) | Click a defender |
-| Choose and give an order | Up, Down (or W, S), Enter | Click the order |
+| Change target | Up, Down (or W, S), Tab | Click a defender |
+| Choose and give an order | Left, Right (or A, D), Enter | Click its icon |
 | Pause and run | P or Esc | Click PAUSED / RUNNING |
 | Clock speed, 1/2x to 4x | +, - | Click the speed |
-| Cam, Dossier, Map, Deck | V, C, M, H | Click the tabs |
-| Dossier on the deck, crew, driver | 0 to 5 | Click the squad list |
+| Site map, crew, pull out | M, C | Click **More** |
+| Back to the cam | V, Enter or Esc | Click the page |
+| Dossier on the deck, crew, driver | 0 to 5 | Click them under the room |
 | Dossier on your target | E | |
+
+The orders are a row of icons under the room, with the one you are on spelled out
+beneath. The card at the top right is about whatever you are pointing at: a defender,
+the odds of a hack, or, with the crew in hand, who is up and what the order would
+do. Under it is the log, the latest line lit. You, the
+driver, the crew and their health are below the orders. (The C64 still has the list of
+orders, the squad on the right and the four tabs: there Left and Right are the
+target, and Up and Down the orders.)
 
 **Pull them out** takes two presses. You keep nothing from the contract, but a
 crew member still standing needs no medic. The clock also holds while another
@@ -422,27 +440,29 @@ remembers which. It works the same on the C64, with the joystick alone.
 
 There is no clock now. Each of the crew can move once and then do one other
 thing, in any order you like; when all of them have, the defenders have their
-turn. Left and Right change who is up, with your deck after the last of them.
+turn. Up and Down change who is up; your deck is one of the orders. (On the C64,
+Left and Right change who is up, with your deck after the last of them.)
 
 | Order | What it does |
 | :--- | :--- |
-| Shoot | Aims at the best target in sight. The menu shows the chance to hit and the damage. Things that go off are targets too, see below |
-| Move | Up to two spaces, to any that is lit. The line above the menu says who will see them there, and from how many they have cover |
+| Shoot | Aims at the best target in sight. The card shows the chance to hit and the damage. Things that go off are targets too, see below |
+| Move | Up to two spaces, to any that is lit. The card says how many will see them there, and from how many they have cover |
 | Throw | A frag (14) or an EMP (18, machines only, frozen for 2 turns), up to five spaces to somewhere in sight. It hits everything within one space of where it lands |
 | Keep down | 3 harder to hit until their next turn |
 | Let them decide | What they would do on their own, except that they will not hit each other with a throw |
 | Your deck | Quick-hacks, gadgets and the payload. Before the first order of a turn, a one-turn hack lands ahead of the crew |
 
-A frag hurts your own people as well, less their armor. The menu turns red and
-asks twice if it would, and the same goes for shooting at something beside them. On auto, throws work as they always have: a frag reaches
+A frag hurts your own people as well, less their armor. The card warns
+you in red and the order asks twice if it would, and the same goes for shooting at
+something beside them. On auto, throws work as they always have: a frag reaches
 every defender in the room.
 
 | With the crew in hand | Keys | Mouse |
 | :--- | :--- | :--- |
 | Take over, or back to auto | O | Click the order |
-| Next of the crew | Left, Right | Click them |
-| Next target | Left, Right; Up and Down go through the menu | Click it |
-| Another space, for a move or a throw | Arrows; Down past the last one goes to the menu, Up comes back | Click it |
+| Next of the crew | Up, Down, Tab | Click them, in the room or under it |
+| Next target | Left, Right; Down goes to the icons, Up comes back | Click it |
+| Another space, for a move or a throw | Arrows; Down past the last one goes to the icons, Up comes back | Click it |
 | Go ahead | Enter | Click it again |
 | Swap frag and EMP | Tab | Click the order |
 | Back | Esc | Click **Back** |
@@ -451,8 +471,8 @@ every defender in the room.
 ### Things that go off
 
 Some of the cover in a room is worth shooting at. Aim at it and everything it
-would reach lights up, along with anything it would set off in turn. The line
-above the menu counts who is caught.
+would reach lights up, along with anything it would set off in turn. The
+card counts who is caught.
 
 | Thing | Where | What it does |
 | :--- | :--- | :--- |
@@ -465,7 +485,7 @@ behind one can chip it like any cover, and when that breaks it, it goes off. So
 can a frag. Afterwards the cover is gone.
 
 The defenders know this too: they will shoot one that would catch two or more of
-your crew and none of theirs. When you move, the line above the menu warns you if
+your crew and none of theirs. When you move, the card warns you if
 the space is next to one that can blow up. A crew on auto uses them as well, but
 never when one of their own would be caught.
 
@@ -699,7 +719,7 @@ In both, the numeric keypad is the joystick.
 | Put a Sys-Op fight on hold | | Left arrow or RUN/STOP |
 
 The letter keys are the same as on the PC. Where right already does something, it
-does that first: on a job it goes through the targets, then on to the buttons,
+does that first: on a job on the C64 it goes through the targets, then on to the buttons,
 and on a row with a `< value >` it changes the value, so move off that row first.
 
 How it differs from the PC:
