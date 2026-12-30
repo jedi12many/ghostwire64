@@ -283,8 +283,9 @@ which you have:
 
 Some rooms have a Sys-Op on the line. The crew breaks in, and you go straight to
 the fight: you against them, on a grid, best of three rounds of 40 seconds. Win
-and the room is yours. Lose and the crew pulls out, and the job is over. There is
-no roll.
+and the system is yours, and the crew still has to clear the room, so the job can
+yet be lost. Lose and the hack has failed: without the system the job can't be
+done, and the crew aborts it. There is no roll.
 
 You meet one in Iron Manifest, Glass Signal and Doctor Thorne's Lab, in the last
 room of about one contract in three from SEC 4 up, and in the finale. The
@@ -555,6 +556,8 @@ toward each fixer's trust.
 
 `make balance` prints win rates for a bot netrunner, and ends with a table of
 how often the fight goes to each of the twelve places and how hard each one is.
+`build/test_mission.exe --balance 1` to `6` print a part each, and can run side by
+side.
 
 On NORMAL, a crew of four
 geared to the job's security level wins 94 to 100 times in 100, which is
@@ -578,9 +581,9 @@ better deck is to be had it leaves jobs with bad odds against the Sys-Op. It nev
 | Difficulty | Finished | Jobs won | Days to finish | Story missions it loses most |
 | :--- | :--- | :--- | :--- | :--- |
 | Easy | 100% | 99% | 27 | None |
-| Normal | 100% | 95% | 32 | Doctor Thorne's Lab 30%, the finale 20% |
-| Hard | 100% | 89% | 35 | The finale 51%, Doctor Thorne's Lab 27%, Iron Manifest 15% |
-| Cyberpsychosis | 100% | 71% | 68 | The finale 84%, Iron Manifest 68%, Pier Zero Burn 48% |
+| Normal | 100% | 95% | 32 | Doctor Thorne's Lab 31%, the finale 22% |
+| Hard | 100% | 88% | 35 | The finale 50%, Iron Manifest 28%, Doctor Thorne's Lab 28% |
+| Cyberpsychosis | 100% | 72% | 63 | The finale 81%, Iron Manifest 80%, Pier Zero Burn 33% |
 
 Leaving every fight to `AUTORUN.SH` works too. On Normal, V1 finishes in 38 days,
 V2 in 33 and V3 in 30. On Cyberpsychosis V1 needs about 200, and one campaign in
@@ -594,7 +597,7 @@ below your own level took that back (59 days). A week laid up, where it was two
 jobs, made it 67 for a crew that never waits; one that always does wins more
 of its jobs and takes far longer. The crew's cyberware and easier console retries
 brought it down to 47, and the Sys-Op fight, which can lose you the job, puts it
-at 68. Going broke costs nothing beyond what you have:
+at 63. Going broke costs nothing beyond what you have:
 the medics take it and you can still work.
 
 Some rooms in the story sites have fewer guards or turrets than the fixer bible

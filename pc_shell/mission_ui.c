@@ -31,6 +31,7 @@ static const char *speed_name[MU_SPEEDS] = { "1/2X", "1X", "2X", "4X" };
 
 #define NO_CHOICE  0xFF      /* put the cursor on the top row */
 #define DUE_FRAMES 90        /* of the room, before the fight opens */
+#define ROOTED_FRAMES 110    /* that the news of a win stays up */
 
 uint16_t mission_ui_turn_frames(const MissionUi *u)
 {
@@ -148,6 +149,14 @@ static void goal(const MissionUi *u, uint8_t who, int *x, int *y)
         *y = 30 + who * 12;
         return;
     }
+#ifdef MIS_ICONS
+    /* Called off: out by the door they came in at, and out of sight. */
+    if (who <= WHO_VIP && u->shown >= u->m.events && u->m.aborted) {
+        *x = -14;
+        *y = SCENE_ROW + 32;
+        return;
+    }
+#endif
     /* the middle of their cell, without dividing: this runs all the time */
     col = u->at[who];
     while (col >= FIELD_COLS) {
@@ -640,11 +649,18 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         say(u, "THE SYS-OP IS BEATEN!");
         say(u, u->m.rule == RULE_SURGE ? "THE VAT FEED IS CUT."
                                        : "THE SYSTEM IS YOURS.");
+        if (u->m.phase == MIS_COMBAT) {
+            say(u, "NOW THE CREW HAS TO CLEAR THE ROOM.");
+        }
+#ifdef MIS_ICONS
+        u->rooted = ROOTED_FRAMES;
+#endif
         effect(u, FX_HACK, WHO_CONSOLE, WHO_CONSOLE, C_LGREEN);
         flash(u, C_LGREEN);
         break;
     case EV_LOCKED_OUT:
-        say(u, "LOCKED OUT! THE CREW PULLS OUT.");
+        say(u, "LOCKED OUT! THE HACK HAS FAILED.");
+        say(u, "NO SYSTEM, NO JOB. THE CREW PULLS OUT.");
         effect(u, FX_FAIL, WHO_CONSOLE, WHO_CONSOLE, C_LRED);
         flash(u, C_LRED);
         sid_audio_sfx(SID_SFX_GLITCH);
@@ -1337,7 +1353,7 @@ static void open_room(MissionUi *u, const Campaign *c)
     u->asked[0] = 0;
 #endif
 #ifdef MIS_ICONS
-    u->more = 0;
+    u->more = u->rooted = 0;
 #endif
 }
 
@@ -1423,7 +1439,8 @@ static void end_round(MissionUi *u, Campaign *c, uint8_t won, uint16_t ticks)
     u->frames = 0;
     u->paused = 0;
     u->order = DO_WATCH;
-    u->numb = 40;
+    /* longer when it is all over, so that it gets read */
+    u->numb = mission_locked_out(&u->m) ? 100 : 40;
     u->tapped = 0;
 }
 
@@ -2683,6 +2700,9 @@ void mission_ui_key(MissionUi *u, Campaign *c, int key, char ch)
     if (u->numb && (key == UI_OK || (key == UI_CHAR && ch == ' '))) {
         return;
     }
+#ifdef MIS_ICONS
+    u->rooted = 0;                           /* read, and on with it */
+#endif
     if (u->view != MV_HACK) {
         van_key(u, c, key, ch);
         return;
@@ -2790,6 +2810,9 @@ void mission_ui_click(MissionUi *u, Campaign *c, int x, int y)
         u->tapped |= BJ_IN_FIRE;
         return;
     }
+#ifdef MIS_ICONS
+    u->rooted = 0;
+#endif
     mission_ui_commands(u, c);
     u->panel = 0;
 #ifdef MIS_ICONS
@@ -2963,6 +2986,13 @@ static void van_frame(MissionUi *u, Campaign *c)
     if (u->numb) {
         --u->numb;
     }
+#ifdef MIS_ICONS
+    /* The room waits while the news of a win is up. */
+    if (u->rooted && u->view == MV_MENU && u->shown >= u->m.events) {
+        --u->rooted;
+        return;
+    }
+#endif
 
 #ifdef MIS_ORDERS
     if (mission_ui_leading(u)) {

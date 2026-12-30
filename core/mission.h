@@ -67,7 +67,8 @@ enum MisRule {
 #define MIS_SWEEP_TRACE   30
 #define MIS_VIP_HP        18
 /* The Sys-Op fight (duel.h), best of three. The crew holds the room between
- * rounds, for longer the longer the last one took. */
+ * rounds, for longer the longer the last one took. Winning takes the system,
+ * and the crew still has the room to clear; losing ends the job. */
 #define MIS_ROUNDS        2    /* to win it, or to lose it                  */
 #define MIS_HOLD_TICKS    750  /* a turn more for each of these: 15 seconds */
 #define MIS_HOLD_MAX      3
@@ -317,6 +318,9 @@ uint8_t mission_hack_time(const Mission *m, uint8_t action, uint8_t target);
 uint8_t mission_hack_odds(const Mission *m, const Campaign *c);  /* percent */
 void mission_turn(Mission *m, Campaign *c, uint8_t action);
 void mission_next_room(Mission *m, Campaign *c);
+/* 1 if the job is off because the Sys-Op won. */
+#define mission_locked_out(m) \
+    ((m)->phase == MIS_LOST && (m)->rounds_lost >= MIS_ROUNDS)
 
 /* What a merc can be told: to move, once a turn and first, and then one of the
  * others, which ends their part in it. */

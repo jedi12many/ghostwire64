@@ -1304,8 +1304,14 @@ static void test_sysop(void)
         CHECK(du.running);                       /* it keeps the controls */
         du.f[DU_SYSOP].hp = 1;
         round_out();
+        if (u->m.rounds_won == MIS_ROUNDS) {     /* the room is still to do */
+            CHECK(!u->m.sysop && u->view == MV_MENU);
+            CHECK(u->m.phase == MIS_COMBAT || !mission_locked_out(&u->m));
+            hub_ui_draw(&app);
+            CHECK(!hub_ui_clipped(&app));
+        }
     }
-    CHECK(u->m.phase != MIS_COMBAT || u->m.hold);
+    CHECK(u->m.phase != MIS_COMBAT || u->m.hold || !u->m.sysop);
     sit_it_out();
 
     /* Lose two and they are out, with no more to be done about it. */
@@ -1322,6 +1328,17 @@ static void test_sysop(void)
     }
     CHECK(u->m.phase == MIS_LOST);
     CHECK(u->m.aborted || !u->m.rounds_lost);
+    if (mission_locked_out(&u->m)) {
+        key(UI_OK);                              /* it stays to be read */
+        CHECK(u->view == MV_MENU);
+        frames(90);
+        CHECK(strstr(hub_ui_selected(&app), "SETTLE UP"));
+        hub_ui_draw(&app);
+        CHECK(!hub_ui_clipped(&app));
+        for (i = 0; i <= WHO_VIP; ++i) {         /* and they have all left */
+            CHECK(u->x[i] < 0);
+        }
+    }
     sit_it_out();
 
     /* Pulling out from the fight itself. */

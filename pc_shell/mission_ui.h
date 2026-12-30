@@ -189,6 +189,7 @@ typedef struct {
 #endif
 #ifdef MIS_ICONS
     uint8_t more;        /* the second row of icons is up                   */
+    uint8_t rooted;      /* frames left of telling that the Sys-Op is beaten */
 #endif
 } MissionUi;
 

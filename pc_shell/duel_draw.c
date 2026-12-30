@@ -6,6 +6,7 @@
 
 #include "duel.h"
 #include "gfx.h"
+#include "mission.h"
 #include "shell.h"
 #ifdef GW_C64                    /* which draws all but the words itself */
 #include "duel64.h"
@@ -797,7 +798,10 @@ static void calls(const DuelView *v)
         int won = du.winner == DU_YOU;
 
         title(OVER_Y, du.clock ? "K.O." : "TIME", won ? gold : blood, 3);
-        middle(72, won ? "ROUND TO YOU" : "ROUND LOST",
+        middle(72, won ? v->won + 1 < MIS_ROUNDS ? "ROUND TO YOU"
+                                                 : "YOU BEAT THEM"
+                       : v->lost + 1 < MIS_ROUNDS ? "ROUND LOST"
+                                                  : "THEY BEAT YOU",
                won ? C_LGREEN : C_LRED);
     }
 }

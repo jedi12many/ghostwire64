@@ -333,11 +333,38 @@ static void card_job(const MissionUi *u, const Campaign *c)
     }
 }
 
-/* The netrunner at the deck, in the dash or against the Sys-Op. */
-static void card_runner(const MissionUi *u, const Campaign *c)
+/* Whose round was whose. */
+static void score(const MissionUi *u, int y)
 {
     int i;
 
+    for (i = 0; i < 2; ++i) {
+        ui_name(IN_X, y + i * 14, 48, i ? C_LRED : C_LGREEN,
+                i ? "SYS-OP" : "YOU");
+        ui_pips(IN_X + 55, y + 1 + i * 14, i ? u->m.rounds_lost
+                                             : u->m.rounds_won,
+                MIS_ROUNDS, 14, i ? C_LRED : C_LGREEN);
+    }
+}
+
+/* The netrunner, beaten, and the job with them. */
+static void card_beaten(const MissionUi *u, const Campaign *c)
+{
+    portrait_draw(IN_X, CARD_Y + 5, c->netrunner.handle, FACE_RUNNER, 1,
+                  C_LRED, 0);
+    ui_name(SIDE_X, CARD_Y + 5, SIDE_W, C_WHITE, c->netrunner.handle);
+    ui_tiny(SIDE_X, CARD_Y + 15, C_LRED, "BEATEN BY");
+    ui_tiny(SIDE_X, CARD_Y + 23, C_LRED, "%s",
+            DUEL_NAME[(u->m.sysop + DS_COUNT - 1u) % DS_COUNT]);
+    ui_rule(BODY_Y - 4);
+    score(u, BODY_Y + 3);
+    ui_tiny(IN_X, BODY_Y + 34, C_WHITE, "NO SYSTEM, NO JOB.");
+    ui_tiny(IN_X, BODY_Y + 43, C_LRED, "JOB LOST");
+}
+
+/* The netrunner at the deck, in the dash or against the Sys-Op. */
+static void card_runner(const MissionUi *u, const Campaign *c)
+{
     portrait_draw(IN_X, CARD_Y + 5, c->netrunner.handle, FACE_RUNNER, 1,
                   C_LBLUE, 0);
     ui_name(SIDE_X, CARD_Y + 5, SIDE_W, C_WHITE, c->netrunner.handle);
@@ -355,13 +382,7 @@ static void card_runner(const MissionUi *u, const Campaign *c)
         return;
     }
     ui_tiny(IN_X, BODY_Y + 3, C_LGREY, "ROUNDS WON");
-    for (i = 0; i < 2; ++i) {
-        ui_name(IN_X, BODY_Y + 15 + i * 14, 48, i ? C_LRED : C_LGREEN,
-             i ? "SYS-OP" : "YOU");
-        ui_pips(IN_X + 55, BODY_Y + 16 + i * 14, i ? u->m.rounds_lost
-                                                : u->m.rounds_won,
-             MIS_ROUNDS, 14, i ? C_LRED : C_LGREEN);
-    }
+    score(u, BODY_Y + 15);
 }
 
 /* What a quick-hack on this target would cost, and its chances. */
@@ -740,6 +761,8 @@ void mission_card_draw(const MissionUi *u, const Campaign *c)
             odds(BODY_Y + 3, u->safe_odds);
             ui_text(BY_X, BODY_Y + 5, C_WHITE, "%uMU", mission_crack_cost(m));
             ui_tiny(BY_X, BODY_Y + 19, C_LGREY, "OF %u", m->ram);
+        } else if (mission_locked_out(m)) {
+            card_beaten(u, c);
         } else {
             card_job(u, c);
         }

@@ -1218,7 +1218,9 @@ static void target_line(const MissionUi *u, const Campaign *c)
     } else if (m->phase == MIS_WON) {
         textf(0, INFO_Y, C_LGREEN, "THE JOB IS DONE");
     } else if (m->phase == MIS_LOST) {
-        textf(0, INFO_Y, C_LRED, m->aborted ? "THEY'RE PULLING OUT"
+        textf(0, INFO_Y, C_LRED, mission_locked_out(m)
+                                     ? "HACK FAILED: PULLING OUT"
+                               : m->aborted ? "THEY'RE PULLING OUT"
                                             : "THE CREW IS DOWN");
     } else if (u->target == MIS_TGT_TURRET) {
         textf(0, INFO_Y, C_ORANGE, ">TURRET HP%u %s", m->turret_hp,
@@ -1283,6 +1285,48 @@ static void heading(const MissionUi *u)
     }
 }
 
+#ifdef MIS_ICONS
+static void middle(int y, const char *s, int color)
+{
+    gfx_text(PANE_X + (BJ_PANE_W - 8 * (int)strlen(s)) / 2, PANE_Y + y, s,
+             color);
+}
+
+/* How the Sys-Op fight came out, across the room: for a moment after a win,
+ * and for good when it has cost them the job. */
+static void verdict(const MissionUi *u)
+{
+    static const uint8_t blood[2] = { C_LRED, C_RED };
+    static const uint8_t lime[2] = { C_LGREEN, C_GREEN };
+    int lost = mission_locked_out(&u->m) && u->shown >= u->m.events;
+    int edge = lost ? C_LRED : C_LGREEN;
+    char beaten[MU_COLS + 1];
+    int i;
+
+    for (i = 0; lost && i <= WHO_VIP; ++i) {
+        lost = u->x[i] < 0;              /* once they are all out of there */
+    }
+    if (!lost && !(u->rooted && u->m.phase == MIS_COMBAT)) {
+        return;
+    }
+    snprintf(beaten, sizeof beaten, "%s BEAT YOU %u-%u",
+             DUEL_NAME[(u->m.sysop + DS_COUNT - 1u) % DS_COUNT],
+             u->m.rounds_lost, u->m.rounds_won);
+    gfx_rect(PANE_X, PANE_Y + 34, BJ_PANE_W, lost ? 46 : 34, C_BLACK);
+    gfx_rect(PANE_X, PANE_Y + 34, BJ_PANE_W, 1, edge);
+    gfx_rect(PANE_X, PANE_Y + (lost ? 79 : 67), BJ_PANE_W, 1, edge);
+    gfx_text_big(PANE_X + (lost ? 16 : 8), PANE_Y + 38,
+                 lost ? "HACK FAILED" : "SYSTEM TAKEN", 2,
+                 lost ? blood : lime, 2);
+    if (lost) {
+        middle(57, beaten, C_WHITE);
+        middle(68, "THE CREW ABORTS THE JOB", C_YELLOW);
+    } else {
+        middle(57, "NOW CLEAR THE ROOM", C_WHITE);
+    }
+}
+#endif
+
 static void draw_cam(const MissionUi *u, const Campaign *c, uint8_t place)
 {
     const Mission *m = &u->m;
@@ -1312,6 +1356,9 @@ static void draw_cam(const MissionUi *u, const Campaign *c, uint8_t place)
         scene_front(place, u->sh.clock);     /* the weather */
     }
     target_marks(u);
+#ifdef MIS_ICONS
+    verdict(u);
+#endif
 #ifdef MIS_ORDERS
     if (mission_ui_leading(u)) {
         lead_marks(u);
@@ -1688,8 +1735,9 @@ static void draw_tally(const MissionUi *u, const Campaign *c)
         return;
     }
     textf(0, 8, t->won ? C_LGREEN : C_LRED,
-          t->won ? "JOB DONE" : u->m.aborted ? "YOU PULLED THEM OUT"
-                                             : "THE CREW WENT DOWN");
+          t->won ? "JOB DONE"
+          : mission_locked_out(&u->m) ? "HACK FAILED, JOB ABORTED"
+          : u->m.aborted ? "YOU PULLED THEM OUT" : "THE CREW WENT DOWN");
     if (kind == PAGE_MONEY) {
         ledger_money(u, c);
     } else if (kind == PAGE_SPOILS) {

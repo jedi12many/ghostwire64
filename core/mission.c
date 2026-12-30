@@ -2813,14 +2813,11 @@ void mission_round(Mission *m, Campaign *c, uint8_t won, uint16_t ticks)
     if (m->rounds_won >= MIS_ROUNDS) {
         say(m, EV_ROOTED, 0, 0, 0);
         m->sysop = 0;
-        if (m->surge) {
-            m->surge = 0;                /* the feed is cut */
-            if (foe_count(m) || m->turret_hp) {
-                return;
-            }
+        m->surge = 0;                    /* the feed is cut */
+        if (!foe_count(m) && !m->turret_hp) {
+            end_room(m, c);
         }
-        end_room(m, c);                  /* the rest break and run */
-        return;
+        return;                          /* or the crew has yet to clear it */
     }
     if (m->rounds_lost >= MIS_ROUNDS) {
         add_trace(c, campaign_scale_trace(c, c->deck.safe_trace

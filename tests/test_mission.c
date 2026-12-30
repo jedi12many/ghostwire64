@@ -3,9 +3,10 @@
  * rules, settling up, and how often a sensible player wins.
  *
  * test_mission            run the checks
- * test_mission --balance  also print the win rates
+ * test_mission --balance [part]  also print the win rates
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "mission.h"
@@ -743,7 +744,34 @@ static void test_story_rules(void)
         }
         CHECK(turns == 3 && m.phase == MIS_COMBAT);
         mission_round(&m, &c, 1, 900);
-        CHECK(m.phase == MIS_WON && !m.sysop);
+        CHECK(m.phase == MIS_COMBAT && !m.sysop);  /* the system is theirs, */
+        CHECK(mission_can(&m, &c, DO_WATCH) && !mission_duel_due(&m));
+        {
+            static Mission fork;
+            static Campaign with;
+
+            fork = m;                              /* the room is not: */
+            with = c;
+            for (i = 0; i < 4; ++i) {
+                with.squad[i].hp = 0;
+            }
+            mission_turn(&fork, &with, DO_WATCH);
+            CHECK(fork.phase == MIS_LOST && !fork.aborted);
+            CHECK(!mission_locked_out(&fork));
+        }
+        memset(m.foe, 0, sizeof m.foe);
+        m.turret_hp = 0;
+        mission_turn(&m, &c, DO_WATCH);
+        CHECK(m.phase == MIS_WON);
+        /* With nobody left in there, the last round ends it. */
+        m = kept;
+        c = then;
+        memset(m.foe, 0, sizeof m.foe);
+        m.turret_hp = 0;
+        mission_round(&m, &c, 1, 100);
+        mission_turn(&m, &c, DO_WATCH);
+        mission_round(&m, &c, 1, 100);
+        CHECK(m.phase == MIS_WON);
 
         /* Two lost, and that is that: out, with what they found. */
         m = kept;
@@ -756,6 +784,7 @@ static void test_story_rules(void)
         CHECK(mission_duel_due(&m) && m.phase == MIS_COMBAT);
         mission_round(&m, &c, 0, 100);
         CHECK(m.phase == MIS_LOST && m.aborted && c.trace > 0);
+        CHECK(mission_locked_out(&m));
         CHECK(!mission_duel_due(&m));
     }
 
@@ -850,6 +879,8 @@ static void test_story_rules(void)
     mission_turn(&m, &c, DO_WATCH);
     CHECK(mission_duel_due(&m));
     mission_round(&m, &c, 1, 100);
+    memset(m.foe, 0, sizeof m.foe);                /* and the last of them */
+    mission_turn(&m, &c, DO_WATCH);
     CHECK(m.phase == MIS_WON);
 }
 
@@ -1491,7 +1522,7 @@ static uint8_t on_level(uint8_t sec)
 }
 
 /* What it is worth to run the crew yourself. */
-static void print_led(void)
+static void print_led(int only)
 {
     static const char *const how[3] = { "on their own", "asked to decide",
                                         "given plain orders" };
@@ -1502,6 +1533,9 @@ static void print_led(void)
 
     printf("\nWho runs the crew, on level, SEC 1 to 10\n");
     for (d = 0; d < DIFF_COUNT; ++d) {
+        if (only >= 0 && d != only) {
+            continue;
+        }
         for (lead = ALONE; lead <= LED; ++lead) {
             printf("%-15s %-19s", lead ? "" : diff[d], how[lead]);
             for (sec = 1; sec <= 10; ++sec) {
@@ -2835,10 +2869,19 @@ int main(int argc, char **argv)
     CHECK(winrate(3, 3, 5, 1, 0, 0) >= 72);
     CHECK(winrate(5, 5, 9, 1, 0, 0) >= 72);
 
+    /* All of it, or a part, 1 to 6. They can run side by side. */
     if (argc > 1 && !strcmp(argv[1], "--balance")) {
-        print_balance();
-        print_places();
-        print_led();
+        int part = argc > 2 ? atoi(argv[2]) : 0;
+
+        if (!part || part == 1) {
+            print_balance();
+        }
+        if (!part || part == 2) {
+            print_places();
+        }
+        if (!part || part > 2) {
+            print_led(part - 3);
+        }
     }
     if (failures) {
         printf("%d failures\n", failures);
