@@ -192,10 +192,7 @@ static void lay_prep(const Menu *m)
         step[n++] = i;
     }
     step[n++] = way_to(m, SCR_INTEL);
-    i = way_to(m, SCR_PACK);
-    if (i >= 0) {
-        step[n++] = i;
-    }
+    step[n++] = way_to(m, SCR_PACK);
     if (n < 5) {                             /* drawn even if it is too soon */
         step[n++] = next_of(m, 0, A_ROLL, 0, 0);
     }
@@ -248,6 +245,9 @@ void tiles_lay(HubApp *app, const Menu *m)
         break;
     case SCR_REPAIR:
         grid(app, m, L_SPARE, TOP + 9, 4, 34, A_REPAIR, 0, 0);
+        break;
+    case SCR_PACK:
+        grid(app, m, L_ITEM, TOP + 9, 4, 35, A_SOFTWARE, A_BUY_ITEM, 0);
         break;
     case SCR_PATCH:
         grid(app, m, L_ITEM, TOP, 4, 28, A_SOFTWARE, 0, 0);
@@ -687,7 +687,7 @@ static const char *place_name(const HubApp *app, int screen)
     case SCR_REPAIR:  return "REPAIR";
     case SCR_INTEL:   return "INTEL";
     case SCR_PREP:    return "PREP";
-    case SCR_PACK:    return "PACK";
+    case SCR_PACK:    return "CACHE";
     case SCR_PAYLOAD: return "PAYLOAD";
     case SCR_PHONE:   return "CALL";
     case SCR_MARKET:  return "MARKET";
@@ -712,6 +712,7 @@ static const char *word_for(const HubApp *app, const Row *r)
     case A_PLANT_AUTO: return "AUTORUN";
     case A_ROLL:       return "ROLL OUT";
     case A_DECK:       return "DECK";
+    case A_CATEGORY:   return "GUNS";
     default:
         snprintf(days, sizeof days, "BACK");
         return days;
@@ -834,7 +835,12 @@ static void draw_key(const HubApp *app, const Row *r, const Tile *t, int on)
     int ink = on ? C_BLACK : is_red(r) ? C_LRED
             : r->color == C_LGREEN ? C_LGREEN : C_WHITE;
     int icon = pic(app, r);
+    char why[INFO_COLS + 1];
 
+    if (r->act == A_CATEGORY && fits_job(&app->c, r, why, sizeof why)) {
+        icon = IC_STAR;
+        edge = C_YELLOW;
+    }
     if (on) {
         gfx_rect(t->x, t->y, t->w, t->h, C_YELLOW);
     } else {
@@ -1092,6 +1098,31 @@ static void draw_item(const HubApp *app, const Row *r, const Tile *t, int on)
             price(x + 14, t->y + 5, w - 17, can ? C_YELLOW : C_LRED, cost);
         }
         label(x + 2, t->y + 13, w - 4, on ? C_WHITE : C_LGREY, name);
+        return;
+    }
+    if (app->screen == SCR_PACK) {
+        char why[INFO_COLS + 1];
+
+        owned |= r->arg == ITEM_SPLICER && have > 0;     /* one will do */
+        hud_icon(x + 4, t->y + 3, icon, 1, color);
+        if (fits_job(c, r, why, sizeof why)) {
+            hud_icon(x + 14, t->y + 3, IC_STAR, 1, C_YELLOW);
+        }
+        if (owned) {
+            hud_icon(x + w - 12, t->y + 3, IC_CHECK, 1, C_LGREEN);
+        } else {
+            price(x + 23, t->y + 5, w - 25, can ? C_YELLOW : C_LRED, cost);
+        }
+        label(x + 2, t->y + 12, w - 4, on ? C_WHITE : C_LGREY, name);
+        if (owned) {
+            middle(x + 2, t->y + 27, w - 4, C_LGREEN, "OWNED");
+        } else if (have >= 0) {
+            char buf[12];
+
+            snprintf(buf, sizeof buf, "HAVE %d", have);
+            middle(x + 2, t->y + 27, w - 4,
+                   have ? C_LGREEN : on ? C_LGREY : C_LBLUE, buf);
+        }
         return;
     }
     if (t->h < 40) {                         /* at the garage */
@@ -1484,35 +1515,6 @@ static void page_prep(const HubApp *app, const Menu *m)
     read_rows(m, 1 + (c->job.story != 0), PANE_X, 129, WIDE, 143);
 }
 
-/* Who to bring or what to pack, and whether you have it. */
-static void draw_need(const Need *n, int x, int y, int w)
-{
-    static const struct { const char *what; uint8_t icon, color; } foe[] = {
-        { "GUN", IC_TURRET, C_ORANGE }, { "TURRET", IC_TURRET, C_ORANGE },
-        { "BOTS", IC_BOT, C_CYAN }, { "GUARDS", IC_GUARD, C_LRED },
-        { "CROWD", IC_GUARD, C_LRED }, { "ARMOR", IC_ARMOR, C_LGREY },
-        { "VAULT", IC_VAULT, C_YELLOW }, { "BOSS", IC_SKULL, C_LRED },
-        { "VIP", IC_RUNNER, C_YELLOW }, { "PAY", IC_CASH, C_YELLOW },
-        { "LONG", IC_CLOCK, C_LGREY }, { "KIT", IC_KIT, C_LGREY }
-    };
-    int i, k = (int)(sizeof foe / sizeof foe[0]) - 1;
-    int color = n->have == 1 ? C_LGREEN : n->have ? C_CYAN : C_ORANGE;
-
-    for (i = 0; i < k; ++i) {
-        if (!strcmp(foe[i].what, n->against)) {
-            break;
-        }
-    }
-    hud_box(x, y, w, 17, n->have == 1 ? C_GREEN : C_DGREY);
-    hud_icon(x + 4, y + 4, foe[i].icon, 1, foe[i].color);
-    gfx_rect(x + 14, y + 8, 4, 1, C_LBLUE);
-    ui_tiny(x + 21, y + 3, C_WHITE, "%s", n->what);
-    ui_tiny(x + 21, y + 10, color, "%s",
-            n->have == 1 ? "READY" : n->have ? "ON YOUR PHONE" : "YOU NEED IT");
-    hud_icon(x + w - 11, y + 4, n->have == 1 ? IC_CHECK
-             : n->have ? IC_DISH : IC_CROSS, 1, color);
-}
-
 static void page_intel(const HubApp *app, const Menu *m)
 {
     const Campaign *c = &app->c;
@@ -1536,15 +1538,15 @@ static void page_intel(const HubApp *app, const Menu *m)
     }
 }
 
-static void page_pack(const Menu *m)
+static void page_pack(const Campaign *c)
 {
-    int i;
-
-    for (i = 0; i < m->needs; ++i) {
-        draw_need(&m->need[i], PANE_X + i % 2 * 105, TOP + i / 2 * 19, 103);
-    }
-    if (!m->needs) {
-        ui_tiny(PANE_X, TOP + 4, C_LGREEN, "NOTHING SPECIAL.");
+    if (c->job.data >= 2) {
+        hud_icon(PANE_X, TOP - 1, IC_STAR, 1, C_YELLOW);
+        ui_tiny(PANE_X + 11, TOP, C_YELLOW, "EXTRA USEFUL ON THIS JOB");
+    } else {
+        ui_tiny(PANE_X, TOP, C_LGREY, c->job.intel & INTEL_DONE
+                ? "TOO LITTLE DATA TO SAY WHAT SUITS THE JOB."
+                : "A BACKDOOR SHOWS WHAT SUITS THE JOB.");
     }
 }
 
@@ -1726,7 +1728,7 @@ static void draw_page(const HubApp *app, const Menu *m, const Row *r)
     case SCR_BRIEF:  page_brief(app, m); break;
     case SCR_PREP:   page_prep(app, m); break;
     case SCR_INTEL:  page_intel(app, m); break;
-    case SCR_PACK:   page_pack(m); break;
+    case SCR_PACK:   page_pack(&app->c); break;
     case SCR_MERC:   page_merc(app); break;
     case SCR_RUNNER: page_runner(app, m); break;
     case SCR_DRIVER: page_driver(app); break;

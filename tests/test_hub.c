@@ -2008,6 +2008,72 @@ static void sweep(void)
     CHECK(!bad);
 }
 
+/* The cache: what a job calls for is starred and comes first, once there is
+ * the data to say so, and is bought on the spot. */
+static void test_cache(void)
+{
+    Campaign *c = &app.c;
+    int i, n, have, seen, starred = 0, all = 0, none = 0;
+    uint32_t cash;
+
+    roll_out(11);
+    c->nuyen = 5000;
+    CHECK(choose("THE CACHE") && app.screen == SCR_PACK);
+    CHECK(!hub_ui_stars(&app));                  /* nobody knows yet */
+    sweep();
+    CHECK(choose("EMP GRENADE"));
+    CHECK(c->items[ITEM_EMP] == 1 && c->nuyen == 5000 - 300);
+    key(UI_OK);
+    CHECK(c->items[ITEM_EMP] == 2 && app.screen == SCR_PACK);
+    CHECK(strstr(hub_ui_selected(&app), "EMP GRENADE"));
+    CHECK(saved_matches());
+    CHECK(choose("SERVO_LOCK") && c->deck.roms & (1 << ROM_SERVO_LOCK));
+    cash = c->nuyen;
+    key(UI_OK);                                  /* one is all there is */
+    CHECK(c->nuyen == cash);
+    c->nuyen = 10;
+    have = c->items[ITEM_FRAG];
+    CHECK(choose("THERMAL FRAG"));
+    CHECK(c->items[ITEM_FRAG] == have && c->nuyen == 10);
+
+    /* To the guns and back, and out to the plan. */
+    CHECK(choose("GUNS") && app.screen == SCR_GEAR && !app.kind);
+    key(UI_BACK);
+    CHECK(app.screen == SCR_PACK);
+    key(UI_BACK);
+    CHECK(app.screen == SCR_PREP);
+    press('m');
+    CHECK(choose("SHADOW-MARKET") && choose("WEAPONS"));
+    key(UI_BACK);
+    CHECK(app.screen == SCR_MARKET);
+
+    /* Some of it, not all of it, on every job there is. */
+    app.screen = SCR_PACK;
+    c->job.story = 0;
+    c->job.intel = INTEL_DONE;
+    for (i = 0; i < 2000; ++i) {
+        c->job.corp = (uint8_t)(i % CORP_COUNT);
+        c->job.sec = (uint8_t)(1 + i / 4 % 10);
+        c->job.seed = (uint16_t)(i * 211 + 1);
+        c->job.data = 1;
+        CHECK(!hub_ui_stars(&app));
+        c->job.data = 2;
+        app.cursor[SCR_PACK] = 0;
+        n = hub_ui_stars(&app);
+        seen = 0;
+        hub_ui_selected(&app);
+        do {
+            ++seen;
+            key(UI_RIGHT);
+        } while (app.cursor[SCR_PACK]);
+        none += !n;
+        starred += n;
+        all += seen - 3;                         /* less the three keys */
+        CHECK(n < seen - 3);
+    }
+    CHECK(!none && starred * 2 < all);
+}
+
 /* Every screen inside the frame fits its pane; the tabs and the squad list
  * get you around. */
 static void test_frame(void)
@@ -2567,6 +2633,7 @@ int main(int argc, char **argv)
         test_faces,
         test_garage,
         test_frame,
+        test_cache,
         test_bar_waits,
         test_bar_drivers,
         test_recovery,

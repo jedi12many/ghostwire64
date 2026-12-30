@@ -64,6 +64,9 @@ typedef struct {
     uint8_t seat;            /* SCR_MERC and SCR_PICK                       */
     uint8_t fixer;           /* SCR_FIXER and SCR_BRIEF                     */
     uint8_t deck_from;       /* SCR_LOADOUT and a deck pick go back there   */
+#ifndef GW_C64
+    uint8_t gear_from;       /* and SCR_GEAR there, if it was the cache     */
+#endif
 
     /* character creation */
     char handle[CAM_NAME_LEN];
@@ -133,6 +136,8 @@ void hub_ui_draw(HubApp *app);
 uint8_t hub_ui_clipped(HubApp *app);
 /* 1 when the page has something to read below something to choose. */
 uint8_t hub_ui_mixed(HubApp *app);
+/* How many of this page's picks are extra useful on the job in hand. */
+int hub_ui_stars(HubApp *app);
 uint8_t hub_ui_all_visible(HubApp *app);
 /* The text of the selected row, for tests. */
 const char *hub_ui_selected(HubApp *app);

@@ -866,9 +866,7 @@ static void build_prep(HubApp *app)
     }
     add(A_GO, SCR_INTEL, C_WHITE, "INTEL REPORT");
 #ifdef MIS_ICONS
-    if (c->job.data >= 2) {
-        add(A_GO, SCR_PACK, C_WHITE, "WHAT TO PACK");
-    }
+    add(A_GO, SCR_PACK, C_WHITE, "THE CACHE");
 #endif
     if (done && crew_count(c)) {
         add(A_ROLL, 0, C_LGREEN, "ROLL OUT");
@@ -886,7 +884,7 @@ static void build_prep(HubApp *app)
 #endif
     } else if (done) {
 #ifdef MIS_ICONS
-        info(C_LGREY, "CHECK THE INTEL, KIT UP UNDER SHOP AND CREW, THEN GO.");
+        info(C_LGREY, "CHECK THE INTEL, FILL THE CACHE, THEN GO.");
 #else
         info(C_MGREY, "CHECK THE INTEL. KIT UP AT");
         info(C_MGREY, "[M] AND [C]. ROLL OUT.");
@@ -1168,9 +1166,13 @@ static void build_intel(HubApp *app)
     if (call) {
         add(A_GO, SCR_PHONE, C_LGREEN, "CALL SOMEONE");
     }
+#ifdef MIS_ICONS
+    add(A_GO, SCR_PACK, C_WHITE, "THE CACHE");
+#else
     if (c->job.data >= 2 && (any || s->dark)) {
         add(A_GO, SCR_PACK, C_WHITE, "WHAT TO PACK");
     }
+#endif
     if (c->job.data >= BJ_MARKS) {
         if (c->job.payload) {
             add(A_GO, SCR_PAYLOAD, C_CYAN, "PAYLOAD: %s",
@@ -1183,6 +1185,136 @@ static void build_intel(HubApp *app)
     BACK();
 }
 
+#ifdef MIS_ICONS
+static int crowd_line(char *buf, int size, int n, const char *who)
+{
+    snprintf(buf, size, "%d %s%s IN THERE.", n, who, n == 1 ? "" : "S");
+    return 1;
+}
+
+/* Whether this would be extra useful on the job in hand, going by what the
+ * backdoor found, and why. */
+int fits_job(const Campaign *c, const Row *r, char *why, int size)
+{
+    const Site *s;
+    int bots;                            /* more of them than of guards     */
+
+    why[0] = 0;
+    if (!c->job.active || c->job.data < 2) {
+        return 0;
+    }
+    s = survey(c);
+    bots = s->machines > s->humans;
+    if (r->act == A_CATEGORY) {
+        snprintf(why, size, "SOME WEAR ARMOR %d.", s->armor);
+        return s->armor >= 2;
+    }
+    if (r->act == A_SOFTWARE) {
+        return (HUB_STOCK[r->arg].id == ROM_SERVO_LOCK) == bots &&
+               crowd_line(why, size, bots ? s->machines : s->humans,
+                          bots ? "BOT" : "GUARD");
+    }
+    if (r->act != A_BUY_ITEM) {
+        return 0;
+    }
+    switch (r->arg) {
+    case ITEM_EMP:
+        return bots && crowd_line(why, size, s->machines, "BOT");
+    case ITEM_FRAG:
+        return !bots && crowd_line(why, size, s->humans, "GUARD");
+    case ITEM_JAMMER:
+        return s->turrets && crowd_line(why, size, s->turrets, "TURRET");
+    case ITEM_BREACH_SPIKE:
+        snprintf(why, size, "THE VAULT IS AIR-GAPPED.");
+        return s->dark;
+    case ITEM_AP_ROUNDS:
+        if (s->turrets) {
+            return crowd_line(why, size, s->turrets, "TURRET");
+        }
+        snprintf(why, size, "SOME WEAR ARMOR %d.", s->armor);
+        return s->armor >= 2;
+    case ITEM_SHOCK_ROUNDS:
+        return bots && crowd_line(why, size, s->machines, "BOT");
+    case ITEM_FRAG_PACK:
+        snprintf(why, size, "THE GUARDS STAND IN GROUPS.");
+        return s->crowd;
+    case ITEM_TRAUMA_KIT:
+        snprintf(why, size, s->boss ? "THERE IS A HEAVY HITTER INSIDE."
+                                    : "IT WILL BE A LONG FIGHT.");
+        return s->boss || s->humans + s->machines >= 5;
+    case ITEM_CLOAK:
+        snprintf(why, size, "THERE IS A CAPTIVE TO WALK OUT.");
+        return s->captive;
+    default:
+        return 0;
+    }
+}
+
+/* The cache: all that can go along on a job, to buy on the spot. What suits
+ * this one comes first. */
+static void build_pack(HubApp *app, int selected)
+{
+    static const uint8_t tool[] = {
+        ITEM_EMP, ITEM_FRAG, ITEM_JAMMER, ITEM_RAM_BATTERY, ITEM_BREACH_SPIKE,
+        ITEM_SPLICER, ITEM_AP_ROUNDS, ITEM_SHOCK_ROUNDS, ITEM_FRAG_PACK,
+        ITEM_TRAUMA_KIT, ITEM_CLOAK
+    };
+    const Campaign *c = &app->c;
+    const Row *at;
+    char why[INFO_COLS + 1];
+    int i, pass;
+
+    set_title("THE CACHE");
+    for (pass = 1; pass >= 0; --pass) {
+        for (i = 0; i < HUB_SOFTWARE + (int)sizeof tool; ++i) {
+            Row r;
+
+            r.act = i < HUB_SOFTWARE ? A_SOFTWARE : A_BUY_ITEM;
+            r.arg = (uint8_t)(i < HUB_SOFTWARE ? i : tool[i - HUB_SOFTWARE]);
+            if (r.act == A_SOFTWARE
+                    ? HUB_STOCK[i].kind != SOFT_ROM ||
+                      (HUB_STOCK[i].id != ROM_SERVO_LOCK &&
+                       HUB_STOCK[i].id != ROM_OPTIC_GLITCH)
+                    : r.arg >= ITEM_AP_ROUNDS &&      /* nobody to use it */
+                      !campaign_has_specialty(
+                          c, (uint8_t)(r.arg - ITEM_AP_ROUNDS))) {
+                continue;
+            }
+            if (fits_job(c, &r, why, sizeof why) == pass) {
+                add(r.act, r.arg, C_WHITE, "%s", r.act == A_SOFTWARE
+                    ? HUB_STOCK[i].name : hub_item_name(r.arg));
+            }
+        }
+    }
+    BLANK();
+    add(A_GO, SCR_INTEL, C_WHITE, "READ THE INTEL");
+    add(A_CATEGORY, GEAR_WEAPON, C_WHITE, "GUNS");
+    BACK();
+
+    at = &menu.row[selected];
+    if (at->act == A_BUY_ITEM) {
+        info(C_WHITE, "%s", item_what[at->arg]);
+        info(c->items[at->arg] ? C_LGREEN : C_LGREY, "YOU HAVE %d.",
+             c->items[at->arg]);
+    } else if (at->act == A_SOFTWARE) {
+        info(C_WHITE, "%s", HUB_STOCK[at->arg].what);
+        if (hub_owns(c, at->arg)) {
+            info(C_LGREEN, "ON YOUR DECK.");
+        }
+    } else if (at->act == A_CATEGORY) {
+        for (i = 0, pass = 0; i < CAM_SQUAD_MAX; ++i) {
+            pass += c->squad[i].level &&
+                    PG_GEAR_TIER(c->squad[i].weapon) >= 3;
+        }
+        info(C_WHITE, "TIER 3 AND UP GET THROUGH ARMOR.");
+        info(pass ? C_LGREEN : C_LGREY, "%d OF YOUR CREW %s ONE.", pass,
+             pass == 1 ? "HAS" : "HAVE");
+    }
+    if (fits_job(c, at, why, sizeof why)) {
+        info(C_YELLOW, "%s", why);
+    }
+}
+#else
 static void build_pack(HubApp *app)
 {
     const Campaign *c = &app->c;
@@ -1219,15 +1351,12 @@ static void build_pack(HubApp *app)
         }
     }
     BLANK();
-#ifdef MIS_ICONS
-    add(A_GO, SCR_PATCH, C_WHITE, "PATCH'S STALL");
-    add(A_GO, SCR_MARKET, C_WHITE, "SHADOW-MARKET");
-#endif
     add(A_GO, SCR_PREP, C_LGREEN, "PREP THE CREW");
     BACK();
     info(C_MGREY, "QUICK-HACKS: PATCH'S STALL");
     info(C_MGREY, "THE REST: SHADOW-MARKET");
 }
+#endif
 
 static void build_shops(HubApp *app, int selected)
 {
@@ -2007,7 +2136,11 @@ static void build(HubApp *app)
         case SCR_BRIEF:    build_brief(app); break;
         case SCR_PREP:     build_prep(app); break;
         case SCR_INTEL:    build_intel(app); break;
+#ifdef MIS_ICONS
+        case SCR_PACK:     build_pack(app, sel); break;
+#else
         case SCR_PACK:     build_pack(app); break;
+#endif
         case SCR_KIT:      build_kit(app, sel); break;
         case SCR_DRIVER:   build_driver(app, sel); break;
         case SCR_CALLS:    build_calls(app, sel); break;
@@ -2258,7 +2391,12 @@ static void back(HubApp *app)
         { SCR_MERC, SCR_CREW }, { SCR_PICK, SCR_MERC },
         { SCR_DRIVER, SCR_CREW }, { SCR_RUNNER, SCR_CREW },
         { SCR_PREP, SCR_PHONE }, { SCR_INTEL, SCR_PREP },
-        { SCR_PACK, SCR_INTEL }, { SCR_PAYLOAD, SCR_PREP },
+#ifdef MIS_ICONS
+        { SCR_PACK, SCR_PREP },
+#else
+        { SCR_PACK, SCR_INTEL },
+#endif
+        { SCR_PAYLOAD, SCR_PREP },
         { SCR_CALLS, SCR_PHONE }, { SCR_WHEELS, SCR_PHONE },
         { SCR_MISSION, SCR_MISSION }
     };
@@ -2272,6 +2410,12 @@ static void back(HubApp *app)
         back_to(app, app->deck_from);
         return;
     }
+#ifdef MIS_ICONS
+    if (app->screen == SCR_GEAR && app->gear_from == SCR_PACK) {
+        back_to(app, SCR_PACK);
+        return;
+    }
+#endif
     if (app->prepping && (app->screen == SCR_CREW ||
                           app->screen == SCR_SHOPS)) {
         back_to(app, SCR_PREP);
@@ -2579,6 +2723,9 @@ static void activate(HubApp *app, const Row *r)
         break;
     case A_CATEGORY:
         app->kind = r->arg;
+#ifdef MIS_ICONS
+        app->gear_from = app->screen;
+#endif
         go(app, SCR_GEAR);
         app->cursor[SCR_GEAR] = 2;
         break;
@@ -3316,6 +3463,21 @@ uint8_t hub_ui_clipped(HubApp *app)
 #endif
     return menu.clipped;
 }
+
+#ifdef MIS_ICONS
+int hub_ui_stars(HubApp *app)
+{
+    char why[INFO_COLS + 1];
+    int i, n = 0;
+
+    build(app);
+    for (i = 0; i < menu.n; ++i) {
+        n += menu.row[i].act != A_CATEGORY &&
+             fits_job(&app->c, &menu.row[i], why, sizeof why);
+    }
+    return n;
+}
+#endif
 
 uint8_t hub_ui_mixed(HubApp *app)
 {

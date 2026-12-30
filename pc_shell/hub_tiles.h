@@ -118,6 +118,7 @@ int fixer_jobs(const Campaign *c, int fixer, int *story);
 const Site *survey(const Campaign *c);
 int tab_of(int screen);
 int row_icon(const HubApp *app, const Row *r);
+int fits_job(const Campaign *c, const Row *r, char *why, int size);
 
 /* --- from hub_tiles.c ----------------------------------------------------- */
 

@@ -162,8 +162,11 @@ to it.
 1. **Plant the backdoor.** A run of Backdoor Dash, or `AUTORUN.SH` does it for
    you. You get one go, and there is no rolling out without it.
 2. **Read the intel, then kit up.** The report shows what the dash got you, who
-   to bring and, further in, what to pack. Hire and equip under [C] and shop
-   under [M], then come back with [J] and pick **Roll out**.
+   to bring. **The Cache** has all that can go along: what you have of it, the
+   price, and Enter to buy one on the spot. From 50% of the dash, a star marks
+   what is extra useful on this job and the card says why. (On the C64 this is a
+   list of what would help, and you buy it under [M].) Hire and equip under [C],
+   then come back with [J] and pick **Roll out**.
 3. **Watch the job.** The crew fights on its own, one turn at a time, moving from
    cover to cover. Each room opens paused. Pick a target and upload a
    quick-hack to it, then run the clock. Or press O and give the orders
@@ -246,7 +249,7 @@ the floor of the screen to the roof, with a socket to walk into.
 | :--- | :--- | :--- |
 | Under 25% | The rooms, and the guards in each | +0 |
 | 25% | Bots and turrets, and who to bring | +1 |
-| 50% | The twist and what to pack; quick-hacks cost half RAM | +2 |
+| 50% | The twist and what would help (the stars in the cache); quick-hacks cost half RAM | +2 |
 | 75% | What is in the vault rack | +3 |
 | Their core | Install a payload | +5 |
 
