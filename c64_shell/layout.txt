@@ -1,106 +1,124 @@
-page 768
+page 3328
   _activate__hub_ui
 page 0
   _add_trace__mission
+  _campaign_scale_trace
+  _draw_gear__hub_tiles
+  _mission_round
+  _page_runner__hub_tiles
+page 13568
+  _adjust__hub_ui
+  _effect_at__mission_ui
+  _leaves__mission_ui
+  _scene_hurt
+page 0
+  _after_mission__hub_ui
+  _mission_ui_key
+page 13824
   _aim__mission_ui
   _apply_hack__mission
   _arrival__mission
   _bit_jumper_autorun
   _boot_banner__title
   _build_market__hub_ui
-page 13312
-  _adjust__hub_ui
-page 768
-  _after_mission__hub_ui
-  _mission_ui_key
-page 2560
+  _campaign_story_part_won
+page 7680
   _aim_at__mission
-  _back_to__hub_ui
-  _best_rig__mission
-  _draw_bolt__draw_pane
-  _field_choose
-  _go__hub_ui
-  _merc_target__mission
-  _note_prep__hub_ui
-  _rig_worth__mission
-page 13312
+  _foe_move__mission
+  _merc_shoot__mission
+page 8192
   _alley__tiles
   _scene_front
-page 3840
+page 2048
   _any_fit__mission_ui
   _fits__mission_ui
   _mission_hack_time
   _payload_can__mission
   _uploading_to__mission_ui
-page 12544
+page 8192
   _any_foe__mission
-  _flying__duel
-  _knack__campaign
-  _mission_ui_rig_name
-  _point_at__mission_ui
-  _ui_pips
-page 10496
+  _campaign_story_unlocked
+  _jump__duel
+  _no_hack__mission_ui
+  _play_turn__mission_ui
+page 11264
   _anyone_free__hub_ui
-  _bounce_velocity__bit_jumper_core
-  _build_title__hub_ui
-  _build_wheels__hub_ui
-  _draw_pin__hub_tiles
-  _drop__bit_jumper_core
-  _mission_ui_page_kind
+  _best_rig__mission
+  _field_refuge
+  _hurt_foe__mission
+  _merc_fire__mission
+  _merc_target__mission
   _open_slot__hub_ui
   _read_rows__hub_tiles
-page 2560
+  _rig_worth__mission
+  _set_lead__mission_ui
+page 4096
   _ask_for__mission_ui
-  _card__duel_draw
+  _body_sights__mission_card
   _start_on__mission_ui
-page 768
+page 11520
   _back__hub_ui
-  _campaign_has_specialty
-  _lay_prep__hub_tiles
-  _mission_best_move
-  _mission_reach
-page 10496
+  _draw_runner__draw_pane
+  _fx_hack__mission_draw
+  _mirror__duel64
+page 768
   _back_of__hub_tiles
-  _card_info__hub_tiles
+  _campaign_payroll_pct
+  _crew_count
   _face__hub_tiles
   _frame_of__hub_tiles
-  _who_is__hub_tiles
-page 0
+  _heading__mission_draw
+  _middle__hub_tiles
+page 7680
+  _back_to__hub_ui
+  _draw_fixer__hub_tiles
+  _go__hub_ui
+  _note_prep__hub_ui
+  _runner__portrait
+page 11520
   _badly_hurt__mission
-  _close_deck__mission_ui
+  _field_choose
   _field_holds
-  _field_toward
   _foes_at__mission
-  _fx_cloud__mission_draw
-  _hub_drop_job
-  _hub_next_track
   _lie_low__mission
   _merc_spot__mission
-page 10240
+page 13824
   _bank__bit_jumper_core
   _deck_resolved__mission_ui
   _finish__bit_jumper_core
-  _page_prep__hub_tiles
+  _mission_ui_begin
+  _pack_kit__mission
   _resolve__bit_jumper_core
-page 7680
+  _save_options__hub_ui
+page 5376
   _bar__duel64
   _draw_bars__duel64
 page 0
   _bar_cells
-page 13056
+page 13824
   _bar_sprites
-  _burst__mission
-  _shoot_rig__mission
-page 0
+  _campaign_rest
+  _crowd__mission
+  _first_down__mission
+  _flood__field
+  _fx_chip__mission_draw
+  _hub_drop_job
+  _hub_next_day
+  _move_to__mission
+page 1024
   _begin_turn__mission
-  _body_note__mission_card
-  _effect_at__mission_ui
-  _leaves__mission_ui
+  _box__scene
+  _build_title__hub_ui
+  _campaign_has_specialty
+  _chip__mission
+  _hurt_turret__mission
+  _mark__scene
+  _middle__mission_draw
   _netrunner_turn__mission
-  _scene_hurt
-page 14336
+page 1792
   _below__duel
-page 0
+  _keep_in__duel
+page 6400
   _below__procgen
   _fill_room__procgen
   _fill_unit__procgen
@@ -111,28 +129,25 @@ page 7680
   _bit_jumper_default_config
   _campaign_deck_config
   _campaign_ram
-  _place_icon__hub_ui
-  _place_name__hub_tiles
-  _runner__portrait
-page 12800
+  _strike__bit_jumper_core
+  _suite__tiles
+page 11520
   _bit_jumper_erect_firewall
-  _dispatch_ice__bit_jumper_core
-  _draw_trait__hub_tiles
-  _hub_accept
-  _hub_next_program
-  _mission_ui_begin
-  _mission_ui_haul_name
-  _pack_kit__mission
-page 13568
+  _give__mission_ui
+  _halted__duel_draw
+  _hub_next_track
+  _mission_order
+  _shock__duel
+page 10752
   _bit_jumper_head_start
   _bit_jumper_reach
-page 0
+page 13824
   _bit_jumper_init
   _build_track__bit_jumper_core
   _campaign_scout_mod
   _lay_high__bit_jumper_core
   _mission_backdoor_config
-page 2560
+page 1792
   _bit_jumper_update
   _check_walls__bit_jumper_core
   _count_progress__bit_jumper_core
@@ -144,34 +159,26 @@ page 2560
   _steer_jump__bit_jumper_core
   _update_daemons__bit_jumper_core
   _update_sysop__bit_jumper_core
-page 11008
+page 5120
   _bit_jumper_wall_height
-  _daemon_ready__bit_jumper_core
   _draw_wall__draw_pane
-  _next_seat__mission_ui
-  _open_vault__mission
-  _page_pack__hub_tiles
-  _price__hub_tiles
-  _unload_hauls__mission
-page 13312
+  _mission_next_room
+  _place__mission
+  _sid_audio_track_name
+page 3584
   _black__draw64
   _gfx_forget
-page 2560
+page 14080
   _blast__mission
-  _campaign_hire
-  _driver_info__hub_ui
-  _hired__campaign
-  _hub_hire_recruit
-  _mission_best_shot
-  _next_shot__mission_ui
-  _room_box__hub_tiles
-  _take_stash__mission
-page 5120
+  _burst__mission
+  _shoot_rig__mission
+  _unload_hauls__mission
+  _wait_days__hub_ui
+page 14080
   _block__draw64
   _hud_box
-  _lit_cell__mission_draw
   _target_marks__mission_draw
-page 0
+page 4096
   _body__portrait
   _box__portrait
   _crown__portrait
@@ -179,219 +186,230 @@ page 0
   _gfx_image
   _outline__portrait
   _put__portrait
-page 768
+page 14336
   _body_ground__mission_card
   _seen_from__mission_card
-page 11776
+page 7680
   _body_hack__mission_card
   _odds__mission_card
-page 10496
-  _body_shot__mission_card
-page 768
-  _body_sights__mission_card
-  _end_round__mission_ui
+page 7680
+  _body_note__mission_card
+  _card_runner__mission_card
+  _field_toward
   _lose_upload__mission
-  _own_caught__mission_ui
-  _rig_icon__mission_card
-  _shockwave__bit_jumper_core
-page 2560
+  _roof__tiles
+page 14336
+  _body_shot__mission_card
+page 10240
   _body_throw__mission_card
   _caught_lines__mission_card
-page 13312
+page 4608
   _bolt__duel64
-page 7680
+page 5632
   _booms__mission_ui
-  _check_ice__bit_jumper_core
-  _draw_runner__draw_pane
-  _pick_throw__mission_ui
-  _shot_ice__bit_jumper_core
-  _update_ice__bit_jumper_core
-page 2560
+  _build_wheels__hub_ui
+  _driver_info__hub_ui
+  _merc_decide__mission
+  _place_load__duel64
+  _worth_it__mission
+page 8192
+  _bounce_velocity__bit_jumper_core
+  _campaign_hire
+  _close_deck__mission_ui
+  _dispatch_ice__bit_jumper_core
+  _drop__bit_jumper_core
+  _end_drill__hub_ui
+  _hired__campaign
+  _more_rows__mission_ui
+page 8704
   _box__deaddrop
   _deaddrop_draw
-  _draw_person__hub_tiles
   _rain__deaddrop
-  _stars__hub_tiles
-page 15872
-  _box__scene
-  _safe_row__mission_ui
-page 2560
+page 11008
   _build__hub_ui
+  _put__hub_tiles
+  _roll__hub
+  _row_of_rest__hub_tiles
   _take_line__hub_ui
-page 6912
+  _tiles_hidden
+page 2816
   _build_brief__hub_ui
-page 10240
+page 11264
   _build_calls__hub_ui
   _build_pick__hub_ui
-  _chip__bit_jumper_core
-  _cut_back__mission
-page 0
+  _crash__dash64
+  _pay__hub
+page 4352
   _build_create__hub_ui
-page 0
+page 13824
   _build_crew__hub_ui
   _hub_gear_name
-page 3584
+page 9216
   _build_driver__hub_ui
-  _foe_bars__mission_card
-  _hub_trait_name
-page 5120
+  _draw_trait__hub_tiles
+  _gone__mission_ui
+page 2560
   _build_fixer__hub_ui
-page 768
+page 7680
   _build_garage__hub_ui
-  _campaign_fire
-  _campaign_install_mod
-  _campaign_new_wheel
-page 12800
+  _fires__scene
+  _fit_out__hub_ui
+page 2816
   _build_gear__hub_ui
   _build_kit__hub_ui
   _campaign_equip
-page 5120
+page 1792
   _build_intel__hub_ui
   _calls_for__hub_ui
   _on_call__hub_ui
-page 512
+page 256
   _build_loadout__hub_ui
+  _draw_bolt__draw_pane
+  _hub_trait_name
+  _mission_ui_rig_name
+  _rig_icon__mission_card
 page 7680
   _build_merc__hub_ui
-  _middle__mission_draw
-  _pay__hub
-page 2560
+  _stash_color__mission_draw
+page 4096
   _build_options__hub_ui
   _build_payload__hub_ui
   _campaign_call
   _campaign_call_driver
-  _shatter__bit_jumper_core
-page 13312
+  _turret_hp_for__mission
+page 3840
   _build_ordnance__hub_ui
-  _campaign_lay_up
-  _campaign_replace
-page 4864
+  _draw_shelf__hub_tiles
+page 4608
   _build_pack__hub_ui
-page 5120
+page 0
   _build_patch__hub_ui
-  _card_beaten__mission_card
-  _fires__scene
-  _fit_out__hub_ui
-  _stash_color__mission_draw
-page 7680
+  _driver_brief__hub_ui
+  _fair_invert__bit_jumper_core
+  _faster__mission_ui
+  _hub_give_rom
+page 13824
   _build_phone__hub_ui
+  _campaign_contacts
+  _campaign_drivers
   _fixer_jobs
+  _hub_offer
   _story_hint__hub_ui
-page 6400
+page 3072
   _build_prep__hub_ui
-page 12800
+page 7680
+  _build_progs__hub_ui
+  _build_rigs__hub_ui
+  _next_well__hub_ui
+page 5632
   _build_repair__hub_ui
   _build_replace__hub_ui
   _build_sell__hub_ui
-page 0
+page 7680
   _build_rick__hub_ui
   _driver_traits__hub_ui
   _flaw_for__hub
   _on_crew__hub
-page 13056
+page 14080
   _build_runner__hub_ui
-page 0
+page 13824
   _build_shops__hub_ui
-  _campaign_rest
   _draw_place__hub_tiles
-  _hub_next_day
-  _wait_days__hub_ui
-page 5120
+  _page_driver__hub_tiles
+page 4096
   _build_train__hub_ui
-page 5120
-  _calls__duel_draw
-  _hurt_foe__mission
   _remember_names__mission_ui
   _roll_below__mission
   _say__mission
   _tell_from__mission_ui
-page 3584
+page 7680
+  _calls__duel_draw
+  _end_crew_turn__mission_ui
+  _hurt_seat__mission
+  _mission_best_shot
+  _mission_close_turn
+  _seat_armor__mission
+  _shielded__mission
+page 14080
   _cam_key__mission_ui
-  _heading__mission_draw
-  _launch__bit_jumper_core
-  _run_program__duel
-page 2560
+  _tall__duel
+  _touches__duel
+page 11520
   _campaign_apply_hack
-  _campaign_scale_trace
-  _field_refuge
+  _draw_banked__draw_pane
+  _fail_text__draw_pane
+  _frag_burst__mission
   _mission_backdoor
-  _set_lead__mission_ui
-  _stash_rows__hub_ui
-  _upload__mission_ui
-page 5120
-  _campaign_contacts
-  _campaign_drivers
-  _campaign_story_unlocked
-  _draw_choice__hub_tiles
-  _draw_switch__hub_tiles
-  _hub_offer
-page 2560
+page 7680
   _campaign_contract_won
   _campaign_driver_gain
-  _campaign_stash_add
-  _campaign_story_part_won
-  _hub_give_rom
-  _mission_story_prize
+  _campaign_trust_won
+  _card_beaten__mission_card
+  _debug_rep__hub_ui
+  _hub_accept
+  _open_vault__mission
   _progress__mission
-  _take_gear__mission
-page 4096
+page 10240
   _campaign_cyber
-page 256
+page 7680
+  _campaign_fire
+  _campaign_install_mod
+  _campaign_new_wheel
+  _campaign_replace
+  _fx_slash__mission_draw
+  _mission_crack
+page 11264
+  _campaign_lay_up
+  _campaign_stash_add
+  _commas__title
+  _draw_plain__hub_ui
+  _draw_read__hub_ui
+  _remember__campaign
+  _take_gear__mission
+page 14080
   _campaign_load
   _load_game__hub_ui
   _sane__campaign
   _sane_driver__campaign
-page 7168
+page 1792
   _campaign_new
-  _draw_crowd__hub_tiles
+  _hub_ui_init
+  _load_options__hub_ui
   _start_game__hub_ui
-page 2816
+page 5632
   _campaign_node_dc
   _hack_mods__mission
   _keep_target__mission_ui
   _mission_hack_odds
   _standing__mission_ui
-page 15360
-  _campaign_payroll_pct
-  _catch_up__mission_ui
-  _crew_count
-  _finish_playback__mission_ui
-  _jump__duel
-page 7680
+page 11520
   _campaign_save
   _crc16__campaign
   _io_u32__campaign
   _save__hub_ui
   _summarize__hub_ui
   _walk__campaign
-page 256
-  _campaign_trust_won
-  _commas__title
-  _debug_rep__hub_ui
-  _draw_deck__hub_tiles
-  _page_driver__hub_tiles
-page 7936
+page 1280
   _can_hit__mission_ui
-  _in_sight__mission_ui
-  _merc_turn__mission
-  _mission_in_sight
-  _mission_shot
-  _mission_turn
-  _nth_standing__mission
-  _take_turn__mission_ui
-  _throw_emp__mission
-  _throw_frag__mission
-page 2304
   _cancel_uploads__mission
-  _end_room__mission
-  _go_look__mission
-  _patch_up__mission
-  _search_room__mission
-page 2816
+  _edge_index__hub_ui
+  _in_sight__mission_ui
+  _mission_in_sight
+  _mission_open_turn
+  _mission_shot
+  _score__mission_card
+page 0
   _car_at__scene
   _rigs__tiles
   _things__scene
-page 768
+page 4608
+  _card__duel_draw
+  _carve__bit_jumper_core
+  _room_box__hub_tiles
+  _shot_wall__bit_jumper_core
+  _turn_page__mission_ui
+  _wall_in_span__bit_jumper_core
+page 0
   _card_edge__mission_card
   _draw_frame__mission_draw
   _flashing__mission_card
@@ -399,426 +417,424 @@ page 768
   _mission_card_frame
   _mission_ui_draw
   _mix_pages__mission_draw
-page 10240
+page 14080
   _card_gear__hub_tiles
-page 5120
-  _card_job__hub_tiles
-page 10752
-  _card_job__mission_card
-page 12544
-  _card_name__hub_tiles
-  _ring__mission_draw
-  _shock__duel
-  _shot_wall__bit_jumper_core
-  _step_tab__mission_ui
-  _wall_in_span__bit_jumper_core
-page 9728
-  _card_runner__mission_card
-  _draw_rooms__hub_tiles
-  _score__mission_card
-page 10240
-  _card_seat__mission_card
 page 0
+  _card_info__hub_tiles
+  _keep_in_view__hub_ui
+  _list_top__hub_ui
+  _who_is__hub_tiles
+page 1792
+  _card_job__hub_tiles
+page 10240
+  _card_job__mission_card
+page 14592
+  _card_name__hub_tiles
+  _daemon_color
+  _daemon_ready__bit_jumper_core
+  _daemon_room__hub_ui
+  _garage__tiles
+page 4352
+  _card_rival__hub_tiles
+  _draw_dash__hub_tiles
+  _draw_rival__hub_tiles
+  _duel_draw_sysop
+page 2048
+  _card_seat__mission_card
+page 7680
   _card_site__hub_tiles
-  _frag_burst__mission
-  _fx_slash__mission_draw
-  _mirror__duel64
+  _gear_lines__mission_draw
+  _mission_story_prize
+  _open_training__hub_ui
+  _take_stash__mission
 page 9728
   _card_target__mission_card
   _hud_portrait
-page 5120
+page 4096
   _card_who__hub_tiles
-page 10496
+page 7680
   _carrier__title
   _draw_pc__title
-  _mark__scene
+  _mission_best_throw
+  _mission_can_throw
   _rain__title
+  _scatter__scene
+  _settle__duel
   _title_draw
-page 7680
-  _carve__bit_jumper_core
-  _give__mission_ui
-  _hiding_place__mission
-  _hotkey__hub_ui
-  _mission_open_turn
-  _mission_order
-  _nth_hiding_place__mission
-  _open_tab__hub_ui
-  _rand8__bit_jumper_core
-  _strike__bit_jumper_core
-page 5376
-  _chip__mission
-  _duel_key__mission_ui
+page 15104
+  _catch_up__mission_ui
+  _finish_playback__mission_ui
   _hall__tiles
-  _head_icon__mission_card
-  _head_target__mission_card
-  _speckle__portrait
+page 256
+  _check_ice__bit_jumper_core
+  _duel_key__mission_ui
+  _hub_hire_recruit
+  _mission_best_move
+  _mission_reach
+  _shot_ice__bit_jumper_core
   _toggle_autorun__mission_ui
-page 6400
+  _update_ice__bit_jumper_core
+page 2816
+  _chip__bit_jumper_core
+  _cut_back__mission
+  _draw_pin__hub_tiles
+  _face_keep
+  _flying__duel
+  _gauge__hub_tiles
+  _has_program__duel
+  _hub_next_program
+  _pick_program__duel
+  _shatter__bit_jumper_core
+  _spend__duel
+page 4352
   _choose__mission_ui
-page 5632
+page 1792
   _chrome_behind__portrait
   _chrome_front__portrait
   _chrome_top__portrait
   _hair_behind__portrait
   _headgear__portrait
-page 2560
+page 14080
   _commands__mission_draw
   _draw_tally__mission_draw
-page 14848
+page 256
   _compose__mission_draw
   _set__mission_draw
-page 7936
+page 7680
   _core_x__draw_pane
-  _draw_fuel__draw_pane
+  _draw_bus__draw_pane
+  _draw_daemons__draw_pane
   _draw_graticule__draw_pane
+  _draw_marks__draw_pane
   _draw_status__draw_pane
   _draw_trace__draw_pane
   _trace_y__draw_pane
-page 10240
+page 13824
   _corners__mission_draw
   _crowd_line__hub_ui
   _cycle_target__mission_ui
   _dot__mission_draw
   _draw_c64__title
   _draw_cam__draw_pane
-  _open_training__hub_ui
-page 2560
+page 7680
   _corpses__mission_draw
   _name_tags__mission_draw
   _person__mission_draw
   _stagger__mission_draw
-page 10240
-  _crash__dash64
-  _crowd__mission
-  _deck_alone__mission_ui
-  _first_down__mission
-  _flood__field
-  _fx_chip__mission_draw
-  _hurt_turret__mission
-  _mission_ui_drill
-  _move_to__mission
-  _start_drill__hub_ui
-page 14592
+page 3584
   _cross__mission_draw
-  _keep_in__duel
-page 5120
+page 2816
   _dash64_eye
   _draw_core__draw_pane
-page 5120
+  _tiles_kit
+page 4864
   _dash64_figures
   _put__dash64
   _trimmings__dash64
-page 6400
+page 3840
   _debug_win__hub_ui
-page 0
+page 11776
+  _deck_alone__mission_ui
+  _end_round__mission_ui
+  _hiding_place__mission
+  _mission_ui_drill
+  _next_shot__mission_ui
+  _nth_hiding_place__mission
+  _pick_throw__mission_ui
+  _start_drill__hub_ui
+page 14080
   _deck_frame__mission_ui
-  _part__duel
-page 6400
+  _duel_tick__mission_ui
+page 15104
   _deck_tick__mission_ui
-page 13312
+page 4096
   _doors__scene
   _doors__tiles
-  _info_cyber__hub_ui
+  _end_room__mission
+  _floor_of__scene
+  _go_look__mission
   _lay_one__scene
-  _scatter__scene
-page 7680
-  _draw_banked__draw_pane
-  _fail_text__draw_pane
-  _merc_decide__mission
-  _open_deck__mission_ui
-  _seed_dice__bit_jumper_core
-  _worth_it__mission
-page 13568
-  _draw_bus__draw_pane
-  _draw_daemons__draw_pane
-  _draw_marks__draw_pane
-page 7680
+  _patch_up__mission
+  _search_room__mission
+page 11520
   _draw_cam__mission_draw
   _lit_floor__mission_draw
   _moves__scene
   _seat_ink__mission_draw
   _tile_fetch
-page 5632
+page 3072
   _draw_card__hub_tiles
-page 2560
+page 4608
+  _draw_choice__hub_tiles
+  _draw_worn__hub_tiles
+  _stat__hub_tiles
+page 7680
   _draw_cond__hub_tiles
   _draw_dossier__draw_pane
   _draw_glitch__draw_pane
   _draw_ice__draw_pane
-  _next_well__hub_ui
-page 4608
+  _stash_rows__hub_ui
+page 14080
+  _draw_crowd__hub_tiles
+  _label__hub_tiles
+  _page_pack__hub_tiles
+  _price__hub_tiles
+  _stand_up__mission
+page 2304
+  _draw_deck__hub_tiles
+  _draw_split__hub_tiles
+  _seg__hub_tiles
+page 2816
   _draw_dossier__mission_draw
-page 7680
-  _draw_fixer__hub_tiles
-  _end_crew_turn__mission_ui
-  _end_drill__hub_ui
-  _fx_hack__mission_draw
-  _mission_close_turn
-page 2560
-  _draw_gear__hub_tiles
-  _draw_vest__hub_tiles
-  _page_runner__hub_tiles
-page 10240
+page 1792
+  _draw_fuel__draw_pane
+page 2304
   _draw_gun__hub_tiles
-page 10240
+page 11520
   _draw_hack__draw_pane
   _draw_next__draw_pane
   _draw_pane
   _draw_sysop_meter__draw_pane
 page 4864
   _draw_item__hub_tiles
-page 10496
+page 0
   _draw_key__hub_tiles
   _word_for__hub_tiles
-page 12800
+page 12544
+  _draw_load__hub_tiles
   _draw_map__draw_pane
-  _draw_result__draw_pane
-  _driver_brief__hub_ui
-page 13312
-  _draw_map__mission_draw
-  _mission_crack
-page 2560
-  _draw_member__hub_tiles
-page 13312
-  _draw_page__hub_tiles
-  _office__tiles
-  _tab_of
-page 2560
-  _draw_plain__hub_ui
-  _draw_read__hub_ui
-  _floor_of__scene
-  _launch__duel
-  _suite__tiles
-page 12544
-  _draw_shelf__hub_tiles
-  _gear_lines__mission_draw
-  _mission_round
-  _more_rows__mission_ui
-page 13312
-  _draw_spare__hub_tiles
   _draw_ware__hub_tiles
+page 13568
+  _draw_map__mission_draw
+page 4352
+  _draw_member__hub_tiles
+page 256
+  _draw_page__hub_tiles
+  _draw_top__hub_tiles
+  _stash_count
+page 13824
+  _draw_person__hub_tiles
+  _grid__hub_tiles
+  _stars__hub_tiles
+page 9984
+  _draw_result__draw_pane
+  _draw_spare__hub_tiles
   _draw_warning__draw_pane
-  _fair_invert__bit_jumper_core
-  _faster__mission_ui
-  _turn_page__mission_ui
-page 10240
-  _draw_split__hub_tiles
-  _gauge__hub_tiles
-  _label__hub_tiles
-  _seg__hub_tiles
-page 12544
+page 8448
+  _draw_rooms__hub_tiles
+  _lay_prep__hub_tiles
+  _planted__hub_ui
+page 0
   _draw_strike__draw_pane
   _field_dist
   _field_sees
-page 10240
+page 7936
+  _draw_switch__hub_tiles
+  _fx_cloud__mission_draw
+  _open_deck__mission_ui
+  _seed_dice__bit_jumper_core
+page 3840
   _draw_tabs__hub_tiles
-  _draw_top__hub_tiles
-  _stash_count
-page 0
+  _tab_of
+page 7680
   _draw_tile__hub_tiles
-  _middle__hub_tiles
   _pane__hub_tiles
   _say_card__hub_tiles
   _tiles_draw
-page 12544
+page 10752
   _draw_van__mission_draw
   _mix_orders__mission_draw
-page 7680
-  _draw_worn__hub_tiles
-  _foe_move__mission
-  _stat__hub_tiles
-page 5376
+page 11264
+  _draw_vest__hub_tiles
+  _hub_buy_software
+page 4096
   _driver_name__hub
   _hub_driver
   _hub_recruit
   _recruit_name__hub
-page 3584
+page 11520
   _drops__duel64
   _duel64_bars
-  _duel64_place
-  _ink_for__duel64
-  _nudge__duel64
-  _sparks__duel64
-page 11264
   _duel64_figures
+  _nudge__duel64
+  _wanted_words__duel_draw
+page 15104
   _duel64_load
   _duel_draw
-page 768
+  _sparks__duel64
+page 2048
+  _duel64_place
+  _flash__duel64
+  _ink_for__duel64
+  _pick_pose__duel_draw
+page 3840
   _duel_config
   _duel_odds
   _mission_duel_odds
-page 7680
+page 11520
   _duel_init
   _mission_duel_config
   _mission_hack_config
   _open_duel__mission_ui
   _portrait_runner
-page 8704
+page 7936
   _duel_noise__mission_ui
-  _duel_tick__mission_ui
   _duel_update
   _duel_view_tick
-page 11008
+  _part__duel
+page 2048
   _duel_think
-page 14592
+page 10752
   _earn__duel
-page 7936
-  _edge_index__hub_ui
-  _face_keep
-  _gone__mission_ui
-  _hurt_seat__mission
-  _seat_armor__mission
-  _shielded__mission
-page 13312
+page 11776
   _effect__mission_ui
   _hurt__mission_ui
   _seat_name__mission_ui
   _tell_next__mission_ui
   _tell_paced__mission_ui
-page 5376
+page 7680
   _enter_room__mission
-page 2560
+page 5376
   _face__duel
   _obey__duel
-page 10240
+page 11520
   _face__portrait
   _half_at__portrait
   _mouth__portrait
-page 5376
+page 10752
   _face_block__draw64
   _face_recall
   _head_seat__mission_card
-page 14848
+page 6656
   _field_cover
-  _garage__tiles
-page 0
+  _foot__duel_draw
+page 1792
   _field_load
   _hide_stash__mission
   _open_room__mission_ui
   _rig_room__mission
-page 11264
+page 10240
   _fill__mission
   _mission_caught
   _mission_spread
   _touched__mission
-page 2304
+page 7680
   _finish_turn__mission
   _foe_count__mission
   _give_ram__mission
   _medic_turn__mission
-  _seat_defense__mission
   _turncoat_turn__mission
-  _within__mission
-page 13824
+page 6656
   _first_foe__mission
   _lead_frame__mission_ui
   _mission_can_order
   _ready__mission
   _seat_up__mission
-page 2048
+page 6656
   _fit__garage
-page 11008
+page 14080
   _fits_job
   _hub_owns
-page 12800
+page 256
   _fixer_extras__portrait
   _fixer_figure__portrait
-page 10240
+page 1792
   _fixtures__mission_draw
   _lay__scene
   _uploads__mission_draw
-page 0
+page 3328
   _flames__mission_draw
-page 6144
-  _flash__duel64
-  _pick_pose__duel_draw
-  _wanted_words__duel_draw
-page 14336
+page 11008
   _fly__duel
-page 10496
+page 1792
+  _foe_bars__mission_card
+  _merc_turn__mission
+  _mission_turn
+  _nth_standing__mission
+  _take_turn__mission_ui
+  _throw_emp__mission
+  _throw_frag__mission
+page 11520
   _foe_turn__mission
   _pick_victim__mission
+  _seat_defense__mission
   _turret_turn__mission
-page 13312
-  _foot__duel_draw
-page 4864
+  _within__mission
+page 1792
   _forget__campaign
   _garage_draw
   _gear_at
   _gear_info__hub_ui
   _guards_up__mission
-  _halted__duel_draw
   _hash2__draw_pane
   _hub_buy_gear
   _hub_buy_item
-page 7680
+  _hub_buy_mod
+  _hub_call
+page 3840
   _frame__title
   _menu_box__title
   _pc_status__title
-page 13056
-  _framed__hub_ui
-  _tiles_tick
-page 2560
+page 11520
   _free_slot__mission
   _hack_ready__mission_ui
   _mission_can
   _mission_can_hack
   _mission_cost
-page 3328
+page 8192
   _fx_boom__mission_draw
-  _mission_best_throw
-  _mission_can_throw
-  _sid_audio_track_name
-  _stairs__tiles
-page 3584
+  _hotkey__hub_ui
+  _next_seat__mission_ui
+  _open_tab__hub_ui
+  _own_caught__mission_ui
+  _rand8__bit_jumper_core
+  _shockwave__bit_jumper_core
+  _step_tab__mission_ui
+page 256
   _fx_draw__mission_draw
-page 13056
+page 10240
   _fx_shot__mission_draw
   _line__mission_draw
-page 14848
+page 6400
   _gfx_layout
   _gfx_panel
   _hub_ui_border
   _hub_ui_draw
-page 2560
+page 11008
   _gfx_recall_rows
   _lit__duel64
-page 11776
+page 14080
   _go_ahead__mission_ui
   _lead_choose__mission_ui
-page 10240
+page 7680
   _go_inside__mission_ui
   _mission_scout
   _mission_start
-page 2816
+page 4096
   _goal__mission_ui
   _linger__mission_ui
   _mission_safe_waiting
   _van_frame__mission_ui
   _walk__mission_ui
 page 0
-  _grid__hub_tiles
-  _high_over__mission
-  _size_up__mission
-page 4096
   _guarding__duel
   _spark__duel_draw
   _strike__duel
-page 13056
+page 0
   _hair_front__portrait
-page 14848
-  _has_program__duel
-  _no_hack__mission_ui
-  _pick_program__duel
-  _settle__duel
-  _spend__duel
-page 13312
+page 14080
+  _head_icon__mission_card
+  _head_target__mission_card
+  _lab__tiles
+  _stairs__tiles
+page 11520
   _headline__title
   _horizon__title
   _skyline__title
-page 2560
-  _hub_buy_mod
-  _hub_call
+page 7936
+  _high_over__mission
+  _size_up__mission
+page 1024
   _hub_gear_price
   _hub_hire_driver
   _hub_install
@@ -829,53 +845,51 @@ page 2560
   _hub_upgrade_chassis
   _hud_tab_step
   _intel_twist__hub_ui
-page 10240
-  _hub_buy_software
-  _hub_ui_init
-  _load_options__hub_ui
-page 2560
+  _intel_vault__hub_ui
+page 13824
   _hub_risk
   _mission_sysop
-  _planted__hub_ui
   _risk_info__hub_ui
   _seed_rng__procgen
   _sysop_line
-page 10240
+page 3072
   _hub_story_offer
-page 10240
+page 7680
   _hub_ui_key
-page 15872
+page 10240
   _hub_ui_tick
   _mission_ui_frame
-page 0
+page 10752
   _hud_bar
-page 7680
+page 8192
   _hud_health_color
   _mission_card_draw
   _ui_bar
-  _ui_name
-page 2560
-  _intel_vault__hub_ui
-  _land__mission
-  _land_inversion__bit_jumper_core
-  _load_song__sid_audio
-  _map_site__mission
-  _mission_hack
-  _place_load__duel64
-  _remember__campaign
-page 6656
+page 2304
+  _info_cyber__hub_ui
+  _launch__duel
+  _mission_ui_page_kind
+  _run_program__duel
+  _speckle__portrait
+page 4096
   _job_line__hub_tiles
-page 3072
-  _keep_in_view__hub_ui
-  _list_top__hub_ui
-page 2560
+page 512
   _key_look__mission_card
   _key_widths__mission_card
   _mission_ui_keys
-page 13568
-  _lab__tiles
-  _roof__tiles
-page 7680
+page 11776
+  _knack__campaign
+  _launch__bit_jumper_core
+  _point_at__mission_ui
+  _safe_row__mission_ui
+page 11264
+  _land__mission
+  _land_inversion__bit_jumper_core
+  _ledger_finds__mission_draw
+  _load_song__sid_audio
+  _map_site__mission
+  _mission_hack
+page 15360
   _land_blow__duel
 page 0
   _lay_fixer__hub_tiles
@@ -884,145 +898,141 @@ page 0
   _same_job
   _sysop_info__hub_ui
   _tiles_step
-page 3840
+page 4096
   _lead_key__mission_ui
-page 2304
-  _lead_marks__mission_draw
-page 2816
-  _lead_rows__mission_ui
 page 0
+  _lead_marks__mission_draw
+  _lit_cell__mission_draw
+page 4096
+  _lead_rows__mission_ui
+page 5888
   _ledger_crew__mission_draw
-  _save_options__hub_ui
-page 13312
-  _ledger_finds__mission_draw
+page 4096
   _ledger_levels__mission_draw
-page 11520
-  _ledger_money__mission_draw
-page 5376
-  _ledger_prize__mission_draw
-page 2560
-  _ledger_vault__mission_draw
-  _page_intel__hub_tiles
-  _stand_up__mission
+  _mission_ui_haul_name
+  _spr_rect
 page 13824
+  _ledger_money__mission_draw
+page 11520
+  _ledger_prize__mission_draw
+page 1792
+  _ledger_vault__mission_draw
+  _page_prep__hub_tiles
+page 2048
   _lobby__tiles
-page 12544
+page 10240
   _log_line__card
   _ui_log
-  _ui_tiny_fit
-page 5120
+page 11520
   _look_round__mission_ui
   _mission_throws
   _would_catch__mission_ui
-page 7680
+page 7424
   _marks__portrait
   _trade_clothes__portrait
   _trade_gear__portrait
-page 768
+page 6400
   _meet__duel
   _step_bolts__duel
-page 10240
-  _merc_fire__mission
-  _merc_shoot__mission
-page 256
+page 4096
   _mission_card_keys
   _ui_part
-page 3072
-  _mission_next_room
-  _place__mission
-  _turret_hp_for__mission
-page 13568
+page 11776
   _mission_place_at
   _mission_room_name_at
-page 4864
+page 2304
   _mission_settle
-page 6400
+page 12800
   _mission_ui_commands
-page 5888
+page 10496
   _mission_ui_strip_at
   _ui_strip
-page 13568
+page 10752
   _nearer__mission_ui
-page 1792
+page 8704
   _next_handle__hub_ui
   _old_driver__campaign
   _old_story__campaign
   _patch__sid_audio
   _payload_fire__mission
   _reinforce__mission
+  _rig__hub_tiles
   _row_height__hub_ui
   _rows_height__hub_ui
-  _savefile_read
-page 13312
+page 6912
   _next_of__hub_tiles
-  _put__hub_tiles
-  _roll__hub
-  _row_of_rest__hub_tiles
-  _tiles_hidden
+  _ui_pips
   _way_to__hub_tiles
-page 14848
+page 7680
+  _office__tiles
+  _place_icon__hub_ui
+  _place_name__hub_tiles
+page 10752
   _oval__portrait
   _patch__draw64
-page 13824
+page 4352
   _pad_bit__main64
   _read_held__main64
   _read_keys__main64
-page 10240
+page 14080
   _page_brief__hub_tiles
 page 7680
   _page_fixer__hub_tiles
-page 5120
+page 7680
+  _page_intel__hub_tiles
+  _ring__mission_draw
+  _upload__mission_ui
+page 5632
   _page_merc__hub_tiles
-  _spr_rect
-page 12544
+page 1792
   _people__mission_draw
-page 2816
+page 2048
   _pic__hub_tiles
   _row_icon
   _ui_para
-page 12544
-  _play_turn__mission_ui
-page 2560
+page 14080
   _portrait_draw
-page 3072
+page 5376
   _press__main64
-page 14336
+page 11008
   _put__duel64
-page 2560
+  _ui_tiny_fit
+page 8960
+  _savefile_read
   _savefile_read_options
   _savefile_write
   _savefile_write_options
   _seal_out__mission
   _sid_audio_init
   _sid_audio_set_track
-page 256
+page 4096
   _scene_back
   _verdict__mission_draw
-page 12544
+page 10752
   _servers__tiles
-page 3584
+page 11520
   _step__duel
-page 2816
-  _step_spot__mission_ui
 page 10240
+  _step_spot__mission_ui
+page 11008
   _survey
-page 4096
-  _tall__duel
-  _touches__duel
-page 2560
+page 1792
   _tell__mission_ui
-page 5120
+page 256
   _tiles_lay
-page 13568
+page 10752
+  _tiles_tick
+page 12288
   _tiny_letter__card
   _ui_card
   _ui_loose
+  _ui_name
   _ui_tiny_wide
-page 10240
+page 14080
   _top_lines__mission_card
-page 256
+page 1792
   _van_key__mission_ui
-page 12544
+page 0
   _vault__tiles
-page 3584
+page 256
   _yard__tiles

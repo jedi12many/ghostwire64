@@ -10,7 +10,7 @@
 #include "card.h"
 #include "gfx.h"
 #include "hub.h"
-#include "hub_ui.h"
+#include "hub_tiles.h"
 #include "hud.h"
 #include "portrait.h"
 #ifdef GW_C64
@@ -167,7 +167,11 @@ void mission_card_frame(const MissionUi *u, const Campaign *c,
     gfx_mix(&lit, sizeof lit);
     gfx_mix(&done, sizeof done);
     if (gfx_panel(PN_BOTTOM)) {
-        ui_strip(c, u->seat_hp, lit, done);
+        if (u->drill) {
+            tiles_kit(c);
+        } else {
+            ui_strip(c, u->seat_hp, lit, done);
+        }
     }
     gfx_mix(u->log, sizeof u->log);
     if (gfx_panel(PN_LOG)) {

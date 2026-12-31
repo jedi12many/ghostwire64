@@ -47,14 +47,14 @@ static const char *runner_legs[3][8] = {
 #define BUS_Y    144
 #define BUS_IN   1           /* the marks stay in its row                   */
 #define COOL_Y   151
-#define AUTORUN_UP 16        /* clear of the line about the next mark       */
+#define AUTORUN_UP 16
 #else
 #define SNAP(v)  (v)
 #define FUEL_Y   130
 #define BUS_Y    141
 #define BUS_IN   0
 #define COOL_Y   150
-#define AUTORUN_UP 13
+#define AUTORUN_UP 20        /* clear of the line about the next mark       */
 #endif
 
 static void ptext(int x, int y, const char *s, int color)

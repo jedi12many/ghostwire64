@@ -489,6 +489,24 @@ static void figure(int who, const DuelView *v)
     }
 }
 
+void duel_draw_sysop(int x, int y, uint8_t style)
+{
+    const Look *l = &looks[style % DS_COUNT];
+    Body b;
+    int j;
+
+    b.dir = -1;
+    for (j = 0; j < J_COUNT; ++j) {
+        b.x[j] = x - PANE_X - pose[P_IDLE][j][0];
+        b.y[j] = y - PANE_Y - pose[P_IDLE][j][1];
+    }
+    limbs(&b, 0, 2, l->glow);
+    limbs(&b, 0, 0, l->dim);
+    sysop_body(&b, style, l, 0);
+    limbs(&b, 1, 2, l->glow);
+    limbs(&b, 1, 0, l->lit);
+}
+
 /* --- what is in the air --------------------------------------------------- */
 
 static void bolt(const DuelShot *s)

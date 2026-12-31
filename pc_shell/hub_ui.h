@@ -30,6 +30,8 @@ enum UiScreen {
     SCR_PAYLOAD,             /* what a full dash installs                  */
     SCR_RUNNER,              /* the netrunner's own page                   */
     SCR_TRAIN,               /* the two minigames on their own             */
+    SCR_RIGS,                /* any deck there is, to train with           */
+    SCR_PROGS,               /* and any program to go on it                */
 #ifdef MIS_ICONS
     SCR_REPLACE,             /* who could have a merc's seat instead        */
 #endif
@@ -81,7 +83,7 @@ typedef struct {
     /* training, which borrows c: Load and New Game fill it afresh */
     uint8_t training;        /* c is not a game, so it is never saved       */
     uint8_t loaner;          /* deck tier, or 0 for the saved game's own    */
-    uint8_t rival;           /* enum DuelStyle                              */
+    uint8_t own_deck;        /* which is this, or 0                         */
 
     /* options, kept beside the save */
     uint8_t title_style;     /* TITLE_*                                     */

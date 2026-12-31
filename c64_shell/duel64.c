@@ -292,6 +292,24 @@ void duel64_figures(const DuelView *v, const uint8_t *pose, uint8_t front)
     spr_show();
 }
 
+/* One of them on their own, on the first four sprites. */
+void duel_draw_sysop(int x, int y, uint8_t style)
+{
+    unsigned page = art_of(style);
+    uint8_t at[8], i;
+
+    reu_get(at, page, 8);                    /* the first pose is standing */
+    ++page;
+    for (i = 0; i < 4; ++i) {
+        if (at[i * 2 + 1]) {
+            spr_new(i, x + (int8_t)at[i * 2], y - at[i * 2 + 1], ink_of[style]);
+            spr_multi |= bit_of[i];
+            spr_key[i] = 0;
+            fetch(i, page, (uint8_t)(i << 6), 63);
+        }
+    }
+}
+
 /* --- the place ------------------------------------------------------------ */
 
 static uint8_t dirty[PLACE_ROWS];        /* rows with something over them   */

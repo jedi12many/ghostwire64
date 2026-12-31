@@ -1069,7 +1069,6 @@ void duel_config(DuelConfig *cfg, const BitJumperConfig *deck, uint8_t style,
                  uint8_t ram, uint8_t marks)
 {
     static const uint8_t version[4] = { 0, 2, 4, 7 };
-    static const uint8_t from_tier[3] = { 1, 2, 4 };
     static const uint8_t has[3] = { DU_HAS_SLAM, DU_HAS_SLIP, DU_HAS_DASH };
     static const uint8_t pace_rate[BJ_PACE_COUNT] = { 64, 58, 66, 68 };
     static const int8_t pace_wits[BJ_PACE_COUNT] = { 0, -2, 1, 2 };
@@ -1080,6 +1079,7 @@ void duel_config(DuelConfig *cfg, const BitJumperConfig *deck, uint8_t style,
     uint8_t sec = clamp(deck->sec_level, 1, 10);
     uint8_t pace = deck->pace < BJ_PACE_COUNT ? deck->pace : BJ_PACE_NORMAL;
     uint8_t i;
+    uint8_t room = tier >= 4 ? 3 : tier >= 2 ? 2 : 1;    /* as in a dash */
     uint16_t rate;
 
     memset(cfg, 0, sizeof *cfg);
@@ -1096,8 +1096,9 @@ void duel_config(DuelConfig *cfg, const BitJumperConfig *deck, uint8_t style,
                                                        : BJ_ATK_PULSE;
     cfg->shot = (uint8_t)(8 + deck->prog_tier);
     for (i = 0; i < 3; ++i) {
-        if (deck->daemon_slots[i] && tier >= from_tier[i]) {
+        if (deck->daemon_slots[i] && room) {
             cfg->kit |= has[i];
+            --room;
         }
     }
     if (deck->skill_flags & BJ_SKILL_CARRIER_STAB) {

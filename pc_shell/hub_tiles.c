@@ -9,6 +9,7 @@
 
 #include "card.h"
 #include "deaddrop.h"
+#include "duel_draw.h"
 #include "garage.h"
 #include "gfx.h"
 #include "hud.h"
@@ -33,7 +34,8 @@ enum {
     L_KEY,                   /* a small icon and a word                     */
     L_BIG,                   /* a larger one, over the word                 */
     L_FIXER, L_PIN, L_PLACE, L_SHELF, L_GEAR, L_SPARE, L_ITEM, L_SWITCH,
-    L_CHOICE, L_COND, L_PERSON, L_MEMBER, L_WORN, L_TRAIT
+    L_CHOICE, L_COND, L_PERSON, L_MEMBER, L_WORN, L_TRAIT,
+    L_DASH, L_RIVAL, L_LOAD
 };
 
 /* Side by side, k of n: in step on a PC, and on the C64 where a column of
@@ -376,6 +378,36 @@ void tiles_lay(HubApp *app, const Menu *m)
     case SCR_PREP:
         lay_prep(m);
         break;
+    case SCR_TRAIN:
+        put(0, L_DASH, PANE_X, TOP, WIDE, AT(26, 31));
+        for (i = 0; i < DS_COUNT; ++i) {
+            put(1 + i, L_RIVAL, AT_X(i, 5, 42), TOP + AT(28, 32),
+                AT_W(i, 5, 40), AT(48, 47));
+        }
+        put(next_of(m, 0, A_LEVEL, 0, 0), L_CHOICE, PANE_X, TOP + AT(78, 80),
+            103, AT(40, 39));
+        put(next_of(m, 0, A_PACE, 0, 0), L_CHOICE, AT_X(1, 2, 105),
+            TOP + AT(78, 80), 103, AT(40, 39));
+        break;
+    case SCR_RIGS:
+        put(0, L_COND, PANE_X, TOP, WIDE, AT(15, 8));
+        grid(app, m, L_GEAR, TOP + AT(17, 8), 3, AT(49, 55), A_RIG, 0, 0);
+        break;
+    case SCR_PROGS:
+        for (i = 0; i < m->n; ++i) {
+            j = m->row[i].arg;
+            if (m->row[i].act == A_ATTACK) {
+                put(i, L_LOAD, AT_X(j, 3, 70), TOP, AT_W(j, 3, 68),
+                    AT(26, 24));
+            } else if (m->row[i].act == A_DAEMON) {
+                put(i, L_SWITCH, AT_X(j, 3, 70), TOP + AT(28, 24),
+                    AT_W(j, 3, 68), AT(62, 63));
+            } else if (m->row[i].act == A_AUTORUN) {
+                put(i, L_LOAD, AT_X(j, 4, 52), TOP + AT(92, 96),
+                    AT_W(j, 4, 51), AT(26, 24));
+            }
+        }
+        break;
     default:
         break;
     }
@@ -484,11 +516,11 @@ int tiles_slot_hit(int x, int y)
     return -1;
 }
 
-int tiles_tab_hit(int x, int y)
+int tiles_tab_hit(int screen, int x, int y)
 {
     x -= PANE_X;
     return y >= TABS_Y && y < TABS_Y + TABS_H && x >= 0 && x < WIDE
-               ? x / TAB_W : -1;
+               ? x * tab_count(screen) / WIDE : -1;
 }
 
 int tiles_more_hit(const Menu *m, int x, int y)
@@ -707,6 +739,8 @@ static int pic(const HubApp *app, const Row *r)
     };
 
     switch (r->act) {
+    case A_DRILL:
+        return r->arg ? row_icon(app, r) : IC_CHIP;
     case A_SOFTWARE:
         return r->arg < sizeof soft ? soft[r->arg] : IC_CHIP;
     case A_INSTALL:
@@ -770,6 +804,7 @@ static const char *word_for(const HubApp *app, const Row *r)
     case A_PLANT_AUTO: return "AUTORUN";
     case A_ROLL:       return "ROLL OUT";
     case A_DECK:       return "DECK";
+    case A_TRACK:      return r->text;
     case A_CATEGORY:   return "GUNS";
     default:
         snprintf(days, sizeof days, "BACK");
@@ -1120,20 +1155,39 @@ static void draw_cond(const HubApp *app, const Tile *t, int on)
     }
 }
 
+/* A deck to train with. */
+static uint8_t rig(const HubApp *app, const Row *r)
+{
+    return r->arg ? PG_GEAR(GEAR_DECK, r->arg, app->cond) : app->own_deck;
+}
+
 static void draw_ware(const HubApp *app, const Row *r, const Tile *t, int on)
 {
-    uint8_t gear = PG_GEAR(app->kind, r->arg, app->cond);
+    int free = r->act == A_RIG, in = free && r->arg == app->loaner;
+    uint8_t gear = free ? rig(app, r) : PG_GEAR(app->kind, r->arg, app->cond);
     uint32_t cost = hub_gear_price(gear);
     int big = t->w >= 98, can = app->c.nuyen >= cost;
     char buf[12];
 
-    back_of(t, on, C_DGREY);
+    back_of(t, on, in ? C_GREEN : C_DGREY);
 #ifndef GW_C64
     gfx_rect(t->x + 3, t->y + 36, t->w - 6, 1, on ? C_LBLUE : C_DGREY);
 #endif
     draw_gear(t->x + AT((t->w - (big ? 96 : 48)) / 2, 8),
               t->y + (big ? AT(3, 8) : AT(12, 16)), gear, big ? 2 : 1, on);
-    ui_tiny(t->x + AT(5, 8), t->y + 40, on ? C_WHITE : C_LGREY, "T%u", r->arg);
+    ui_tiny(t->x + AT(5, 8), t->y + 40, on ? C_WHITE : C_LGREY, "T%u",
+            PG_GEAR_TIER(gear));
+    if (free) {
+        if (in) {
+            ui_icon(t->x + t->w - AT(12, 15), t->y + AT(4, 8), IC_CHECK, 1,
+                    C_LGREEN);
+        }
+        if (in || !r->arg) {
+            ui_tiny(t->x + t->w - AT(27, 32), t->y + 40,
+                    in ? C_LGREEN : C_CYAN, r->arg ? "IN USE" : "YOURS");
+        }
+        return;
+    }
     snprintf(buf, sizeof buf, GLYPH_YEN "%lu", (unsigned long)cost);
     ui_tiny(t->x + t->w - AT(4, 8) - ui_tiny_wide(buf, 12), t->y + 40,
             can ? C_YELLOW : C_LRED, "%s", buf);
@@ -1343,7 +1397,8 @@ static void draw_choice(const HubApp *app, const Row *r, const Tile *t, int on)
     ui_icon(t->x + AT(5, 8), t->y + AT(5, 8), row_icon(app, r), 2,
             on ? C_WHITE : C_CYAN);
     ui_tiny(t->x + AT(27, 32), t->y + AT(6, 13), C_LGREY,
-            r->act == A_PROGRAM ? "ATTACK" : "MUSIC");
+            r->act == A_PROGRAM ? "ATTACK" : r->act == A_LEVEL ? "SECURITY"
+            : r->act == A_PACE ? "DIFFICULTY" : "MUSIC");
     ui_icon(t->x + t->w - AT(12, 15), t->y + AT(4, 8), IC_LOOP, 1, C_LBLUE);
     snprintf(buf, sizeof buf, "%s", from ? from : r->text);
     if (strchr(buf, '>')) {
@@ -1466,9 +1521,77 @@ static void draw_trait(const HubApp *app, const Row *r, const Tile *t, int on)
              r->text);
 }
 
+/* The dash: the bus, a pit in it and a firewall, and their core at the end. */
+static void draw_dash(const Row *r, const Tile *t, int on)
+{
+    int x = t->x + 144, y = t->y + AT(18, 23), i;
+
+    back_of(t, on, C_DGREY);
+    ui_icon(t->x + AT(6, 8), t->y + AT(5, 8), IC_CHIP, 2, on ? C_WHITE : C_CYAN);
+    ui_word(t->x + 32, t->y + AT(5, 8), r->text, on ? C_YELLOW : C_WHITE);
+    ui_tiny(t->x + 32, t->y + AT(16, 17), C_LGREY, "ALL THE WAY TO THE CORE");
+    gfx_rect(x, y, 24, AT(2, 1), C_LGREEN);
+    gfx_rect(x + 32, y, 16, AT(2, 1), C_LGREEN);
+    gfx_rect(x + AT(12, 8), y - AT(9, 15), AT(4, 8), AT(9, 16), C_ORANGE);
+    for (i = 0; i < 2; ++i) {
+        gfx_rect(x + 48, y - AT(16, 15) + i * AT(10, 8), 8, 8,
+                 i ? C_PURPLE : C_LRED);
+    }
+}
+
+/* A Sys-Op. */
+static void draw_rival(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    static const uint8_t shade[DS_COUNT] = {
+        C_ORANGE, C_LRED, C_LGREEN, C_YELLOW, C_WHITE
+    };
+    uint8_t who = (uint8_t)(r->arg - 1);
+    int color = shade[who];
+
+    back_of(t, on, AT(C_DGREY, color));
+#ifdef GW_C64                                /* the card has the figure */
+    ui_icon(t->x + 16, t->y + 8, row_icon(app, r), 2, color);
+#else
+    (void)app;
+    gfx_clip(t->x + 2, t->y + 2, t->w - 4, t->h - 13);
+    duel_draw_sysop(t->x + t->w / 2, t->y + 52, who);
+    gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);
+#endif
+    middle(t->x + 1, t->y + AT(40, 33), t->w - 2,
+           on ? AT(C_WHITE, rim) : color, r->text);
+}
+
+/* A program, and whether it is the one that is in. */
+static void draw_load(const HubApp *app, const Row *r, const Tile *t, int on)
+{
+    int in = r->color == C_LGREEN, x = t->x, w = t->w;
+    int color = in ? C_LGREEN : on ? C_WHITE : C_CYAN;
+
+#ifdef GW_C64
+    ground = on ? C_BLUE : C_BLACK;
+    gfx_rect(x, t->y, w + 1, t->h, ground);
+    gfx_rect(x, t->y, on ? w + 1 : w, 8, on ? C_YELLOW : C_DGREY);
+    ui_icon(x, t->y, pic(app, r), 1, on ? C_BLACK : color);
+    if (in) {
+        ui_icon(x + 32, t->y, IC_CHECK, 1, on ? C_BLACK : C_LGREEN);
+    }
+    middle(x + 1, t->y + 9, w - 2, on ? C_WHITE : C_LGREY, r->text);
+#else
+    back_of(t, on, in ? C_GREEN : C_DGREY);
+    ui_icon(x + (w - 8) / 2, t->y + 4, pic(app, r), 1, color);
+    if (in) {
+        ui_icon(x + w - 12, t->y + 4, IC_CHECK, 1, C_LGREEN);
+    }
+    middle(x + 2, t->y + 16, w - 4, on ? C_WHITE : C_LGREY, r->text);
+#endif
+}
+
 static void draw_tile(const HubApp *app, const Row *r, const Tile *t, int on)
 {
     switch (t->look) {
+    case L_DASH:   draw_dash(r, t, on); break;
+    case L_RIVAL:  draw_rival(app, r, t, on); break;
+    case L_LOAD:   draw_load(app, r, t, on); break;
     case L_FIXER:  draw_fixer(app, r, t, on); break;
     case L_PIN:    draw_pin(app, r, t, on); break;
     case L_PLACE:  draw_place(app, r, t, on); break;
@@ -2137,6 +2260,8 @@ static void card_gear(const HubApp *app, uint8_t gear, uint8_t now, int shop)
             if (kind != GEAR_DECK) {         /* they fill the card       */
                 say_card(y + AT(11, 8), C_LGREY, "HALF OF WHAT IT COSTS.");
             }
+        } else if (app->screen == SCR_RIGS) {
+            return;
         } else if (app->screen != SCR_PICK) {
             char buf[COLS + 1];
 
@@ -2329,6 +2454,23 @@ static void card_site(const Campaign *c)
     }
 }
 
+/* A Sys-Op to fight, and what there is to know. */
+static void card_rival(const Campaign *c, const Menu *m, const Row *r)
+{
+    int y = CARD_Y + AT(16, 8), sec = r->arg - 1 == DS_ARCHITECT
+                                          ? 10 : c->job.sec;
+
+    ui_word(IN_X, CARD_Y + AT(4, 0), r->text, C_YELLOW);
+    gfx_rect(IN_X, y, AT(46, 56), AT(49, 56), C_BLACK);
+    duel_draw_sysop(IN_X + AT(23, 28), y + AT(48, 47), (uint8_t)(r->arg - 1));
+    ui_tiny(BY_X, y + AT(2, 1), C_LGREY, "SECURITY");
+    ui_text(BY_X, y + AT(10, 8), C_WHITE, "%d", sec);
+    ui_tiny(BY_X, y + AT(26, 25), C_LGREY, "FIRST");
+    ui_tiny(BY_X, y + AT(33, 33), C_LGREY, "TO %d", MIS_ROUNDS);
+    y += AT(52, 57);
+    card_info(m, y);
+}
+
 static void draw_card(const HubApp *app, const Menu *m, const Row *r)
 {
     const Campaign *c = &app->c;
@@ -2348,6 +2490,14 @@ static void draw_card(const HubApp *app, const Menu *m, const Row *r)
     if (r->act == A_BUY_GEAR) {
         card_gear(app, PG_GEAR(app->kind, r->arg, app->cond),
                   app->kind == GEAR_DECK ? c->deck.gear : 0, 1);
+        return;
+    }
+    if (r->act == A_RIG) {
+        card_gear(app, rig(app, r), c->deck.gear, 0);
+        return;
+    }
+    if (r->act == A_DRILL && r->arg) {
+        card_rival(c, m, r);
         return;
     }
     if (r->act == A_SELL) {
@@ -2391,6 +2541,8 @@ static void draw_card(const HubApp *app, const Menu *m, const Row *r)
                         r->arg == SCR_RICK && r->text[0] < 'A' ? "AN OPEN SEAT"
                       : r->act == A_PROGRAM ? "YOUR ATTACK"
                       : r->act == A_TRACK ? "YOUR MUSIC"
+                      : r->act == A_LEVEL ? "SECURITY"
+                      : r->act == A_PACE ? "DIFFICULTY"
                       : r->act == A_DAEMON ? daemon_name[r->arg % 3]
                       : r->text;
 
@@ -2410,6 +2562,14 @@ static void draw_top(const HubApp *app, const Menu *m)
 
     gfx_rect(0, 0, SCREEN_W, 16, C_BLUE);
     ui_word(0, 0, m->title, C_CYAN);
+    if (tab_count(app->screen) < HUD_TABS) {
+        ui_word(160, 0, "NOTHING HERE COUNTS", C_YELLOW);
+        ui_text(0, 8, C_WHITE, "%s", c->netrunner.handle);
+        ui_text(112, 8, C_LGREEN, "SEC%u", c->job.sec);
+        ui_text(160, 8, C_WHITE, "DECK T%u %s", campaign_deck_tier(c),
+                cond_name[PG_GEAR_COND(c->deck.gear)]);
+        return;
+    }
     ui_text(160, 0, C_WHITE, "DAY%u", c->day);
     ui_text(224, 0, hot ? C_LRED : C_YELLOW, "TRACE");
 #ifdef GW_C64
@@ -2447,23 +2607,65 @@ static void draw_tabs(const HubApp *app)
     static const char *const word[HUD_TABS] = {
         "JOB", "SHOP", "CREW", "PHONE"
     };
-    int i, open = tab_of(app->screen);
+    static const uint8_t drill_icon[3] = { IC_PLAY, IC_DECK, IC_CHIP };
+    static const char *const drill_word[3] = {
+        "MINIGAMES", "DECK", "PROGRAMS"
+    };
+    int i, open = tab_of(app->screen), n = tab_count(app->screen);
+    const uint8_t *icons = n < HUD_TABS ? drill_icon : icon;
+    const char *const *words = n < HUD_TABS ? drill_word : word;
 
-    for (i = 0; i < HUD_TABS; ++i) {
-        int x = AT_X(i, HUD_TABS, TAB_W), on = app->panel == i + 1;
-        int wide = AT_W(i, HUD_TABS, TAB_W - 1);
+    for (i = 0; i < n; ++i) {
+        int x = AT_X(i, n, n < HUD_TABS ? 70 : TAB_W), on = app->panel == i + 1;
+        int wide = AT_W(i, n, n < HUD_TABS ? 68 : TAB_W - 1);
         int ink = on ? C_BLACK : i == open ? AT(C_WHITE, C_BLACK)
                                            : AT(C_LGREY, C_MGREY);
-        int w = ui_tiny_wide(word[i], 9) + 11, in = x + (wide - w) / 2;
+        int w = ui_tiny_wide(words[i], 9) + 11, in = x + (wide - w) / 2;
 
         gfx_rect(x, TABS_Y, wide, TABS_H,
                  on ? C_YELLOW : i == open ? C_LBLUE : C_BLACK);
         if (!on && i != open) {
             hud_box(x, TABS_Y, wide, TABS_H, AT(C_DGREY, C_MGREY));
         }
-        hud_icon(in, TABS_Y + 2, icon[i], 1,
+        hud_icon(in, TABS_Y + 2, icons[i], 1,
                  i == open && !on ? AT(C_YELLOW, C_BLACK) : ink);
-        ui_loose(in + 12, TABS_Y + 4, ink, word[i]);
+        ui_loose(in + 12, TABS_Y + 4, ink, words[i]);
+    }
+}
+
+void tiles_kit(const Campaign *c)
+{
+    static const char *const shot[BJ_ATK_COUNT] = {
+        "PULSE SHOT", "PIERCE BEAM", "ARC WAVE"
+    };
+    static const uint8_t icon[3] = { IC_SKIP, IC_CLOCK, IC_MOVE };
+    int i, x, y, color;
+
+    mission_ui_strip_at(0, &x, &y);
+    ui_icon(x + AT(1, 0), y, IC_DECK, 2, C_CYAN);
+    ui_tiny(x + 19, y + 2, C_WHITE, "DECK T%u", campaign_deck_tier(c));
+    ui_tiny(x + 19, y + 9, C_MGREY, "%s", cond_name[PG_GEAR_COND(c->deck.gear)]);
+    mission_ui_strip_at(UI_SLOT_DRV, &x, &y);
+    ui_icon(x + AT(1, 0), y, IC_PLAY, 2, c->deck.autorun_tier ? C_ORANGE
+                                                               : C_DGREY);
+    ui_tiny(x + 19, y + 2, C_WHITE, "AUTORUN");
+    ui_tiny(x + 19, y + 9, C_MGREY, c->deck.autorun_tier ? "VERSION %u" : "NONE",
+            c->deck.autorun_tier);
+    mission_ui_strip_at(1, &x, &y);
+    ui_icon(x + AT(1, 0), y, IC_BOLT, 2, C_YELLOW);
+    ui_tiny(x + 19, y + 2, C_WHITE, "%s",
+            shot[c->deck.attack_program % BJ_ATK_COUNT]);
+    ui_tiny(x + 19, y + 9, C_MGREY, "YOUR SHOT");
+    for (i = 0; i < BJ_DMN_COUNT; ++i) {
+        color = daemon_color(c, i);
+        mission_ui_strip_at(2 + i, &x, &y);
+        ui_icon(x + AT(1, 0), y, icon[i], 2,
+                color == C_LGREEN ? C_LGREEN : C_DGREY);
+        ui_tiny(x + 19, y + 2, color == C_LGREEN ? C_WHITE : C_MGREY, "%s",
+                daemon_name[i]);
+        ui_tiny(x + 19, y + 9, color == C_YELLOW ? C_YELLOW : C_MGREY, "%s",
+                color == C_LGREEN ? "ON"
+                : color == C_YELLOW ? "NO ROOM" : "OFF");
     }
 }
 
@@ -2554,7 +2756,11 @@ int tiles_draw(const HubApp *app, const Menu *m, int sel)
     gfx_mix(sum, sizeof sum);
     gfx_mix(&marked, sizeof marked);
     if (gfx_panel(PN_BOTTOM)) {
-        ui_strip(c, hp, marked, 0);
+        if (tab_count(screen) < HUD_TABS) {
+            tiles_kit(c);
+        } else {
+            ui_strip(c, hp, marked, 0);
+        }
     }
     gfx_mix(app->log, sizeof app->log);
     if (gfx_panel(PN_LOG)) {

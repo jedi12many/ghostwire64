@@ -32,6 +32,9 @@ typedef struct {
 /* After duel_update(): start and age the sparks. */
 void duel_view_tick(DuelView *v);
 void duel_draw(const DuelView *v);
+/* The top of a Sys-Op, from the knees up at the most: the middle and the feet
+ * are at x, y on the screen. The C64 has all of them, on four sprites. */
+void duel_draw_sysop(int x, int y, uint8_t style);
 /* Which way on is at this height in the pane while it is stopped, or 0. */
 int duel_view_way(int y);
 

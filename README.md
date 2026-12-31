@@ -312,7 +312,8 @@ stands up to them: good, even or bad odds.
 Fire is Space, F or Enter. The shot and the last three use power, the thin bar.
 
 * **The deck is your fighter.** Its tier and condition are your health, the CPU
-  your damage, and the RAM on board your power. A daemon has to be loaded.
+  your damage, and the RAM on board your power. A daemon has to be loaded,
+  and a deck runs as many as in a dash: one on T1, two on T2 and T3, all from T4.
 * **The backdoor counts.** Each mark of data takes 5% off the Sys-Op's health.
 * **Between rounds** the crew holds the door for one to three turns, longer after
   a long round, so a slow win costs them blood.
@@ -325,10 +326,19 @@ sides run on one brain, which presses the same buttons as you.
 ### Training
 
 On the title screen: Backdoor Dash or a fight with any Sys-Op, with no job and no
-crew. Pick the Sys-Op, the security level, the difficulty and the deck: your own
-from the saved game, or a loaner of any tier with every daemon it can run and
-`AUTORUN.SH` V3. A fight goes straight from round to round. Nothing earned or
-lost there counts, and it never writes to your save.
+crew. It has three pages:
+
+* **Minigames**: the dash, the five Sys-Ops, the security level and the
+  difficulty.
+* **Deck**: a loaner of any tier in any condition, or your own from the saved
+  game.
+* **Programs**: any attack, daemon, `AUTORUN.SH` or tune, owned or not. What is
+  loaded stays loaded from deck to deck, as far as the deck has room for it.
+
+What you have set is along the bottom of the screen. Quick-hacks and payloads
+are not there, since neither minigame uses them. A fight goes straight from
+round to round. Nothing earned or lost there counts, and it never writes to your
+save.
 
 ### Payloads
 

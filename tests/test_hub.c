@@ -400,7 +400,7 @@ static void next_pick(void)
 {
     int list = app.screen == SCR_MISSION ? app.mission.view != MV_MENU
              : app.screen == SCR_TITLE || app.screen == SCR_CREATE ||
-               app.screen == SCR_OPTIONS || app.screen == SCR_TRAIN;
+               app.screen == SCR_OPTIONS;
 
     key(list ? UI_DOWN : UI_RIGHT);
 }
@@ -2499,14 +2499,14 @@ static size_t on_disk(uint8_t *buf, size_t cap)
 }
 
 /* A bout on the training page, to the end, with every round going one way. */
-static void bout(uint8_t winner)
+static void bout(int who, uint8_t winner)
 {
     MissionUi *u = &app.mission;
     int i;
 
-    CHECK(choose("FIGHT THE SYS-OP"));
+    CHECK(choose(DUEL_NAME[who]));
     CHECK(app.screen == SCR_MISSION && u->view == MV_DUEL && u->dv.card);
-    CHECK(du.cfg.style == app.rival);
+    CHECK(du.cfg.style == who);
     frames(3);
     tap(BJ_IN_FIRE);
     CHECK(!u->dv.card);
@@ -2523,16 +2523,33 @@ static void bout(uint8_t winner)
     CHECK(app.screen == SCR_TRAIN);
 }
 
+/* Whether a daemon would run, in a dash and in a fight alike. */
+static int kit_has(int which)
+{
+    BitJumperConfig cfg;
+    DuelConfig duel;
+    int dash;
+
+    campaign_deck_config(&app.c, &cfg, BJ_CTX_PRE_SCOUT, 3, 0);
+    bit_jumper_init(&cfg);
+    dash = bj.daemon_mask >> which & 1;
+    duel_config(&duel, &cfg, DS_HIVE, 20, 0);
+    CHECK((duel.kit >> which & 1) == dash);
+    return dash;
+}
+
 /* Training: both minigames, on a loaner and on your own deck, and nothing of
  * it finds its way into the saved game. */
 static void test_training(void)
 {
     static uint8_t before[CAM_SAVE_MAX + 64], after[CAM_SAVE_MAX + 64];
     static Campaign own;
+    static const uint8_t from_tier[3] = { 1, 2, 4 };
     MissionUi *u = &app.mission;
+    char buf[16];
     size_t n;
     uint16_t seed;
-    int i;
+    int i, j, on, tunes = 0;
 
     /* With no game to its name. */
     remove(SAVE);
@@ -2541,22 +2558,88 @@ static void test_training(void)
     CHECK(choose("TRAINING"));
     CHECK(app.screen == SCR_TRAIN && app.loaner == 1 && app.c.job.sec == 2);
     CHECK(!hub_ui_clipped(&app) && !hub_ui_mixed(&app));
-    for (i = 0; i < 7; ++i) {                  /* there is no deck of yours */
-        CHECK(choose("DECK "));
-        CHECK(app.loaner >= 1 && app.loaner <= 5 &&
-              campaign_deck_tier(&app.c) == app.loaner);
+    for (i = 0; i < 10; ++i) {
+        CHECK(choose("SECURITY") && !hub_ui_clipped(&app));
     }
-    while (app.loaner != 1) {
-        key(UI_LEFT);
+    for (i = 0; i < DIFF_COUNT; ++i) {
+        CHECK(choose("LEVEL <") && !hub_ui_clipped(&app));
+        CHECK(strchr(hub_ui_selected(&app), '>'));    /* all of it fits */
     }
-    key(UI_LEFT);
-    CHECK(app.loaner == 5);
-    CHECK(choose("SECURITY"));
-    CHECK(choose("DIFFICULTY"));
+    CHECK(app.c.job.sec == 2 && app.c.difficulty == DIFF_NORMAL);
+    CHECK(choose("SECURITY") && choose("LEVEL <"));
     CHECK(app.c.job.sec == 3 && app.c.difficulty == DIFF_HARD);
     CHECK(app.difficulty == DIFF_NORMAL);      /* a new game's is its own */
-    CHECK(choose("DECK "));
+
+    /* Every deck, in every condition. There is none of yours to have. */
+    key(UI_NEXT_TAB);
+    CHECK(app.screen == SCR_RIGS && !choose_quietly("YOUR OWN"));
+    for (i = 0; i < 15; ++i) {
+        if (i && i % 5 == 0) {
+            CHECK(choose("CONDITION"));
+        }
+        snprintf(buf, sizeof buf, "TIER %d", i % 5 + 1);
+        CHECK(choose(buf) && !hub_ui_clipped(&app));
+        CHECK(app.c.deck.gear == PG_GEAR(GEAR_DECK, i % 5 + 1, i / 5));
+        for (j = 0; j < 3; ++j) {              /* as many as it has room for */
+            on = i % 5 + 1 >= from_tier[j];
+            CHECK(kit_has(j) == on);
+        }
+    }
+    CHECK(choose("CONDITION"));                /* and mint again, in place */
+    CHECK(app.c.deck.gear == PG_GEAR(GEAR_DECK, 5, BJ_COND_MINT));
     CHECK(app.c.job.sec == 3 && app.c.difficulty == DIFF_HARD);
+
+    /* Every program, and they stay on from deck to deck. */
+    key(UI_NEXT_TAB);
+    CHECK(app.screen == SCR_PROGS);
+    CHECK(choose("ARC WAVE") && app.c.deck.attack_program == BJ_ATK_ARC);
+    CHECK(choose("PULSE") && app.c.deck.attack_program == BJ_ATK_PULSE);
+    CHECK(choose("PIERCE") && app.c.deck.attack_program == BJ_ATK_PIERCE);
+    CHECK(choose("NO AUTORUN") && app.c.deck.autorun_tier == 0);
+    CHECK(choose("AUTORUN V1") && app.c.deck.autorun_tier == 1);
+    CHECK(choose("AUTORUN V3") && app.c.deck.autorun_tier == 3);
+    CHECK(choose("AUTORUN V2") && app.c.deck.autorun_tier == 2);
+    CHECK(choose("GROUND") && !kit_has(0) && kit_has(1) && kit_has(2));
+    CHECK(choose("GROUND") && kit_has(0));
+    CHECK(choose("GROUND") && !hub_ui_clipped(&app));
+    for (i = 0; i < 40 && !strstr(hub_ui_selected(&app), "BACK"); ++i) {
+        CHECK(!hub_ui_clipped(&app));
+        next_pick();
+    }
+    for (i = 0; i < BJ_SID_COUNT; ++i) {       /* every tune comes round */
+        key(UI_LEFT);
+        key(UI_OK);
+        CHECK(!hub_ui_clipped(&app));
+        tunes |= 1 << app.c.deck.sid_track;
+        key(UI_RIGHT);
+    }
+    CHECK(tunes == (1 << BJ_SID_COUNT) - 1);
+    key(UI_PREV_TAB);
+    CHECK(app.screen == SCR_RIGS && choose("TIER 2"));
+    CHECK(!kit_has(0) && kit_has(1) && kit_has(2));      /* room for two */
+    CHECK(app.c.deck.attack_program == BJ_ATK_PIERCE &&
+          app.c.deck.autorun_tier == 2);
+
+    /* No way from here into a game that is not one. */
+    for (i = 0; i < 10; ++i) {
+        press("jmcp012345"[i]);
+        CHECK(app.screen >= SCR_TRAIN && app.screen <= SCR_PROGS);
+    }
+    for (i = 0; i < 6; ++i) {
+        key(UI_NEXT_TAB);
+        CHECK(app.screen >= SCR_TRAIN && app.screen <= SCR_PROGS);
+    }
+    for (i = 0; i < 40 * 25; ++i) {
+        if (i / 40 < 21 && i / 40 > 3) {       /* the tiles start games */
+            continue;
+        }
+        hub_ui_click(&app, i % 40 * 8 + 4, i / 40 * 8 + 4);
+        CHECK(app.screen >= SCR_TRAIN && app.screen <= SCR_PROGS);
+    }
+    for (i = 0; i < 4 && app.screen != SCR_TRAIN; ++i) {
+        key(UI_BACK);
+    }
+    CHECK(app.screen == SCR_TRAIN && app.c.job.sec == 3);
 
     /* The dash: backed out of, crashed, and left half way. */
     CHECK(choose("BACKDOOR DASH"));
@@ -2585,18 +2668,16 @@ static void test_training(void)
 
     /* Every Sys-Op, to a win and to a loss, straight from round to round. */
     for (i = 0; i < DS_COUNT; ++i) {
-        CHECK(app.rival == i);
-        CHECK(!hub_ui_clipped(&app));
-        bout(i & 1 ? DU_SYSOP : DU_YOU);
+        CHECK(choose_quietly(DUEL_NAME[i]) && !hub_ui_clipped(&app));
+        bout(i, i & 1 ? DU_SYSOP : DU_YOU);
         CHECK(strstr(app.log[HUB_LOG - 1], i & 1 ? "BEAT YOU, 2-0" : "YOU BEAT"));
         CHECK(!app.c.trace);
+        CHECK(!strcmp(hub_ui_selected(&app), DUEL_NAME[i]));
         frames(60);
-        CHECK(choose("SYS-OP      <"));
     }
-    CHECK(app.rival == DS_BULWARK);
 
     /* Leaving in the middle of one. */
-    CHECK(choose("FIGHT THE SYS-OP"));
+    CHECK(choose("BULWARK"));
     frames(3);
     key(UI_BACK);
     tap(BJ_IN_DOWN);
@@ -2632,8 +2713,21 @@ static void test_training(void)
     key(UI_OK);
     CHECK(app.screen == SCR_TRAIN);
     frames(60);
-    bout(DU_YOU);
+    bout(DS_HIVE, DU_YOU);
     frames(60);
+
+    /* A loaner and back: yours is as it was, with every program to try. */
+    CHECK(!kit_has(1));
+    key(UI_NEXT_TAB);
+    CHECK(choose("TIER 5") && kit_has(0) && kit_has(1) && kit_has(2));
+    CHECK(choose("YOUR OWN") && !hub_ui_clipped(&app));
+    CHECK(app.c.deck.gear == own.deck.gear && !app.loaner);
+    CHECK(app.c.netrunner.level == 3 && kit_has(0) && !kit_has(1));
+    CHECK(app.c.deck.autorun_tier == own.deck.autorun_tier);
+    key(UI_NEXT_TAB);
+    CHECK(choose("CLOCK") && kit_has(1));
+    key(UI_BACK);
+    CHECK(app.screen == SCR_TRAIN);
     CHECK(on_disk(after, sizeof after) == n && !memcmp(before, after, n));
     key(UI_BACK);
     CHECK(choose("LOAD GAME"));

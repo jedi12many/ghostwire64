@@ -84,7 +84,6 @@ static const char *trait_what[DRV_TRAITS] = {
 static const char *program_name[BJ_ATK_COUNT] = {
     "PULSE_SHOT", "PIERCE_BEAM", "ARC_WAVE"
 };
-#ifdef MIS_ICONS
 static const char *const daemon_what[BJ_DMN_COUNT] = {
     "BREAKS THE WALLS IN FRONT OF YOU, OR HITS A SYS-OP FROM THE AIR.",
     "SLOWS THE BUS IN THE DASH, OR A SYS-OP IN A FIGHT.",
@@ -93,7 +92,6 @@ static const char *const daemon_what[BJ_DMN_COUNT] = {
 static const char *const program_what[BJ_ATK_COUNT] = {
     "QUICK.", "GOES THROUGH, AND BREAKS WALLS.", "TALL: HARD TO JUMP."
 };
-#endif
 static const char *track_name[SID_TRACK_ALL] = {
     "NEON_DRIFT.SID", "BLACK_ICE.SID", "ZERO_COOL.SID", "GHOST_DUB.SID",
     "SFX ONLY", "HANDSHAKE_9600", "COBALT_WALK.SID"
@@ -386,6 +384,39 @@ static void sysop_info(const Campaign *c, const Offer *o)
 
 /* --- the screens ---------------------------------------------------------- */
 
+/* The pages of Training. They come one after another in the enum. */
+static int training_page(int screen)
+{
+    return screen >= SCR_TRAIN && screen <= SCR_PROGS;
+}
+
+/* How many daemons the deck can run at once. */
+static int daemon_room(const Campaign *c)
+{
+    int tier = campaign_deck_tier(c);
+
+    return tier >= 4 ? 3 : tier >= 2 ? 2 : 1;
+}
+
+/* How a daemon stands, as the colour for it: on, off, loaded with no room for
+ * it, or not there at all. */
+HUB_OWN int daemon_color(const Campaign *c, int which)
+{
+    int i, room = daemon_room(c);
+
+    if (!(c->deck.roms & (1u << (ROM_GROUND_SLAM + which)))) {
+        return C_MGREY;
+    }
+    if (!c->deck.daemon_slots[which]) {
+        return C_WHITE;
+    }
+    for (i = 0; i < which; ++i) {
+        room -= c->deck.daemon_slots[i] &&
+                (c->deck.roms & (1u << (ROM_GROUND_SLAM + i))) != 0;
+    }
+    return room > 0 ? C_LGREEN : C_YELLOW;
+}
+
 /* title.c draws this one; the rows are what the keys move through. */
 static void build_title(void)
 {
@@ -399,47 +430,138 @@ static void build_title(void)
 /* The two minigames with nothing round them. The set-up is all in app->c. */
 static void build_train(const HubApp *app, int selected)
 {
+    static const char *const odds[3] = { "GOOD ODDS", "EVEN ODDS", "BAD ODDS" };
+    static const uint8_t shade[3] = { C_LGREEN, C_YELLOW, C_LRED };
     const Campaign *c = &app->c;
     const Row *r;
+    int i;
 
     set_title("TRAINING");
     add(A_DRILL, 0, C_WHITE, "BACKDOOR DASH");
-    add(A_DRILL, 1, C_WHITE, "FIGHT THE SYS-OP");
-    BLANK();
-    add(A_RIVAL, 0, C_WHITE, "SYS-OP      < %s >", DUEL_NAME[app->rival]);
-    add(A_LEVEL, 0, C_WHITE, "SECURITY    < SEC %u >", c->job.sec);
-    if (app->loaner) {
-        add(A_LOANER, 0, C_WHITE, "DECK        < LOANER, TIER %u >",
-            app->loaner);
-    } else {
-        add(A_LOANER, 0, C_WHITE, "DECK        < YOUR OWN, TIER %u >",
-            campaign_deck_tier(c));
+    for (i = 0; i < DS_COUNT; ++i) {
+        add(A_DRILL, 1 + i, C_WHITE, "%s", DUEL_NAME[i]);
     }
-    add(A_PACE, 0, C_WHITE, "DIFFICULTY  < %s >",
-        difficulty_name[c->difficulty]);
-    BLANK();
+    add(A_LEVEL, 0, C_WHITE, "SECURITY <SEC %u>", c->job.sec);
+    add(A_PACE, 0, C_WHITE, "LEVEL <%s>", difficulty_name[c->difficulty]);
+#ifndef MIS_ICONS                            /* those are its tabs */
+    add(A_GO, SCR_RIGS, C_WHITE, "DECK");
+    add(A_GO, SCR_PROGS, C_WHITE, "PROGRAMS");
+#endif
     BACK();
 
     r = &menu.row[selected];
-    if (r->act == A_DRILL ? r->arg != 0 : r->act == A_RIVAL) {
-        static const char *const odds[3] = {
-            "GOOD ODDS", "EVEN ODDS", "BAD ODDS"
-        };
-        static const uint8_t shade[3] = { C_LGREEN, C_YELLOW, C_LRED };
-        uint8_t how = mission_duel_odds(c, (uint8_t)(1 + app->rival),
-                                        app->rival == DS_ARCHITECT
-                                            ? 10 : c->job.sec, 0);
-
-        info(C_WHITE, "%s: %s", DUEL_NAME[app->rival],
-             DUEL_HABIT[app->rival]);
-        info(shade[how], "%s FOR THIS DECK", odds[how]);
-        if (app->rival == DS_ARCHITECT) {
-            info(C_ORANGE, "ALWAYS FIGHTS AT SEC 10");
+    if (r->act == A_LEVEL) {
+        info(C_WHITE, "HOW GOOD THE SYSTEM AND ITS SYS-OP ARE.");
+        info(C_MGREY, "PRESS FOR THE NEXT.");
+        return;
+    }
+    if (r->act == A_PACE) {
+        info(C_WHITE, "HOW FAST THEY ARE, AS IN A NEW GAME.");
+        info(C_MGREY, "PRESS FOR THE NEXT.");
+        return;
+    }
+    if (r->act == A_DRILL && r->arg) {
+        i = mission_duel_odds(c, r->arg, r->arg - 1 == DS_ARCHITECT
+                                             ? 10 : c->job.sec, 0);
+        info(C_WHITE, "%s.", DUEL_HABIT[r->arg - 1]);
+        info(shade[i], "%s FOR THIS DECK", odds[i]);
+        if (r->arg - 1 == DS_ARCHITECT) {
+            info(C_ORANGE, "ALWAYS AT SEC 10");
         }
         return;
     }
-    info(C_WHITE, "RUN THE BUS TO THEIR CORE.");
+    if (r->act == A_DRILL) {
+        info(C_WHITE, "RUN THE BUS TO THEIR CORE.");
+    }
     info(C_MGREY, "NO JOB, NO CREW, AND NOTHING IS SAVED.");
+}
+
+/* Every deck there is. */
+static void build_rigs(const HubApp *app, int selected)
+{
+    int t;
+
+    set_title("TRAINING DECK");
+    add(A_CONDITION, 0, C_WHITE, "CONDITION <%s>", cond_name[app->cond]);
+    for (t = 1; t <= 5; ++t) {
+        add(A_RIG, t, t == app->loaner ? C_LGREEN : C_WHITE, "TIER %d %s", t,
+            hub_gear_name(PG_GEAR(GEAR_DECK, t, 0)));
+    }
+    if (app->own_deck) {
+        add(A_RIG, 0, app->loaner ? C_WHITE : C_LGREEN, "YOUR OWN DECK");
+    }
+    BACK();
+    if (menu.row[selected].act == A_CONDITION) {
+        info(C_WHITE, "FOR ALL OF THESE BUT YOUR OWN.");
+        info(C_MGREY, "PRESS FOR THE NEXT.");
+    } else if (menu.row[selected].act == A_BACK) {
+        info(C_MGREY, "NOTHING HERE COSTS OR COUNTS.");
+    }
+}
+
+/* And every program that does anything in a dash or a fight. */
+static void build_progs(const HubApp *app, int selected)
+{
+    static const char *const attack[BJ_ATK_COUNT] = {
+        "PULSE SHOT", "PIERCE BEAM", "ARC WAVE"
+    };
+    static const char *const runs[4] = {
+        "NOTHING TO PLAY FOR YOU.", "RUNS THE DASH TO 25%, FIGHTS BADLY.",
+        "RUNS THE DASH TO 50%, FIGHTS FAIR.",
+        "RUNS THE DASH TO 75%, FIGHTS WELL."
+    };
+    const Cyberdeck *d = &app->c.deck;
+    const Row *r;
+    char *tune;
+    int i;
+
+    set_title("TRAINING PROGRAMS");
+    for (i = 0; i < BJ_ATK_COUNT; ++i) {
+        add(A_ATTACK, i, i == d->attack_program ? C_LGREEN : C_WHITE, "%s",
+            attack[i]);
+    }
+    for (i = 0; i < BJ_DMN_COUNT; ++i) {
+        add(A_DAEMON, i, daemon_color(&app->c, i), "%s%s", daemon_name[i],
+            d->daemon_slots[i] ? " LOADED" : "");
+    }
+    for (i = 0; i < 4; ++i) {
+        add(A_AUTORUN, i, i == d->autorun_tier ? C_LGREEN : C_WHITE,
+            i ? "AUTORUN V%d" : "NO AUTORUN", i);
+    }
+    add(A_TRACK, 0, C_WHITE, "%s", track_name[d->sid_track]);
+    tune = menu.row[menu.n - 1].text;
+    while (*tune) {                          /* small letters have no _ */
+        if (*tune == '_') {
+            *tune = ' ';
+        }
+        ++tune;
+    }
+    BACK();
+
+    r = &menu.row[selected];
+    switch (r->act) {
+    case A_ATTACK:
+        info(C_WHITE, "YOUR SHOT IN BOTH. %s", program_what[r->arg]);
+        break;
+    case A_DAEMON:
+        info(C_WHITE, "%s", daemon_what[r->arg]);
+        if (r->color == C_YELLOW) {
+            info(C_ORANGE, "THIS DECK HAS NO ROOM FOR IT.");
+        } else {
+            info(C_MGREY, "PRESS TO LOAD OR UNLOAD.");
+        }
+        break;
+    case A_AUTORUN:
+        info(C_WHITE, "%s", runs[r->arg]);
+        break;
+    case A_TRACK:
+        info(C_WHITE, "PLAYS IN THE DASH AND IN A SYS-OP FIGHT.");
+        info(C_MGREY, "PRESS FOR THE NEXT.");
+        break;
+    default:
+        info(C_MGREY, "NOTHING HERE COSTS OR COUNTS.");
+        break;
+    }
 }
 
 static void build_options(HubApp *app, int selected)
@@ -1645,31 +1767,16 @@ static void build_loadout(HubApp *app, int selected)
 {
     static const char *button[BJ_DMN_COUNT] = { "DOWN ", "LEFT ", "RIGHT" };
     const Campaign *c = &app->c;
-    int tier = campaign_deck_tier(c);
-    int room = tier >= 4 ? 3 : tier >= 2 ? 2 : 1;
     int i;
 
     set_title("LOADOUT");
-    HEAD("  DAEMONS: DECK RUNS %d", room);
+    HEAD("  DAEMONS: DECK RUNS %d", daemon_room(c));
     for (i = 0; i < BJ_DMN_COUNT; ++i) {
-        const char *state = "NONE";
-        int color = C_MGREY;
+        int color = daemon_color(c, i);
 
-        if (c->deck.roms & (1u << (ROM_GROUND_SLAM + i))) {
-            if (!c->deck.daemon_slots[i]) {
-                state = "OFF";
-                color = C_WHITE;
-            } else if (room) {
-                state = "ON";
-                color = C_LGREEN;
-                --room;
-            } else {
-                state = "FULL";
-                color = C_YELLOW;
-            }
-        }
         add(A_DAEMON, i, color, "%-5s %-11s %s", button[i], daemon_name[i],
-            state);
+            color == C_LGREEN ? "ON" : color == C_WHITE ? "OFF"
+            : color == C_YELLOW ? "FULL" : "NONE");
     }
     BLANK();
     add(A_PROGRAM, 0, C_WHITE, "ATTACK <%s>",
@@ -2181,12 +2288,16 @@ static void build(HubApp *app)
         memset(&menu, 0, sizeof menu);
         menu.width = app->screen == SCR_CREATE ||
                      app->screen == SCR_OPTIONS ||
-                     app->screen == SCR_TRAIN ||
+#ifndef MIS_ICONS
+                     training_page(app->screen) ||
+#endif
                      app->screen == SCR_TITLE ? COLS : PANE_COLS;
         switch (app->screen) {
         case SCR_TITLE:    build_title(); break;
         case SCR_OPTIONS:  build_options(app, sel); break;
         case SCR_TRAIN:    build_train(app, sel); break;
+        case SCR_RIGS:     build_rigs(app, sel); break;
+        case SCR_PROGS:    build_progs(app, sel); break;
         case SCR_CREATE:   build_create(app, sel); break;
         case SCR_PHONE:    build_phone(app, sel); break;
         case SCR_FIXER:    build_fixer(app, sel); break;
@@ -2404,8 +2515,11 @@ static void note_prep(HubApp *app, int screen)
 static int framed(int screen)
 {
     return screen != SCR_TITLE && screen != SCR_CREATE &&
-           screen != SCR_OPTIONS && screen != SCR_TRAIN &&
-           screen != SCR_MISSION;
+           screen != SCR_OPTIONS && screen != SCR_MISSION
+#ifndef MIS_ICONS
+           && !training_page(screen)
+#endif
+           ;
 }
 
 static void go(HubApp *app, int screen)
@@ -2441,7 +2555,8 @@ static void back(HubApp *app)
     /* cc65 has no designated initializers, so the C64 needs pairs. */
     static const uint8_t parent[][2] = {
         { SCR_CREATE, SCR_TITLE }, { SCR_OPTIONS, SCR_TITLE },
-        { SCR_TRAIN, SCR_TITLE },
+        { SCR_TRAIN, SCR_TITLE }, { SCR_RIGS, SCR_TRAIN },
+        { SCR_PROGS, SCR_TRAIN },
         { SCR_FIXER, SCR_PHONE }, { SCR_BRIEF, SCR_FIXER },
         { SCR_SHOPS, SCR_PHONE }, { SCR_MARKET, SCR_SHOPS },
         { SCR_GARAGE, SCR_SHOPS }, { SCR_PATCH, SCR_SHOPS },
@@ -2495,31 +2610,42 @@ static void back(HubApp *app)
 
 /* --- training ------------------------------------------------------------- */
 
-/* A deck to train with: the saved game's, or a loaner with all it can hold.
- * A pace of DIFF_COUNT is whatever that game is played at. */
-static void fit_out(HubApp *app, uint8_t sec, uint8_t pace)
+/* A deck to train with. Tier 0 is the saved game's, set up as it is there. The
+ * first loaner after that has every program on it, and the ones after it keep
+ * what you make of them. Either way there is a copy of all of them to try. A
+ * pace of DIFF_COUNT is whatever that game is played at. */
+static void fit_out(HubApp *app, uint8_t tier, uint8_t sec, uint8_t pace)
 {
     Campaign *c = &app->c;
-    uint8_t i;
+    uint8_t i, own = !tier;
 
-    if (!app->loaner && savefile_read(app->save_path, c) != CAM_LOAD_OK) {
-        app->loaner = 1;
+    if (own && savefile_read(app->save_path, c) != CAM_LOAD_OK) {
+        tier = 1;
+        own = 0;
     }
-    if (pace == DIFF_COUNT) {
-        pace = app->loaner ? app->difficulty : c->difficulty;
-    }
-    if (app->loaner) {
-        campaign_new(c, app->handle, app->skill, pace, app->new_seed);
-        c->deck.gear = PG_GEAR(GEAR_DECK, app->loaner, BJ_COND_MINT);
-        c->deck.autorun_tier = 3;
-        for (i = 0; i < BJ_DMN_COUNT; ++i) {
-            c->deck.roms |= (uint16_t)(1u << (ROM_GROUND_SLAM + i));
-            c->deck.daemon_slots[i] = 1;
+    if (own) {
+        app->own_deck = c->deck.gear;
+        for (i = 0; i < BJ_DMN_COUNT; ++i) {     /* what is not there is off */
+            c->deck.daemon_slots[i] = c->deck.daemon_slots[i] &&
+                (c->deck.roms & (1u << (ROM_GROUND_SLAM + i))) != 0;
         }
+    } else if (!app->loaner) {
+        campaign_new(c, app->handle, app->skill, app->difficulty,
+                     app->new_seed);
+        c->deck.autorun_tier = 3;
+        memset(c->deck.daemon_slots, 1, sizeof c->deck.daemon_slots);
     }
+    if (!own) {
+        c->deck.gear = PG_GEAR(GEAR_DECK, tier, app->cond);
+    }
+    app->loaner = tier;
+    c->deck.roms = (uint16_t)((1u << ROM_END) - 2u);
+    c->programs = (1u << BJ_ATK_COUNT) - 1u;
     memset(&c->job, 0, sizeof c->job);
     c->job.sec = sec;
-    c->difficulty = pace;
+    if (pace < DIFF_COUNT) {
+        c->difficulty = pace;
+    }
 }
 
 static void open_training(HubApp *app)
@@ -2528,20 +2654,19 @@ static void open_training(HubApp *app)
 
     if (!app->training) {                /* to suit your own game, if any */
         app->training = 1;
-        app->loaner = !app->has_save;
-        app->rival = DS_BULWARK;
-        fit_out(app, 1, DIFF_COUNT);
+        app->own_deck = app->loaner = 0;
+        app->cond = BJ_COND_MINT;
+        fit_out(app, 0, 1, DIFF_COUNT);
         c->job.sec = (uint8_t)(2 * c->netrunner.level);
     }
     go(app, SCR_TRAIN);
 }
 
-static void start_drill(HubApp *app, uint8_t fight)
+static void start_drill(HubApp *app, uint8_t sysop)
 {
     /* A new run each time, not the one the save would give. */
     app->c.seed = (uint16_t)(app->c.seed + app->tick * 2u + 1u);
-    mission_ui_drill(&app->mission, &app->c,
-                     fight ? (uint8_t)(1 + app->rival) : 0);
+    mission_ui_drill(&app->mission, &app->c, sysop);
     app->mission.speed = app->speed;
     app->screen = SCR_MISSION;
 }
@@ -2550,6 +2675,7 @@ static void start_drill(HubApp *app, uint8_t fight)
 static void end_drill(HubApp *app)
 {
     const MissionUi *u = &app->mission;
+    const char *name;
 
     app->mission.done = 0;
     app->deaf = 40;                      /* still hammering the button */
@@ -2561,12 +2687,13 @@ static void end_drill(HubApp *app)
         }
         return;
     }
+    name = DUEL_NAME[(u->m.sysop + DS_COUNT - 1u) % DS_COUNT];
     if (u->m.rounds_won >= MIS_ROUNDS) {
-        say(app, "YOU BEAT %s, %u-%u.", DUEL_NAME[app->rival],
-            u->m.rounds_won, u->m.rounds_lost);
+        say(app, "YOU BEAT %s, %u-%u.", name, u->m.rounds_won,
+            u->m.rounds_lost);
     } else if (u->m.rounds_lost >= MIS_ROUNDS) {
-        say(app, "%s BEAT YOU, %u-%u.", DUEL_NAME[app->rival],
-            u->m.rounds_lost, u->m.rounds_won);
+        say(app, "%s BEAT YOU, %u-%u.", name, u->m.rounds_lost,
+            u->m.rounds_won);
     }
 }
 
@@ -2643,9 +2770,9 @@ static int adjust(HubApp *app, int act, int step)
         return 1;
     case A_CONDITION:
         app->cond = (uint8_t)((app->cond + 3 + step) % 3);
-        return 1;
-    case A_RIVAL:
-        app->rival = (uint8_t)((app->rival + DS_COUNT + step) % DS_COUNT);
+        if (app->screen == SCR_RIGS && app->loaner) {
+            fit_out(app, app->loaner, app->c.job.sec, app->c.difficulty);
+        }
         return 1;
     case A_LEVEL:
         app->c.job.sec = (uint8_t)((app->c.job.sec + 9 + step) % 10 + 1);
@@ -2653,13 +2780,6 @@ static int adjust(HubApp *app, int act, int step)
     case A_PACE:
         app->c.difficulty = (uint8_t)((app->c.difficulty + DIFF_COUNT +
                                        step) % DIFF_COUNT);
-        return 1;
-    case A_LOANER:
-        app->loaner = (uint8_t)((app->loaner + 6 + step) % 6);
-        if (!app->loaner && !app->has_save) {      /* no deck of your own */
-            app->loaner = (uint8_t)(step > 0 ? 1 : 5);
-        }
-        fit_out(app, app->c.job.sec, app->c.difficulty);
         return 1;
     case A_PROGRAM:
         hub_next_program(&app->c);
@@ -2711,6 +2831,15 @@ static void activate(HubApp *app, const Row *r)
         break;
     case A_DRILL:
         start_drill(app, r->arg);
+        break;
+    case A_RIG:
+        fit_out(app, r->arg, c->job.sec, c->difficulty);
+        break;
+    case A_ATTACK:
+        c->deck.attack_program = r->arg;
+        break;
+    case A_AUTORUN:
+        c->deck.autorun_tier = r->arg;
         break;
     case A_HANDLE:
         ++app->cursor[SCR_CREATE];
@@ -2820,6 +2949,10 @@ static void activate(HubApp *app, const Row *r)
         answer(app, hub_buy_software(c, r->arg), "PATCH BURNS IT TO A CART.");
         break;
     case A_DAEMON:
+        if (app->training) {                 /* it shows; no need to say it */
+            hub_toggle_daemon(c, r->arg);
+            break;
+        }
         answer(app, hub_toggle_daemon(c, r->arg), "LOADOUT CHANGED.");
         break;
     case A_RECRUIT:
@@ -2917,7 +3050,9 @@ static void activate(HubApp *app, const Row *r)
 static void open_slot(HubApp *app, int slot)
 {
     app->panel = 0;
-    if (slot == 0) {
+    if (training_page(app->screen)) {    /* it is what you train with */
+        go(app, slot ? SCR_PROGS : SCR_RIGS);
+    } else if (slot == 0) {
         go(app, SCR_RUNNER);
     } else if (slot == 5) {
         go(app, SCR_DRIVER);
@@ -2935,10 +3070,22 @@ static const uint8_t tab_screen[HUD_TABS] = {
     SCR_PREP, SCR_SHOPS, SCR_CREW, SCR_PHONE
 };
 
+/* How many tabs are over a screen: training has its own. */
+HUB_OWN int tab_count(int screen)
+{
+    return training_page(screen) ? 3 : HUD_TABS;
+}
+
 /* The tab this screen sits under, or -1. */
 HUB_OWN int tab_of(int screen)
 {
     switch (screen) {
+    case SCR_TRAIN:
+        return 0;
+    case SCR_RIGS:
+        return 1;
+    case SCR_PROGS:
+        return 2;
     case SCR_PREP: case SCR_INTEL: case SCR_PACK: case SCR_PAYLOAD:
         return 0;
     case SCR_SHOPS: case SCR_MARKET: case SCR_GEAR: case SCR_ORDNANCE:
@@ -2962,7 +3109,9 @@ HUB_OWN int tab_of(int screen)
 static void open_tab(HubApp *app, int tab)
 {
     app->panel = 0;
-    if (tab_screen[tab] == SCR_PHONE) {
+    if (training_page(app->screen)) {
+        go(app, SCR_TRAIN + tab);
+    } else if (tab_screen[tab] == SCR_PHONE) {
         back_to(app, SCR_PHONE);         /* where you left it */
     } else {
         go(app, tab_screen[tab]);
@@ -2982,7 +3131,7 @@ static void hotkey(HubApp *app, char ch)
         open_slot(app, ch - '0');
         return;
     }
-    for (i = 0; i < HUD_TABS; ++i) {
+    for (i = 0; i < HUD_TABS && !training_page(app->screen); ++i) {
         if (ch == tabs[i]) {
             open_tab(app, i);
             return;
@@ -3195,8 +3344,9 @@ void hub_ui_key(HubApp *app, int key, char ch)
             if (key == UI_DOWN) {
                 app->panel = 0;
             } else if (key != UI_UP) {
+                step = tab_count(app->screen);
                 app->panel = (uint8_t)((app->panel - 1 +
-                    (key == UI_LEFT ? HUD_TABS - 1 : 1)) % HUD_TABS + 1);
+                    (key == UI_LEFT ? step - 1 : 1)) % step + 1);
             }
 #else
             app->panel = hud_tab_step(app->panel, key);
@@ -3256,9 +3406,9 @@ void hub_ui_key(HubApp *app, int key, char ch)
             /* Off every tab, the shoulders start from the phone. */
             int tab = tab_of(app->screen);
 
-            tab = tab < 0 ? HUD_TABS - 1 : tab;
-            open_tab(app, (tab + (key == UI_PREV_TAB ? HUD_TABS - 1 : 1)) %
-                          HUD_TABS);
+            step = tab_count(app->screen);
+            tab = tab < 0 ? step - 1 : tab;
+            open_tab(app, (tab + (key == UI_PREV_TAB ? step - 1 : 1)) % step);
         }
         break;
     case UI_OK:
@@ -3312,7 +3462,7 @@ void hub_ui_key(HubApp *app, int key, char ch)
     case UI_DEBUG_CRED:
         if (!app->debug || app->screen == SCR_TITLE ||
             app->screen == SCR_CREATE || app->screen == SCR_OPTIONS ||
-            app->screen == SCR_TRAIN) {
+            training_page(app->screen)) {
             break;
         }
         if (key == UI_DEBUG_WIN) {
@@ -3510,8 +3660,8 @@ void hub_ui_click(HubApp *app, int x, int y)
             open_slot(app, tiles_slot_hit(x, y));
             return;
         }
-        if (tiles_tab_hit(x, y) >= 0) {
-            open_tab(app, tiles_tab_hit(x, y));
+        if (tiles_tab_hit(app->screen, x, y) >= 0) {
+            open_tab(app, tiles_tab_hit(app->screen, x, y));
             return;
         }
         build(app);
@@ -3662,6 +3812,10 @@ HUB_OWN int row_icon(const HubApp *app, const Row *r)
         IC_BOLT, IC_BOLT, IC_BOMB, IC_KIT, IC_ARMOR
     };
     static const uint8_t mod[4] = { IC_DISH, IC_CHIP, IC_ARMOR, IC_BOT };
+    static const uint8_t rival[DS_COUNT] = {
+        IC_ARMOR, IC_BOLT, IC_BOT, IC_JOBS, IC_SKULL
+    };
+    static const uint8_t shot[BJ_ATK_COUNT] = { IC_BOLT, IC_AIM, IC_CLOUD };
     const Campaign *c = &app->c;
 
     switch (r->act) {
@@ -3699,6 +3853,11 @@ HUB_OWN int row_icon(const HubApp *app, const Row *r)
         return strstr(HUB_STOCK[r->arg].name, ".SID") ? IC_NOTE
              : HUB_STOCK[r->arg].kind == SOFT_PROGRAM ? IC_BOLT : IC_CHIP;
     case A_DAEMON:    return IC_CHIP;
+    case A_DRILL:     return r->arg ? rival[r->arg - 1] : IC_CONSOLE;
+    case A_LEVEL:     return IC_LOCK;
+    case A_PACE:      return IC_SKULL;
+    case A_ATTACK:    return shot[r->arg];
+    case A_AUTORUN:   return r->arg ? IC_PLAY : IC_RUNNER;
     case A_PROGRAM:   return IC_BOLT;
     case A_TRACK:     return IC_NOTE;
     case A_RECRUIT:

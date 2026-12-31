@@ -49,8 +49,10 @@ enum {
     A_TRAIT,                 /* arg: driver trait, picked to read about it  */
     A_EQUIP,                 /* arg: stash slot                             */
     A_TRAIN,
-    A_DRILL,                 /* arg: 0 the dash, 1 the fight                */
-    A_RIVAL, A_LEVEL, A_LOANER, A_PACE
+    A_DRILL,                 /* arg: 0 the dash, or 1 + the Sys-Op          */
+    A_LEVEL, A_PACE,
+    A_RIG,                   /* arg: tier, or 0 for your own                */
+    A_ATTACK, A_AUTORUN      /* arg: BJ_ATK_*, version                      */
 #ifdef MIS_ICONS
     , A_STEP_IN              /* arg: hub_replace()'s who                    */
 #endif
@@ -123,7 +125,9 @@ int sysop_line(const Campaign *c, const Offer *o, uint8_t marks, char *buf,
 int fixer_jobs(const Campaign *c, int fixer, int *story);
 const Site *survey(const Campaign *c);
 int tab_of(int screen);
+int tab_count(int screen);
 int row_icon(const HubApp *app, const Row *r);
+int daemon_color(const Campaign *c, int which);
 int fits_job(const Campaign *c, const Row *r, char *why, int size);
 
 /* --- from hub_tiles.c ----------------------------------------------------- */
@@ -137,13 +141,15 @@ int tiles_step(const Menu *m, int from, int key);
 /* The pick, crew slot or tab at a point, or -1. */
 int tiles_hit(const Menu *m, int x, int y);
 int tiles_slot_hit(int x, int y);
-int tiles_tab_hit(int x, int y);
+int tiles_tab_hit(int screen, int x, int y);
 /* The first pick out of sight, if the arrow to it is at that point. */
 int tiles_more_hit(const Menu *m, int x, int y);
 /* 1 if any pick is out of sight; and if any has no place, is over the edge or
  * is on top of another. */
 int tiles_hidden(const Menu *m);
 int tiles_muddled(const Menu *m);
+/* The deck and what is on it, where the crew would be: for Training. */
+void tiles_kit(const Campaign *c);
 /* The whole screen. 1 if there were words that did not fit. */
 int tiles_draw(const HubApp *app, const Menu *m, int sel);
 #ifdef GW_C64

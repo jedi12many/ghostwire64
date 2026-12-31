@@ -187,7 +187,7 @@ static QUIET void next_pick(void)
 {
     int list = app.screen == SCR_MISSION ? app.mission.view != MV_MENU
              : app.screen == SCR_TITLE || app.screen == SCR_CREATE ||
-               app.screen == SCR_OPTIONS || app.screen == SCR_TRAIN;
+               app.screen == SCR_OPTIONS;
 
     key(list ? UI_DOWN : UI_RIGHT);
 }
@@ -465,9 +465,17 @@ QUIET int main(int argc, char **argv)
     }
     hub_ui_init(&app, SAVE, 77);
     choose("TRAINING");
+    for (i = 0; i < 36; ++i) {               /* its decks and programs */
+        key(i % 12 == 11 ? UI_NEXT_TAB : i % 3 == 2 ? UI_OK : UI_RIGHT);
+        if (app.screen == SCR_MISSION) {
+            key(UI_BACK);
+            frames(60);
+        }
+    }
+    hub_ui_init(&app, SAVE, 77);
+    choose("TRAINING");
     for (i = 0; i < 8 * DS_COUNT; ++i) {     /* the one that has to be quick */
-        choose("SYS-OP  ");
-        choose("FIGHT");
+        choose(DUEL_NAME[i % DS_COUNT]);
         duel();
     }
     hub_ui_init(&app, SAVE, 77);
