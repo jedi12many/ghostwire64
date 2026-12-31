@@ -8,6 +8,9 @@
 #include <stdint.h>
 
 #define DV_SPARKS 6
+#define DV_LONE   1
+#define DV_ENDS   2          /* and it would finish them, if you win it     */
+#define DV_FATAL  4          /* or you, if they do                          */
 
 enum DuelSpark { DK_NONE = 0, DK_HIT, DK_GUARD, DK_BREAK };
 
@@ -19,6 +22,9 @@ typedef struct {
     uint8_t drill;           /* training: there is no crew, and no job      */
     uint8_t autorun;         /* it is to have the next round as well        */
     uint8_t won, lost;       /* rounds                                      */
+#ifndef GW_C64
+    uint8_t lone;            /* DV_*: one round between ghosts, not three   */
+#endif
     uint8_t odds;            /* enum DuelOdds                               */
     uint8_t dry;             /* ticks left of the power bar flashing        */
     uint8_t shake;

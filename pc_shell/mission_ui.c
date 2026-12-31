@@ -107,6 +107,13 @@ void mission_ui_spot(const MissionUi *u, uint8_t who, int *x, int *y)
         *y = u->y[who];
         return;
     }
+#ifdef MIS_GHOSTS
+    if (who >= WHO_GHOST) {
+        *x = u->gx[who - WHO_GHOST];
+        *y = u->gy[who - WHO_GHOST];
+        return;
+    }
+#endif
     *x = SCENE_CELL_X(cell);
     *y = SCENE_CELL_Y(cell);
     if (who >= WHO_RIG && cell < FIELD_COLS * 4 && !(cell / FIELD_COLS % 3) &&
@@ -198,6 +205,12 @@ static void walk(MissionUi *u)
             --u->reel[i];
         }
     }
+#ifdef MIS_GHOSTS
+    for (i = 0; i < GHOST_COUNT; ++i) {      /* straight through the lot */
+        u->gx[i] = nearer(u->gx[i], SCENE_CELL_X(u->haunt[i]), 3);
+        u->gy[i] = nearer(u->gy[i], SCENE_CELL_Y(u->haunt[i]), 3);
+    }
+#endif
 }
 /* --- words ---------------------------------------------------------------- */
 
@@ -257,6 +270,13 @@ static void catch_up(MissionUi *u, const Campaign *c)
     u->turret_hp = u->m.turret_hp;
     u->vip_hp = u->m.vip_hp;
     u->stash_mark = u->m.stash_state;
+#ifdef MIS_GHOSTS
+    memcpy(u->haunt, u->m.haunt, sizeof u->haunt);
+    memcpy(u->signal, u->m.signal, sizeof u->signal);
+    if (!u->m.sysop) {
+        u->signal[GHOST_OP] = 0;
+    }
+#endif
     memcpy(u->at, u->m.at, sizeof u->at);
     memcpy(u->ground, u->m.ground, sizeof u->ground);
 }
@@ -406,6 +426,70 @@ static void gone(MissionUi *u, uint8_t kind, uint8_t cell)
         }
     }
 }
+
+#ifdef MIS_GHOSTS
+/* What one ghost has done to the other, or to the room. */
+static void tell_ghost(MissionUi *u, const MisEvent *e)
+{
+    uint8_t it = (uint8_t)(WHO_GHOST + !e->a);        /* who it was done to */
+    int x, y, x1, y1;
+
+    switch (e->type) {
+    case EV_DRIFT:
+        u->haunt[e->a] = e->v;
+        break;
+    case EV_GHOST:
+        mission_ui_spot(u, (uint8_t)(WHO_GHOST + e->a), &x, &y);
+        mission_ui_spot(u, it, &x1, &y1);
+        if (e->b == DO_JOLT) {
+            say(u, e->a ? "THE SYS-OP JOLTS YOU -%u"
+                        : "YOU JOLT THE SYS-OP -%u", e->v);
+            effect_at(u, FX_SHOT, x, y, x1, y1, e->a ? C_PURPLE : C_CYAN);
+            effect_at(u, FX_HACK, x1, y1, x1, y1, e->a ? C_LRED : C_CYAN);
+        } else if (e->b == DO_SNARE) {
+            say(u, e->a ? "THE SYS-OP HAS YOUR GHOST SNARED."
+                        : "THE SYS-OP IS SNARED FOR A TURN.");
+            effect_at(u, FX_RING, x1, y1, x1, y1, C_YELLOW);
+        } else {
+            say(u, e->a ? "THE SYS-OP THROWS YOU BACK -%u"
+                        : "YOU THROW THE SYS-OP BACK -%u", e->v);
+            effect_at(u, FX_RING, x, y, x, y, C_WHITE);
+        }
+        take_off(&u->signal[!e->a], e->v);
+        if (e->v) {
+            hurt(u, it, e->v);
+        }
+        if (e->a) {
+            flash(u, C_PURPLE);
+        }
+        sid_audio_sfx(e->b == DO_SHOVE ? SID_SFX_DASH : SID_SFX_GLITCH);
+        break;
+    case EV_UNDO:
+        say(u, e->v ? "THE SYS-OP CUTS YOUR HACK ON %s."
+                    : "THE SYS-OP GETS %s GOING AGAIN.",
+            foe_called(u, e->a));
+        effect(u, FX_HACK, who_target(e->a), who_target(e->a), C_PURPLE);
+        sid_audio_sfx(SID_SFX_GLITCH);
+        break;
+    case EV_TAMPER:
+        say(u, "THE SYS-OP SETS OFF THE %s!",
+            mission_ui_rig_name(u, RIG_KIND(u->ground[e->b])));
+        effect(u, FX_HACK, (uint8_t)(WHO_RIG + e->b),
+               (uint8_t)(WHO_RIG + e->b), C_PURPLE);
+        break;
+    case EV_DARE:
+        say(u, "THE SYS-OP WANTS A DUEL. TAKE IT?");
+        flash(u, C_PURPLE);
+        u->numb = 30;                        /* a yes has to be meant */
+        break;
+    default:
+        say(u, "YOU TURN THEM DOWN. -%u SIGNAL", e->v);
+        take_off(&u->signal[GHOST_YOU], e->v);
+        hurt(u, WHO_GHOST + GHOST_YOU, e->v);
+        break;
+    }
+}
+#endif
 
 /* One thing that happened: the line, the picture and the noise. */
 static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
@@ -656,6 +740,10 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         if (u->m.phase == MIS_COMBAT) {
             say(u, "NOW THE CREW HAS TO CLEAR THE ROOM.");
         }
+#ifdef MIS_GHOSTS
+        u->signal[GHOST_OP] = 0;
+        effect(u, FX_POP, WHO_GHOST + GHOST_OP, WHO_GHOST + GHOST_OP, C_WHITE);
+#endif
 #ifdef MIS_ICONS
         u->rooted = ROOTED_FRAMES;
 #endif
@@ -665,17 +753,45 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
     case EV_LOCKED_OUT:
         say(u, "LOCKED OUT! THE HACK HAS FAILED.");
         say(u, "NO SYSTEM, NO JOB. THE CREW PULLS OUT.");
+#ifdef MIS_GHOSTS
+        u->signal[GHOST_YOU] = 0;
+        effect(u, FX_POP, WHO_GHOST, WHO_GHOST, C_WHITE);
+#endif
         effect(u, FX_FAIL, WHO_CONSOLE, WHO_CONSOLE, C_LRED);
         flash(u, C_LRED);
         sid_audio_sfx(SID_SFX_GLITCH);
         break;
+#ifdef MIS_GHOSTS
+    case EV_DRIFT:
+    case EV_GHOST:
+    case EV_UNDO:
+    case EV_TAMPER:
+    case EV_DARE:
+    case EV_REFUSE:
+        tell_ghost(u, e);
+        break;
+    case EV_ROUND:
+        say(u, e->a ? "DUEL WON. SYS-OP -%u"
+                    : "DUEL LOST. YOU -%u", e->v);
+        take_off(&u->signal[e->a ? GHOST_OP : GHOST_YOU], e->v);
+        hurt(u, (uint8_t)(WHO_GHOST + (e->a ? GHOST_OP : GHOST_YOU)), e->v);
+        flash(u, e->a ? C_LGREEN : C_LRED);
+        break;
+#else
     case EV_ROUND:
         say(u, e->a ? "ROUND TO YOU. THE SYS-OP REBOOTS."
                     : "ROUND LOST. YOUR DECK REBOOTS.");
         say(u, "CREW HOLDS THE DOOR: %u TURN%s.", e->v,
             e->v > 1 ? "S" : "");
         break;
+#endif
     case EV_PHASE_TWO:
+#ifdef MIS_GHOSTS
+        u->signal[GHOST_OP] = u->m.signal[GHOST_OP];
+        u->haunt[GHOST_OP] = MIS_CONSOLE_CELL;
+        u->gx[GHOST_OP] = SCENE_CELL_X(MIS_CONSOLE_CELL);
+        u->gy[GHOST_OP] = SCENE_CELL_Y(MIS_CONSOLE_CELL);
+#endif
         say(u, "BLACK ICE ARCHITECT ON THE LINE: SEC 10");
         flash(u, C_PURPLE);
         break;
@@ -791,6 +907,11 @@ static uint8_t standing(const MissionUi *u, uint8_t target)
     if (target == MIS_TGT_TURRET) {
         return u->m.turret_hp != 0;
     }
+#ifdef MIS_GHOSTS
+    if (target == MIS_TGT_OP) {
+        return u->m.sysop != 0;
+    }
+#endif
     return target < MIS_FOES && u->m.foe[target].hp != 0;
 }
 
@@ -809,6 +930,12 @@ static void keep_target(MissionUi *u)
             return;
         }
     }
+#ifdef MIS_GHOSTS
+    if (u->m.sysop) {
+        u->target = MIS_TGT_OP;
+        u->chosen = NO_CHOICE;
+    }
+#endif
 }
 
 static void aim(MissionUi *u, uint8_t target)
@@ -820,14 +947,28 @@ static void aim(MissionUi *u, uint8_t target)
     }
 }
 
+#ifdef MIS_GHOSTS
+#define LAST_TARGET (MIS_TGT_TURRET + 1)     /* that is their ghost */
+#define NTH_TARGET(n) \
+    ((uint8_t)((n) > MIS_TGT_TURRET ? MIS_TGT_OP : (n)))
+#else
+#define LAST_TARGET MIS_TGT_TURRET
+#define NTH_TARGET(n) ((uint8_t)(n))
+#endif
+
 static void cycle_target(MissionUi *u, int step)
 {
     int i, t = u->target <= MIS_TGT_TURRET ? u->target : 0;
 
-    for (i = 0; i <= MIS_TGT_TURRET; ++i) {
-        t = (t + step + MIS_TGT_TURRET + 1) % (MIS_TGT_TURRET + 1);
-        if (standing(u, (uint8_t)t)) {
-            aim(u, (uint8_t)t);
+#ifdef MIS_GHOSTS
+    if (u->target == MIS_TGT_OP) {
+        t = LAST_TARGET;
+    }
+#endif
+    for (i = 0; i <= LAST_TARGET; ++i) {
+        t = (t + step + LAST_TARGET + 1) % (LAST_TARGET + 1);
+        if (standing(u, NTH_TARGET(t))) {
+            aim(u, NTH_TARGET(t));
             return;
         }
     }
@@ -896,6 +1037,45 @@ static const char *no_hack(const MissionUi *u)
     return u->m.foe[u->target].is_tech ? "NO SERVO_LOCK ROM"
                                        : "NO OPTIC_GLITCH ROM";
 }
+
+#ifdef MIS_GHOSTS
+/* What your ghost can do to theirs, and if it can't just now, why. */
+static void ghost_rows(MissionUi *u, const Campaign *c)
+{
+    static const char *const name[] = { "JOLT", "SNARE", "SHOVE", "DUEL" };
+    const Mission *m = &u->m;
+    uint8_t i, a, dmg;
+    const char *next;
+
+    for (i = 0; i < 4; ++i) {
+        a = (uint8_t)(DO_JOLT + i);
+        dmg = mission_strike_dmg(m, c, a);
+        next = u->order == a ? " *NEXT" : "";
+        if (!mission_can(m, c, a)) {
+            if (mission_cost(m, a) > m->ram && !(m->spent & DID_NET) &&
+                !m->held[GHOST_YOU]) {
+                row(u, a, 1, "%s: NEEDS %u MU", name[i], mission_cost(m, a));
+            } else {
+                row(u, a, 1, "%s: %s", name[i],
+                    m->held[GHOST_YOU] ? "YOU ARE SNARED"
+                    : m->spent & DID_NET ? "DONE FOR THIS TURN"
+                                         : "TOO FAR OFF");
+            }
+        } else if (a == DO_JOLT) {
+            row(u, a, 0, "JOLT %uMU -%u SIGNAL%s", mission_cost(m, a), dmg,
+                next);
+        } else if (a == DO_SNARE) {
+            row(u, a, 0, "SNARE %uMU: %s", mission_cost(m, a),
+                *next ? "NEXT" : "HOLDS THEM");
+        } else if (a == DO_SHOVE) {
+            row(u, a, 0, "SHOVE %uMU -%u, THROWN%s", mission_cost(m, a), dmg,
+                next);
+        } else {
+            row(u, a, 0, "DUEL: LOSER DROPS HALF%s", *next ? " *" : "");
+        }
+    }
+}
+#endif
 
 /* The safe waiting in a room just won, above the way on so that it is not
  * walked past. */
@@ -1096,6 +1276,15 @@ static void lead_rows(MissionUi *u, const Campaign *c)
         row(u, CMD_BACK, 0, "BACK");
         return;
     }
+#ifdef MIS_GHOSTS
+    if (u->pick == PICK_GHOST) {
+        row(u, CMD_DO, u->spot == m->haunt[GHOST_YOU],
+            u->spot == m->haunt[GHOST_YOU] ? "PICK A LIT SPACE"
+                                           : "YOUR GHOST GOES HERE");
+        row(u, CMD_BACK, 0, "BACK");
+        return;
+    }
+#endif
     if (u->pick == PICK_MOVE) {
         row(u, CMD_DO, u->spot == m->at[u->seat],
             u->spot == m->at[u->seat] ? "PICK A LIT SPACE" : "MOVE HERE");
@@ -1141,6 +1330,14 @@ static void lead_rows(MissionUi *u, const Campaign *c)
 #endif
     row(u, CMD_DOWN, 0, "KEEP DOWN");
     row(u, CMD_DECIDE, 0, "LET THEM DECIDE");
+#ifdef MIS_GHOSTS
+    if (m->sysop) {
+        row(u, CMD_DECK, 0, "YOUR GHOST%s", m->held[GHOST_YOU] ? "  SNARED"
+            : m->spent == (DID_WORLD | DID_NET) ? "  DONE"
+            : m->spent & DID_NET ? "  CAN HACK"
+            : m->spent ? "  CAN ATTACK" : "  READY TO ACT");
+    } else
+#endif
     row(u, CMD_DECK, 0, "YOUR DECK%s", hack_ready(u, c) ? "  HACK READY" : "");
 #ifdef MIS_ICONS
     row(u, CMD_MORE, 0, "MAP, CREW, SPEED, AUTO...");
@@ -1169,7 +1366,8 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
     u->safe_odds = mission_hack_odds(m, c);
     u->count = 0;
 #ifdef MIS_ORDERS
-    if (mission_ui_leading(u) && (!u->deck || mission_ui_playing(u))) {
+    if (mission_ui_leading(u) && (!u->deck || u->pick ||
+                                  mission_ui_playing(u))) {
         lead_rows(u, c);
     } else
 #endif
@@ -1195,6 +1393,17 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
         safe_row(u);
         row(u, CMD_SETTLE, 0, "DEBRIEF AND SETTLE UP");
     } else {
+#ifdef MIS_GHOSTS
+        if (mission_dared(m)) {
+            if (u->shown < m->events) {
+                row(u, CMD_SKIP, 0, "SKIP AHEAD");
+                goto listed;
+            }
+            row(u, CMD_ACCEPT, 0, "TAKE THE DUEL");
+            row(u, CMD_REFUSE, 0, "TURN IT DOWN: -%u SIGNAL",
+                mission_refusal(m));
+        } else
+#endif
         if (mission_duel_due(m)) {
             row(u, CMD_DUEL, 0, "FACE THE SYS-OP");
         } else if (m->phase == MIS_CLEARED) {
@@ -1208,6 +1417,11 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
             goto listed;
 #endif
         } else {
+#ifdef MIS_GHOSTS
+            if (u->target == MIS_TGT_OP) {
+                ghost_rows(u, c);
+            } else
+#endif
             if (uploading_to(u, u->target)) {
                 row(u, CMD_NOTE, 1, "UPLOADING...");
             } else if (u->target != MIS_NONE && !any_fit(u, c)) {
@@ -1247,6 +1461,17 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
             }
 #ifdef MIS_ORDERS
             if (mission_ui_leading(u)) {           /* and no clock to run */
+#ifdef MIS_GHOSTS
+                row(u, CMD_HAUNT, !m->drift || m->held[GHOST_YOU],
+                    m->held[GHOST_YOU] ? "YOUR GHOST IS SNARED"
+                    : m->drift ? "MOVE YOUR GHOST" : "YOUR GHOST HAS MOVED");
+                if (mission_room_quiet(m)) {
+                    row(u, CMD_WAIT, 0, "LET THE TURN GO BY");
+                    row(u, DO_ABORT, 0, u->confirm ? "PRESS AGAIN TO PULL OUT"
+                                                   : "PULL THEM OUT");
+                    goto listed;
+                }
+#endif
                 row(u, CMD_BACK, 0, "BACK TO THE CREW");
                 goto listed;
             }
@@ -1344,11 +1569,22 @@ static void open_room(MissionUi *u, const Campaign *c)
         u->pace[i] = 1;
         u->reel[i] = 0;
     }
+#ifdef MIS_GHOSTS
+    for (i = 0; i < GHOST_COUNT; ++i) {      /* yours comes in with them */
+        u->gx[i] = (int16_t)(i ? SCENE_CELL_X(u->haunt[i]) : 5);
+        u->gy[i] = (int16_t)(i ? SCENE_CELL_Y(u->haunt[i]) : SCENE_ROW + 32);
+    }
+#endif
     u->shown = u->m.events;
     u->frames = 0;
     u->paused = 1;
     u->order = DO_WATCH;
     u->target = MIS_NONE;
+#ifdef MIS_GHOSTS
+    if (u->m.sysop) {                        /* that comes first in there */
+        u->target = MIS_TGT_OP;
+    }
+#endif
     u->chosen = NO_CHOICE;
     u->tab = UI_MODE_CAM;
 #ifdef MIS_ORDERS
@@ -1407,6 +1643,9 @@ static void go_inside(MissionUi *u, Campaign *c)
     } else if (u->m.scout_bonus) {
         say(u, "BACKDOOR: +%u ON EVERY QUICK-HACK.", u->m.scout_bonus);
     }
+#ifdef MIS_GHOSTS
+    say(u, "YOUR GHOST GOES IN WITH THE CREW.");
+#endif
 #ifdef MIS_ORDERS
     say(u, u->lead ? "THE CREW IS WAITING FOR YOUR ORDERS."
                    : "RUN THE CLOCK, OR PRESS O FOR ORDERS.");
@@ -1591,6 +1830,17 @@ static void open_duel(MissionUi *u, Campaign *c)
     v->won = u->m.rounds_won;
     v->lost = u->m.rounds_lost;
     v->odds = duel_odds(&cfg);
+#ifdef MIS_GHOSTS
+    if (!u->drill) {
+        v->lone = DV_LONE;
+        if (u->m.signal[GHOST_OP] * 2 <= u->m.signal_max[GHOST_OP] + 1) {
+            v->lone |= DV_ENDS;
+        }
+        if (u->m.signal[GHOST_YOU] * 2 <= u->m.signal_max[GHOST_YOU] + 1) {
+            v->lone |= DV_FATAL;
+        }
+    }
+#endif
     v->autorun = keep && duel_autorun(1);
     u->view = MV_DUEL;
     u->tab = UI_MODE_HACK;
@@ -1601,7 +1851,8 @@ static void open_duel(MissionUi *u, Campaign *c)
 #ifdef GW_C64
         say(u, "BEST OF THREE. RUN/STOP HOLDS IT.");
 #else
-        say(u, "BEST OF THREE. ESC PUTS IT ON HOLD.");
+        say(u, u->drill ? "BEST OF THREE. ESC PUTS IT ON HOLD."
+                        : "ONE ROUND. ESC PUTS IT ON HOLD.");
 #endif
     }
 }
@@ -1810,6 +2061,26 @@ static void give(MissionUi *u, Campaign *c, uint8_t order, uint8_t where)
     tell_from(u);
 }
 
+#ifdef MIS_GHOSTS
+/* Somewhere for your ghost to go. */
+static void pick_haunt(MissionUi *u)
+{
+    uint8_t i;
+
+    if (!u->m.drift || u->m.held[GHOST_YOU]) {
+        say(u, u->m.drift ? "YOUR GHOST IS SNARED THIS TURN."
+                          : "YOUR GHOST HAS GONE AS FAR AS IT CAN.");
+        return;
+    }
+    for (i = 0; i < FIELD_CELLS; ++i) {
+        u->lit[i] = field_dist(i, u->m.haunt[GHOST_YOU]) <= u->m.drift;
+    }
+    u->pick = PICK_GHOST;
+    u->spot = u->m.haunt[GHOST_YOU];
+    u->chosen = NO_CHOICE;
+}
+#endif
+
 /* The spot goes to the nearest cell it can be on, that way. 0 if there is
  * none. */
 static int step_spot(MissionUi *u, int dx, int dy)
@@ -1988,6 +2259,18 @@ static void go_ahead(MissionUi *u, Campaign *c)
     char who[10];
     uint8_t own = 0;
 
+#ifdef MIS_GHOSTS
+    if (u->pick == PICK_GHOST) {
+        if (mission_haunt(&u->m, u->spot)) {
+            u->haunt[GHOST_YOU] = u->m.haunt[GHOST_YOU];
+            u->pick = PICK_NONE;
+            u->chosen = NO_CHOICE;
+        } else {
+            say(u, "PICK ONE OF THE LIT SPACES.");
+        }
+        return;
+    }
+#endif
     if (u->pick == PICK_MOVE) {
         if (u->spot == u->m.at[u->seat]) {
             say(u, "PICK ONE OF THE LIT SPACES.");
@@ -2052,8 +2335,21 @@ static void lead_choose(MissionUi *u, Campaign *c, uint8_t cmd)
     case CMD_DO:
         go_ahead(u, c);
         break;
+#ifdef MIS_GHOSTS
+    case CMD_HAUNT:
+        pick_haunt(u);
+        break;
+    case CMD_WAIT:
+        take_turn(u, c, DO_WATCH);
+        break;
+#endif
     case CMD_OTHER:
         u->confirm = 0;
+#ifdef MIS_GHOSTS
+        if (u->pick == PICK_GHOST) {
+            break;
+        }
+#endif
         if (u->pick == PICK_SHOT) {
             next_shot(u, c, 1);
         } else if (mission_throws(&u->m, c, u->seat, u->pick == PICK_FRAG
@@ -2067,6 +2363,13 @@ static void lead_choose(MissionUi *u, Campaign *c, uint8_t cmd)
         if (u->more && !u->pick) {
             u->more = u->confirm = 0;
             u->chosen = CMD_MORE;
+            break;
+        }
+#endif
+#ifdef MIS_GHOSTS
+        if (u->pick == PICK_GHOST) {
+            u->pick = PICK_NONE;
+            u->chosen = CMD_HAUNT;
             break;
         }
 #endif
@@ -2099,6 +2402,19 @@ static void lead_frame(MissionUi *u, Campaign *c)
         start_on(u, c, u->want);
         return;
     }
+#ifdef MIS_GHOSTS
+    /* Only the ghosts are left: yours has its turn, and then theirs. */
+    if (mission_room_quiet(&u->m) && u->m.sysop && !u->m.open &&
+        !(u->m.spent & DID_NET) && !u->m.held[GHOST_YOU]) {
+        if (!u->deck) {
+            u->deck = 1;
+            u->pick = PICK_NONE;
+            u->chosen = NO_CHOICE;
+            u->target = MIS_TGT_OP;
+        }
+        return;
+    }
+#endif
     if (mission_room_quiet(&u->m)) {
         /* nobody to give orders about: on to the end of it */
         if (u->m.open) {
@@ -2220,6 +2536,25 @@ static void lead_click(MissionUi *u, Campaign *c, int x, int y)
         lead_choose(u, c, CMD_SKIP);
         return;
     }
+#ifdef MIS_GHOSTS
+    if (!u->pick) {
+        if (t == MIS_TGT_OP) {
+            u->deck = 1;
+            u->more = 0;
+            aim(u, t);
+            return;
+        }
+        if (abs(x - u->gx[GHOST_YOU]) <= 8 && abs(y - u->gy[GHOST_YOU]) <= 8) {
+            u->deck = 1;
+            u->more = 0;
+            pick_haunt(u);
+            return;
+        }
+    } else if (u->pick == PICK_SHOT && t == MIS_TGT_OP) {
+        say(u, "BULLETS GO RIGHT THROUGH A GHOST.");
+        return;
+    }
+#endif
     if ((u->pick == PICK_SHOT || !u->pick) && !u->deck && x >= 8 &&
         cx < FIELD_COLS && y >= SCENE_ROW - 8 && cy < FIELD_ROWS) {
         cell = (uint8_t)(MIS_TGT_RIG + FIELD_CELL(cx, cy));
@@ -2273,11 +2608,62 @@ static void lead_click(MissionUi *u, Campaign *c, int x, int y)
 }
 #endif
 
+#ifdef MIS_GHOSTS
+/* Your ghost at theirs: now if nothing else is going on, or as soon as the
+ * turn comes round. */
+static void ghost_act(MissionUi *u, Campaign *c, uint8_t cmd)
+{
+    int now = u->shown >= u->m.events && (u->paused || mission_ui_leading(u));
+
+    if (!mission_can(&u->m, c, cmd)) {
+        say(u, u->m.held[GHOST_YOU] ? "YOUR GHOST IS SNARED THIS TURN."
+               : u->m.spent & DID_NET ? "ONE ATTACK A TURN."
+               : mission_cost(&u->m, cmd) > u->m.ram
+                   ? "NOT ENOUGH RAM YET. IT TRICKLES BACK."
+                   : "THE SYS-OP IS TOO FAR OFF FOR THAT.");
+        return;
+    }
+    if (cmd == DO_DUEL && now) {
+        mission_dare(&u->m, c);
+        open_duel(u, c);
+        return;
+    }
+    if (mission_ui_leading(u)) {
+        remember_names(u);
+        mission_strike(&u->m, c, cmd);
+        tell_from(u);
+        u->chosen = NO_CHOICE;
+        return;
+    }
+    u->order = u->order == cmd ? DO_WATCH : cmd;
+    if (u->order) {
+        say(u, "YOUR GHOST GOES FOR THEM NEXT TURN.");
+    }
+}
+
+static void answer(MissionUi *u, Campaign *c, uint8_t yes)
+{
+    remember_names(u);
+    mission_answer(&u->m, yes);
+    u->shown = 0;
+    u->wait = 0;
+    u->frames = 0;
+    u->paused = 0;
+    u->chosen = NO_CHOICE;
+    if (yes) {
+        open_duel(u, c);
+    }
+}
+#endif
+
 static void upload(MissionUi *u, Campaign *c, uint8_t action)
 {
     if (mission_hack(&u->m, c, action, u->target)) {
         uint8_t turns = mission_hack_time(&u->m, action, u->target);
 
+#ifdef MIS_GHOSTS
+        u->haunt[GHOST_YOU] = u->m.haunt[GHOST_YOU];
+#endif
 #ifdef MIS_ORDERS
         if (u->deck) {
             u->chosen = CMD_BACK;          /* not on to the next gadget */
@@ -2292,6 +2678,12 @@ static void upload(MissionUi *u, Campaign *c, uint8_t action)
             foe_called(u, u->target), turns, turns > 1 ? "S" : "");
     } else if (mission_cost(&u->m, action) > u->m.ram) {
         say(u, "NOT ENOUGH RAM YET. IT TRICKLES BACK.");
+#ifdef MIS_GHOSTS
+    } else if (u->m.sysop && u->m.held[GHOST_YOU]) {
+        say(u, "YOUR GHOST IS SNARED THIS TURN.");
+    } else if (u->m.sysop && u->m.spent & DID_WORLD) {
+        say(u, "ONE HACK A TURN, WITH A SYS-OP ABOUT.");
+#endif
     } else {
         say(u, "THE DECK HAS NO THREAD FREE.");
     }
@@ -2363,8 +2755,13 @@ static void choose(MissionUi *u, Campaign *c)
         open_room(u, c);
         say(u, "NEXT ROOM: %s", mission_room_name(&u->m));
         if (u->m.sysop) {
+#ifdef MIS_GHOSTS
+            say(u, "A SYS-OP HAUNTS THIS ROOM. TAKE THEIR");
+            say(u, "SIGNAL TO ZERO, AND THE SYSTEM IS YOURS.");
+#else
             say(u, "A SYS-OP HAS THE SYSTEM. YOU ARE");
             say(u, "JACKED IN. BEAT THEM TO TAKE IT.");
+#endif
         }
         break;
     case CMD_SETTLE:
@@ -2425,6 +2822,20 @@ static void choose(MissionUi *u, Campaign *c)
     case CMD_DUEL:
         open_duel(u, c);
         break;
+#ifdef MIS_GHOSTS
+    case DO_JOLT:
+    case DO_SNARE:
+    case DO_SHOVE:
+    case DO_DUEL:
+        ghost_act(u, c, cmd);
+        break;
+    case CMD_ACCEPT:
+        answer(u, c, 1);
+        break;
+    case CMD_REFUSE:
+        answer(u, c, 0);
+        break;
+#endif
     default:                        /* a payload or gadget, next turn */
         if (cmd == DO_PAYLOAD && !mission_can(&u->m, c, cmd)) {
             say(u, "NOTHING HERE FOR IT TO HIT.");
@@ -2730,16 +3141,16 @@ static uint8_t clicked_target(const MissionUi *u, int x, int y)
     uint8_t i, best = MIS_NONE;
     int bx, by, d, nearest = 10000;
 
-    for (i = 0; i <= MIS_TGT_TURRET; ++i) {
-        if (!standing(u, i)) {
+    for (i = 0; i <= LAST_TARGET; ++i) {
+        if (!standing(u, NTH_TARGET(i))) {
             continue;
         }
-        mission_ui_spot(u, who_target(i), &bx, &by);
+        mission_ui_spot(u, who_target(NTH_TARGET(i)), &bx, &by);
         if (x >= bx - 24 && x <= bx + 24 && y >= by - 10 && y <= by + 14) {
             d = (x - bx) * (x - bx) + (y - by - 3) * (y - by - 3);
             if (d < nearest) {
                 nearest = d;
-                best = i;
+                best = NTH_TARGET(i);
             }
         }
     }
@@ -3014,6 +3425,11 @@ static void van_frame(MissionUi *u, Campaign *c)
     }
     /* The Sys-Op does not wait to be asked, only for the room to be seen. */
     if (u->shown >= u->m.events && mission_duel_due(&u->m)) {
+#ifdef MIS_GHOSTS
+        if (mission_dared(&u->m)) {          /* it is up to you */
+            return;
+        }
+#endif
         if (++u->due >= DUE_FRAMES) {
             open_duel(u, c);
         }
@@ -3078,6 +3494,16 @@ static void play_turn(MissionUi *u, Campaign *c)
                             ? u->order : DO_WATCH;
 
         u->order = DO_WATCH;
+#ifdef MIS_GHOSTS
+        if (mission_duel_due(&u->m)) {
+            return;
+        }
+        if (order == DO_DUEL) {
+            mission_dare(&u->m, c);
+            open_duel(u, c);
+            return;
+        }
+#endif
         take_turn(u, c, order);
     }
 }

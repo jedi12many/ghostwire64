@@ -615,6 +615,99 @@ static void foe_marks(const MissionUi *u)
 
 #endif
 
+#ifdef MIS_GHOSTS
+static void line(int x0, int y0, int x1, int y1, int from, int to, int color);
+
+#define GHOST_W 11
+#define GHOST_H 14
+
+/* Yours has a hood and a visor; theirs has horns and two eyes. */
+static const char *const shape[GHOST_COUNT][GHOST_H] = {
+    {
+        "...#####...", "..#######..", ".#########.", ".##ooooo##.",
+        ".##ooooo##.", ".#########.", "..#######..", ".#########.",
+        "###########", "###########", "###########", "###########",
+        "###.###.###", ".#...#...#."
+    }, {
+        "#.........#", "##.#####.##", "###########", ".##o###o##.",
+        ".##oo#oo##.", ".#########.", "..#o#o#o#..", ".#########.",
+        "###########", "###########", "###########", "###########",
+        "###.###.###", ".#...#...#."
+    }
+};
+
+/* Not all there: every fourth line is missing, and the gaps run down it. Now
+ * and then a band of it slips sideways. */
+void mission_ghost_draw(int x, int y, int scale, uint8_t which,
+                        unsigned clock)
+{
+    static const uint8_t ink[GHOST_COUNT][3] = {     /* body, dim, eyes */
+        { C_LBLUE, C_BLUE, C_WHITE }, { C_PURPLE, C_RED, C_YELLOW }
+    };
+    unsigned beat = clock + which * 47u, slip = beat % 97 < 7;
+    int i, j, from;
+
+    x -= GHOST_W * scale / 2;
+    y -= GHOST_H * scale / 2;
+    for (j = 0; j < GHOST_H; ++j) {
+        const char *s = shape[which][j];
+        int dim = ((unsigned)j + 64 - beat / 6 % 64) % 4 == 0;
+        int off = slip && (j / 3 + beat / 97) % 4 == 1 ? 2 * scale : 0;
+
+        for (i = 0; i < GHOST_W; i = from) {
+            for (from = i + 1; from < GHOST_W && s[from] == s[i]; ++from) {
+            }
+            if (s[i] != '.') {
+                gfx_rect(x + off + i * scale, y + j * scale,
+                         (from - i) * scale, scale,
+                         s[i] == 'o' ? ink[which][2] : ink[which][dim]);
+            }
+        }
+    }
+}
+
+static int ghost_shown(const MissionUi *u, int i)
+{
+    return u->signal[i] && !(u->m.aborted && u->shown >= u->m.events);
+}
+
+/* The line your ghost hangs on, back to the van. */
+static void ghost_wire(const MissionUi *u)
+{
+    int x, y, p, len;
+
+    if (!ghost_shown(u, GHOST_YOU)) {
+        return;
+    }
+    mission_ui_spot(u, WHO_GHOST + GHOST_YOU, &x, &y);
+    len = abs(x - 3) > abs(y - 52) ? abs(x - 3) : abs(y - 52);
+    for (p = (int)(u->sh.clock / 3 % 6) - 6; p < len; p += 6) {
+        line(3, 52, x, y, p, p + 3, C_LBLUE);
+    }
+}
+
+static void ghosts(const MissionUi *u)
+{
+    int i, x, y;
+
+    for (i = 0; i < GHOST_COUNT; ++i) {
+        if (!ghost_shown(u, i)) {
+            continue;
+        }
+        mission_ui_spot(u, (uint8_t)(WHO_GHOST + i), &x, &y);
+        y += PANE_Y - 2 - (int)((u->sh.clock / 24 + (unsigned)i) & 1);
+        x += PANE_X;
+        mission_ghost_draw(x, y, 1, (uint8_t)i, u->sh.clock);
+        gfx_rect(x - 9, y - 12, 19, 4, C_BLACK);
+        hud_bar(x - 9, y - 12, 19, 4, u->signal[i], u->m.signal_max[i],
+                i ? C_PURPLE : C_CYAN);
+        if (u->m.held[i] && u->shown >= u->m.events) {
+            hud_box(x - 9, y - 8, 19, 17, C_YELLOW);
+        }
+    }
+}
+#endif
+
 static int stash_color(const MissionUi *u)
 {
     return u->stash_mark == STASH_OPEN ? C_LGREEN
@@ -701,6 +794,18 @@ static void name_tags(const MissionUi *u, const Campaign *c)
              SCENE_CELL_Y(u->m.stash_cell) - 11,
              u->m.stash == STASH_SAFE ? "SAFE" : "LOCKER", stash_color(u));
     }
+#ifdef MIS_GHOSTS
+    for (i = 0; i < GHOST_COUNT; ++i) {
+        if (ghost_shown(u, i)) {
+            char short_name[7];
+
+            snprintf(short_name, sizeof short_name, "%.6s",
+                     i ? "SYS-OP" : c->netrunner.handle);
+            mission_ui_spot(u, (uint8_t)(WHO_GHOST + i), &x, &y);
+            tiny(x, y + 9, short_name, i ? C_LRED : C_CYAN);
+        }
+    }
+#else
     if (u->m.sysop) {
         char next[12];
 
@@ -708,6 +813,7 @@ static void name_tags(const MissionUi *u, const Campaign *c)
         snprintf(next, sizeof next, "ROUND IN %u", u->m.hold % 10u);
         tiny(x, y + 10, u->m.hold ? next : "SYS-OP", C_LRED);
     }
+#endif
 }
 
 static void line(int x0, int y0, int x1, int y1, int from, int to, int color)
@@ -942,10 +1048,22 @@ static void uploads(const MissionUi *u)
         mission_ui_spot(u, up->target < MIS_FOES
                             ? (uint8_t)(WHO_FOE + up->target) : WHO_TURRET,
                         &x, &y);
+#ifdef MIS_GHOSTS                            /* out of your ghost's hands */
+        {
+            int x0, y0;
+
+            mission_ui_spot(u, WHO_GHOST + GHOST_YOU, &x0, &y0);
+            len = abs(x - x0) > abs(y - y0) ? abs(x - x0) : abs(y - y0);
+            for (p = (int)(u->sh.clock / 2 % 8); p < len; p += 8) {
+                line(x0, y0, x, y, p, p + 3, C_LGREEN);
+            }
+        }
+#else
         len = x - 3;
         for (p = (int)(u->sh.clock / 2 % 8); p < len; p += 8) {
             line(3, 52, x, y, p, p + 2, C_PURPLE);
         }
+#endif
         total = up->time * mission_ui_turn_frames(u);
         done = (up->time - up->left) * mission_ui_turn_frames(u) + u->frames;
         hud_bar(PANE_X + x - 9, PANE_Y + y - 12, 19, 3, done, total, C_PURPLE);
@@ -992,10 +1110,11 @@ static void lit_cell(int x, int y, int tint)
  * the people. */
 static void lit_floor(const MissionUi *u)
 {
-    uint8_t i = 0, col, row, lit, moving = u->pick == PICK_MOVE;
+    uint8_t i = 0, col, row, lit;
+    uint8_t moving = u->pick == PICK_MOVE || u->pick == PICK_GHOST;
     uint8_t shot = u->pick == PICK_SHOT;
     int bright = u->sh.clock / 10 & 1, x, y = PANE_Y + SCENE_ROW - 8;
-    int color = moving ? C_GREEN : u->pick == PICK_FRAG ? C_ORANGE : C_LBLUE;
+    int color = u->pick == PICK_GHOST ? C_LBLUE : moving ? C_GREEN : u->pick == PICK_FRAG ? C_ORANGE : C_LBLUE;
     const uint8_t *hit = moving ? u->lit : u->area;
 
     if (!mission_ui_leading(u) || mission_ui_playing(u) || !u->pick ||
@@ -1323,9 +1442,14 @@ static void verdict(const MissionUi *u)
         }
     }
 #endif
+#ifdef MIS_GHOSTS
+    snprintf(beaten, sizeof beaten, "%s BEAT YOU",
+             DUEL_NAME[(u->m.sysop + DS_COUNT - 1u) % DS_COUNT]);
+#else
     snprintf(beaten, sizeof beaten, "%s BEAT YOU %u-%u",
              DUEL_NAME[(u->m.sysop + DS_COUNT - 1u) % DS_COUNT],
              u->m.rounds_lost, u->m.rounds_won);
+#endif
 #ifdef GW_C64
     gfx_rect(PANE_X, PANE_Y + 32, BJ_PANE_W, lost ? 48 : 40, C_BLACK);
     gfx_rect(PANE_X, PANE_Y + 34, BJ_PANE_W, 2, edge);
@@ -1364,6 +1488,10 @@ static void draw_cam(const MissionUi *u, const Campaign *c, uint8_t place)
     foe_marks(u);
 #endif
     fixtures(u);
+#ifdef MIS_GHOSTS
+    ghost_wire(u);
+    ghosts(u);
+#endif
     uploads(u);
     name_tags(u, c);
     for (i = 0; i < MU_FX; ++i) {
@@ -1381,6 +1509,11 @@ static void draw_cam(const MissionUi *u, const Campaign *c, uint8_t place)
 #ifdef MIS_ORDERS
     if (mission_ui_leading(u)) {
         lead_marks(u);
+        return;
+    }
+#endif
+#ifdef MIS_GHOSTS
+    if (mission_dared(m) && u->shown >= m->events) {     /* they are waiting for you */
         return;
     }
 #endif
@@ -1907,6 +2040,17 @@ static void draw_dossier(const MissionUi *u, const Campaign *c)
         textf(0, 60 + LOWER, C_MGREY, "IFF_FLIP TURNS IT, THEN IT");
         textf(0, 68 + LOWER, C_MGREY, "BURNS OUT. SERVO_LOCK");
         textf(0, 76 + LOWER, C_MGREY, "HOLDS ITS FIRE.");
+#ifdef MIS_GHOSTS
+    } else if (u->target == MIS_TGT_OP && m->sysop) {
+        portrait(IC_CONSOLE, C_PURPLE);
+        textf(6, 16, C_WHITE, "%s", DUEL_NAME[(m->sysop - 1u) % DS_COUNT]);
+        textf(6, 24, C_CYAN, "SYS-OP");
+        textf(6, 32, C_WHITE, "SIGNAL %u/%u", m->signal[GHOST_OP],
+              m->signal_max[GHOST_OP]);
+        textf(0, 60 + LOWER, C_MGREY, "ONLY YOUR GHOST CAN HURT");
+        textf(0, 68 + LOWER, C_MGREY, "THEIRS. UNTIL IT DOES THEY");
+        textf(0, 76 + LOWER, C_MGREY, "HELP THE GUARDS.");
+#endif
     } else {
         textf(0, 24, C_MGREY, "NOTHING TARGETED.");
     }

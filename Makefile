@@ -100,16 +100,21 @@ debug: build/deaddrop.exe
 build/contracts.exe: $(PROCGEN) tools/contracts.c $(HEADERS) | build
 	$(CC) $(CFLAGS) $(PROCGEN) tools/contracts.c -o $@
 
+# The rules without the ghosts, as the C64 has them.
+build/test_rounds.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/test_mission.c $(HEADERS) | build
+	$(CC) $(CFLAGS) -DGW_NO_GHOSTS $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/test_mission.c -o $@
+
 build/playthrough.exe: $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/playthrough.c tests/test_mission.c $(HEADERS) | build
 	$(CC) $(CFLAGS) $(PROCGEN) $(CAMPAIGN) $(HUB) $(MISSION) tests/playthrough.c -o $@
 
 test: build/test_procgen.exe build/test_duel.exe build/test_campaign.exe build/test_hub.exe \
-      build/test_mission.exe build/playthrough.exe
+      build/test_mission.exe build/test_rounds.exe build/playthrough.exe
 	$(CURDIR)/build/test_procgen.exe
 	$(CURDIR)/build/test_campaign.exe
 	$(CURDIR)/build/test_duel.exe
 	$(CURDIR)/build/test_hub.exe
 	$(CURDIR)/build/test_mission.exe
+	$(CURDIR)/build/test_rounds.exe
 	$(CURDIR)/build/playthrough.exe
 
 campaign: build/playthrough.exe
@@ -153,12 +158,12 @@ check6502: | build
 	$(SIM65) -o build/trace_duel.sim65 core/duel.c tests/trace_duel.c
 	sim65 build/trace_duel.sim65 > build/duel_6502.txt
 	git diff --no-index --ignore-space-at-eol build/duel_pc.txt build/duel_6502.txt
-	$(CC) $(CFLAGS) $(TRACE_MISSION) -o build/trace_mission.exe
+	$(CC) $(CFLAGS) -DGW_NO_GHOSTS $(TRACE_MISSION) -o build/trace_mission.exe
 	"$(CURDIR)/build/trace_mission.exe" > build/mission_pc.txt
 	$(SIM65_TIGHT) -DGW_NO_ORDERS -o build/trace_mission.sim65 $(TRACE_MISSION)
 	sim65 build/trace_mission.sim65 > build/mission_6502.txt
 	git diff --no-index --ignore-space-at-eol build/mission_pc.txt build/mission_6502.txt
-	$(CC) $(CFLAGS) $(TRACE_ORDERS) -o build/trace_orders.exe
+	$(CC) $(CFLAGS) -DGW_NO_GHOSTS $(TRACE_ORDERS) -o build/trace_orders.exe
 	"$(CURDIR)/build/trace_orders.exe" > build/orders_pc.txt
 	$(SIM65_TIGHT) -o build/trace_orders.sim65 $(TRACE_ORDERS)
 	sim65 build/trace_orders.sim65 > build/orders_6502.txt

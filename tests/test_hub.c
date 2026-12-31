@@ -757,6 +757,20 @@ static void read_intel(void)
     CHECK(!choose_quietly("PLANT"));            /* one go at it */
 }
 
+/* Whatever the Sys-Op wants: a duel one time, and not the next. */
+static void answered(void)
+{
+#ifdef MIS_GHOSTS
+    static int often;
+
+    if (mission_dared(&app.mission.m) &&
+        app.mission.shown >= app.mission.m.events) {
+        frames(40);
+        CHECK(choose(++often & 1 ? "TAKE THE DUEL" : "TURN IT DOWN"));
+    }
+#endif
+}
+
 /* Sit in the van until the job is over, then settle and come home. */
 static void sit_it_out(void)
 {
@@ -764,7 +778,7 @@ static void sit_it_out(void)
     uint16_t day = app.c.day;
     int i;
 
-    frames(60);                      /* past any hammering of the button */
+    frames(120);                     /* past any hammering of the button */
     for (i = 0; i < 200 && app.mission.view != MV_TALLY; ++i) {
         if (app.mission.m.phase == MIS_CLEARED) {
             CHECK(choose("PUSH ON"));
@@ -778,6 +792,7 @@ static void sit_it_out(void)
             }
             frames(3000);
         } else if (mission_duel_due(&app.mission.m)) {
+            answered();
             frames(100);
         } else if (app.mission.m.phase == MIS_COMBAT) {
             if (app.mission.paused) {
@@ -954,7 +969,9 @@ static void told(void)
 
     for (i = 0; i < 6000 && u->m.phase == MIS_COMBAT &&
                 !mission_duel_due(&u->m) &&
-                (mission_ui_playing(u) || mission_room_quiet(&u->m)); ++i) {
+                (mission_ui_playing(u) ||
+                 (mission_room_quiet(&u->m) && !(u->deck && u->m.sysop)));
+         ++i) {
         frames(1);
     }
     CHECK(i < 6000);
@@ -1153,6 +1170,8 @@ static void test_the_orders(void)
     app.lead = 0;
 }
 
+static void round_out(void);
+
 /* Whole jobs with the orders given through the menus: whatever is on top, or
  * something from further down. */
 static void test_leading(void)
@@ -1167,13 +1186,36 @@ static void test_leading(void)
         app.lead = 1;
         app.c.items[ITEM_FRAG] = app.c.items[ITEM_EMP] = 3;
         go_in();
+#ifdef MIS_GHOSTS
+        if (job % 3) {                           /* and somebody in there */
+            u->m.sysop = (uint8_t)(1 + job % DS_COUNT);
+        }
+#endif
         for (guard = 0; guard < 6000 && (u->m.phase == MIS_COMBAT ||
                                          u->m.phase == MIS_CLEARED); ++guard) {
+#ifdef MIS_GHOSTS
+            if (u->view == MV_DUEL) {
+                frames(3);
+                tap(BJ_IN_FIRE);
+                du.f[guard & 1].hp = 1;
+                if (!du.running) {
+                    press('r');
+                }
+                round_out();
+            }
+            if (mission_duel_due(&u->m)) {
+                answered();
+                frames(100);
+                continue;
+            }
+#else
             if (mission_duel_due(&u->m) || u->view == MV_DUEL) {
                 u->m.sysop = 0;                 /* not what is being tried */
                 u->view = MV_MENU;
             }
+#endif
             if (u->m.phase == MIS_CLEARED) {
+                frames(40);
                 CHECK(choose("PUSH ON"));
                 CHECK(mission_ui_leading(u) || mission_duel_due(&u->m));
                 continue;
@@ -1215,6 +1257,9 @@ static void test_leading(void)
     CHECK(seen[CMD_SHOOT] && seen[CMD_MOVE] && seen[CMD_THROW] &&
           seen[CMD_DOWN] && seen[CMD_DECIDE] && seen[CMD_DECK] &&
           seen[CMD_DO] && seen[CMD_BACK]);
+#ifdef MIS_GHOSTS
+    CHECK(seen[DO_JOLT] && seen[DO_SNARE] && seen[CMD_HAUNT]);
+#endif
 }
 
 /* The stick is live. */
@@ -1239,6 +1284,286 @@ static void round_out(void)
     CHECK(app.mission.view == MV_MENU);
 }
 
+#ifdef MIS_GHOSTS
+/* A Sys-Op in the room they are in, in no hurry for a duel. */
+static void haunt_room(uint8_t style)
+{
+    MissionUi *u = &app.mission;
+
+    u->m.sysop = (uint8_t)(1 + style);
+    u->haunt[GHOST_OP] = u->m.haunt[GHOST_OP];
+    u->signal[GHOST_OP] = u->m.signal[GHOST_OP];
+    u->m.op_wait = 200;
+    u->m.ram = u->m.ram_max = 60;
+    u->target = MIS_TGT_OP;
+}
+
+/* The crew in hand, or on its own. */
+static void in_hand(uint8_t on)
+{
+    if (app.mission.lead != on) {
+        press('o');
+    }
+}
+
+static void nobody_falls(void)
+{
+    int i;
+
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        app.c.squad[i].hp = app.c.squad[i].level ? 200 : 0;
+    }
+    for (i = 0; i < MIS_FOES; ++i) {
+        if (app.mission.m.foe[i].hp) {
+            app.mission.m.foe[i].hp = app.mission.m.foe[i].max_hp = 250;
+        }
+    }
+}
+
+/* The Sys-Op as a ghost: the attacks with the clock and with the crew in
+ * hand, a duel of your own and one of theirs, and what follows a win and a
+ * loss. */
+static void test_sysop(void)
+{
+    MissionUi *u = &app.mission;
+    int i, was;
+
+    roll_out(23);
+    app.c.deck.autorun_tier = 3;
+    go_in();
+    in_hand(0);
+    CHECK(u->signal[GHOST_YOU] == u->m.signal_max[GHOST_YOU] &&
+          !u->signal[GHOST_OP]);
+    haunt_room(DS_STROBE);
+    CHECK(!mission_duel_due(&u->m) && u->paused);
+    CHECK(choose_quietly("JOLT"));
+    CHECK(!hub_ui_clipped(&app));
+    hub_ui_draw(&app);
+    CHECK(!hub_ui_clipped(&app));
+
+    /* They are one more target to go through, and can be pointed at. */
+    for (i = 0; i < 8; ++i) {
+        key(UI_DOWN);
+        if (u->target == MIS_TGT_OP) {
+            break;
+        }
+    }
+    CHECK(i > 0 && i < 8);
+    key(UI_DOWN);
+    CHECK(u->target != MIS_TGT_OP);
+    frames(80);
+    hub_ui_click(&app, PANE_X + u->gx[GHOST_OP], PANE_Y + u->gy[GHOST_OP]);
+    CHECK(u->target == MIS_TGT_OP);
+
+    /* With the clock it waits for the turn; a second press takes it back. */
+    nobody_falls();
+    u->m.haunt[GHOST_YOU] = FIELD_CELL(5, 2);
+    was = u->m.signal[GHOST_OP];
+    CHECK(choose("JOLT") && u->order == DO_JOLT);
+    CHECK(choose("JOLT") && u->order == DO_WATCH);
+    CHECK(choose("JOLT"));
+    press('p');
+    frames(260);
+    CHECK(u->m.signal[GHOST_OP] < was && u->order == DO_WATCH);
+
+    /* They want a duel. The room waits for as long as it takes. */
+    for (i = 0; i < 20 && !mission_dared(&u->m); ++i) {
+        nobody_falls();
+        u->m.held[GHOST_OP] = u->m.held[GHOST_YOU] = 0;
+        u->m.op_wait = 0;
+        u->m.signal[GHOST_YOU] = u->m.signal_max[GHOST_YOU];
+        frames(200);
+    }
+    CHECK(mission_dared(&u->m));
+    frames(900);
+    CHECK(mission_dared(&u->m) && u->view == MV_MENU);
+    CHECK(!hub_ui_clipped(&app));
+    was = u->m.signal[GHOST_YOU];
+    CHECK(choose("TURN IT DOWN"));
+    CHECK(!mission_dared(&u->m) && u->m.signal[GHOST_YOU] < was &&
+          u->m.signal[GHOST_YOU] >= was - was / 6);
+    u->m.op_wait = 200;
+    frames(120);
+    CHECK(u->view == MV_MENU);
+
+    /* The crew in hand: the ghost acts at once, and can be moved about. */
+    in_hand(1);
+    told();
+    nobody_falls();
+    u->m.held[GHOST_YOU] = u->m.spent = 0;
+    u->m.drift = MIS_DRIFT;
+    u->m.haunt[GHOST_YOU] = u->haunt[GHOST_YOU] = FIELD_CELL(4, 2);
+    u->m.haunt[GHOST_OP] = u->haunt[GHOST_OP] = FIELD_CELL(7, 2);
+    press('h');
+    CHECK(choose("MOVE YOUR GHOST") && u->pick == PICK_GHOST);
+    hub_ui_draw(&app);
+    CHECK(!hub_ui_clipped(&app));
+    key(UI_RIGHT);
+    key(UI_OK);
+    CHECK(!u->pick && u->m.haunt[GHOST_YOU] == FIELD_CELL(5, 2) &&
+          u->m.drift == MIS_DRIFT - 1);
+    was = u->m.signal[GHOST_OP];
+    for (i = 0; i < 8 && u->target != MIS_TGT_OP; ++i) {
+        key(UI_DOWN);
+    }
+    CHECK(choose("JOLT"));
+    CHECK(u->m.signal[GHOST_OP] < was);
+    for (i = 0; i < 40 && mission_ui_playing(u); ++i) {
+        frames(1);
+        CHECK(!hub_ui_clipped(&app));
+    }
+    told();
+    CHECK(!choose_quietly("JOLT 4") && !u->m.open);
+
+    /* A duel of your own is on at once. */
+    u->m.spent = 0;
+    CHECK(choose("DUEL"));
+    CHECK(u->view == MV_DUEL && u->dv.card && u->dv.lone == DV_LONE);
+    CHECK(mission_ui_hacking(u));
+    frames(600);
+    CHECK(u->dv.card && !du.ticks);              /* time to read the moves */
+    hub_ui_draw(&app);
+    CHECK(!hub_ui_clipped(&app));
+
+    /* On hold from here, and back. */
+    key(UI_BACK);
+    CHECK(u->dv.halt == 1);
+    hub_ui_draw(&app);
+    tap(BJ_IN_FIRE);
+    CHECK(!u->dv.halt && u->dv.card);
+    tap(BJ_IN_FIRE);
+    CHECK(!u->dv.card && !du.running);
+    frames(80);
+    CHECK(!du.intro);
+    x_walks();
+    key(UI_BACK);
+    i = du.ticks;
+    frames(300);
+    CHECK(du.ticks == i);                        /* it really is on hold */
+    key(UI_BACK);
+
+    /* The deck takes over, and hands back at a touch. */
+    press('r');
+    CHECK(du.running && u->dv.autorun);
+    frames(30);
+    tap(BJ_IN_LEFT);
+    CHECK(!du.running && !u->dv.autorun);
+    hub_ui_click(&app, PANE_X + 100, PANE_Y + 146);
+    CHECK(du.running);
+    du.f[DU_SYSOP].hp = 1;                       /* as good as won */
+    round_out();
+    CHECK(u->m.rounds_won + u->m.rounds_lost == 1);
+    CHECK(u->m.phase == MIS_COMBAT);
+    key(UI_OK);                                  /* still hammering it */
+    CHECK(u->m.phase == MIS_COMBAT);
+
+    /* Another to finish it: the room is still to do. */
+    told();
+    nobody_falls();
+    u->m.spent = u->m.held[GHOST_YOU] = 0;
+    u->m.drift = MIS_DRIFT;
+    u->m.signal[GHOST_OP] = 2;
+    u->m.haunt[GHOST_YOU] = u->m.haunt[GHOST_OP];
+    CHECK(mission_dare(&u->m, &app.c));
+    CHECK(choose("FACE THE SYS-OP"));
+    CHECK(u->view == MV_DUEL && !u->dv.card && u->dv.lone & DV_ENDS);
+    CHECK(du.running);                           /* it keeps the controls */
+    for (i = 0; i < 4000 && !du.outro; ++i) {
+        du.f[DU_SYSOP].hp = du.f[DU_SYSOP].hp ? 1 : 0;
+        du.f[DU_YOU].hp = du.cfg.hp[DU_YOU];
+        frames(1);
+    }
+    round_out();
+    CHECK(u->m.rounds_won && !u->m.sysop && u->m.phase == MIS_COMBAT);
+    frames(200);
+    CHECK(!u->signal[GHOST_OP]);
+    hub_ui_draw(&app);
+    CHECK(!hub_ui_clipped(&app));
+    in_hand(0);
+    sit_it_out();
+
+    /* With only the ghosts left in there, it is your move and then theirs. */
+    roll_out(26);
+    go_in();
+    in_hand(1);
+    haunt_room(DS_HIVE);
+    memset(u->m.foe, 0, sizeof u->m.foe);
+    u->m.turret_hp = 0;
+    frames(30);
+    CHECK(u->deck && u->target == MIS_TGT_OP);
+    i = u->m.total_turns;
+    frames(600);
+    CHECK(u->m.total_turns == i);
+    CHECK(choose("LET THE TURN GO BY") && u->m.total_turns == i + 1);
+    for (i = 0; i < 400 && u->m.phase == MIS_COMBAT; ++i) {
+        u->m.signal[GHOST_YOU] = u->m.signal_max[GHOST_YOU];
+        u->m.ram = 60;
+        frames(100);
+        if (mission_dared(&u->m)) {
+            answered();
+        } else if (u->view == MV_DUEL) {
+            frames(3);
+            tap(BJ_IN_FIRE);
+            du.f[DU_SYSOP].hp = 1;
+            if (!du.running) {
+                press('r');
+            }
+            round_out();
+        } else if (!mission_ui_playing(u) && u->m.phase == MIS_COMBAT) {
+            CHECK(choose(choose_quietly("JOLT 4") ? "JOLT"
+                                                  : "LET THE TURN GO BY"));
+        }
+    }
+    CHECK(!u->m.sysop && u->m.phase == MIS_CLEARED);
+    in_hand(0);
+    sit_it_out();
+
+    /* Nothing left of yours, and they are out, with no more to be done. */
+    roll_out(24);
+    go_in();
+    in_hand(0);
+    haunt_room(DS_ARCHITECT);
+    u->m.signal[GHOST_YOU] = 1;
+    u->m.haunt[GHOST_YOU] = u->m.haunt[GHOST_OP];
+    CHECK(choose("DUEL"));
+    CHECK(u->view == MV_DUEL && u->dv.lone & DV_FATAL);
+    frames(3);
+    tap(BJ_IN_FIRE);
+    for (i = 0; i < 6000 && !du.outro; ++i) {
+        du.f[DU_YOU].hp = du.f[DU_YOU].hp ? 1 : 0;
+        frames(1);
+    }
+    round_out();
+    CHECK(u->m.phase == MIS_LOST && u->m.aborted);
+    CHECK(mission_locked_out(&u->m));
+    key(UI_OK);                                  /* it stays to be read */
+    CHECK(u->view == MV_MENU);
+    frames(300);
+    CHECK(strstr(hub_ui_selected(&app), "SETTLE UP"));
+    hub_ui_draw(&app);
+    CHECK(!hub_ui_clipped(&app));
+    for (i = 0; i <= WHO_VIP; ++i) {             /* and they have all left */
+        CHECK(u->x[i] < 0);
+    }
+    sit_it_out();
+
+    /* Pulling out from the fight itself. */
+    roll_out(25);
+    go_in();
+    haunt_room(DS_HIVE);
+    u->m.haunt[GHOST_YOU] = u->m.haunt[GHOST_OP];
+    CHECK(choose("DUEL"));
+    CHECK(u->view == MV_DUEL);
+    frames(3);
+    key(UI_BACK);
+    tap(BJ_IN_DOWN);
+    CHECK(u->dv.halt == 2);
+    tap(BJ_IN_FIRE);
+    CHECK(u->view == MV_MENU && u->m.phase == MIS_LOST && u->m.aborted);
+    sit_it_out();
+}
+
+#else
 /* The Sys-Op: straight into it, both ways of playing it, the hold, and what
  * follows a win and a loss. */
 static void test_sysop(void)
@@ -1356,6 +1681,8 @@ static void test_sysop(void)
     CHECK(u->view == MV_MENU && u->m.phase == MIS_LOST && u->m.aborted);
     sit_it_out();
 }
+
+#endif
 
 static void test_mission_screens(void)
 {
@@ -1607,6 +1934,7 @@ static void test_pad(void)
             }
             frames(3000);
         } else if (mission_duel_due(&app.mission.m)) {
+            answered();
             frames(100);
         } else if (app.mission.m.phase == MIS_COMBAT) {
             if (app.mission.paused) {

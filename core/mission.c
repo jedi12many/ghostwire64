@@ -17,7 +17,13 @@ static const int8_t diff_dc[DIFF_COUNT] = { -2, 0, 1, 2 };
 static const uint8_t mission_threat[PG_MAX_SEC] =
     { 100, 100, 140, 120, 125, 105, 115, 95, 115, 105 };
 
+#ifdef MIS_GHOSTS
+static const uint8_t base_cost[DO_COUNT] = {
+    0, 12, 5, 6, 0, 0, 0, 0, 0, 4, 6, 3, 0
+};
+#else
 static const uint8_t base_cost[DO_COUNT] = { 0, 12, 5, 6, 0, 0, 0, 0, 0 };
+#endif
 static const uint8_t hack_turns[DO_COUNT] = { 0, 2, 1, 1, 0, 0, 0, 0, 0 };
 
 /* Tuning. The simulator has no ground or pause between rooms; with them an
@@ -69,6 +75,17 @@ static const uint8_t hack_turns[DO_COUNT] = { 0, 2, 1, 1, 0, 0, 0, 0, 0 };
 #define VAULT_MU        4      /* to siphon the vault CPU                  */
 #define HOT_TRACE      90      /* above this the guards shoot straighter   */
 #define BOSS_EXTRA_HP  36      /* the Apex War-Mech over a common Oni      */
+
+/* The ghosts. Yours is as strong as the deck; theirs goes by the level, less
+ * a twentieth for each mark of data from the dash. */
+#define SIGNAL_BASE    24
+#define SIGNAL_TIER     4      /* yours, for each tier                     */
+#define SIGNAL_WEAR     4      /* off it for fair, twice for junk          */
+#define SIGNAL_SEC      2      /* theirs, for each level                   */
+#define OP_JOLT         2      /* plus a third of the level                */
+#define OP_TRICK        2      /* cells: how near a guard they must be     */
+#define OP_DARES        3      /* one turn in so many, if they are near    */
+#define OP_FIRST        2      /* turns before they will                   */
 
 /* Archetypes with habits of their own. */
 #define ARCH_SONIC     11
@@ -516,6 +533,37 @@ static uint8_t loot_d20(Mission *m)
     return (uint8_t)(1 + roll_below(&m->loot_rng, 20));
 }
 
+#ifdef MIS_GHOSTS
+#define GHOST_CELL  FIELD_CELL(1, 2)     /* just inside the door */
+
+static uint8_t hack_sec(const Mission *m);
+
+/* The Sys-Op's ghost, at the console. */
+static void raise_op(Mission *m, const Campaign *c)
+{
+    uint8_t all = (uint8_t)(SIGNAL_BASE + SIGNAL_SEC * hack_sec(m));
+
+    m->haunt[GHOST_OP] = MIS_CONSOLE_CELL;
+    m->signal_max[GHOST_OP] = all;
+    m->signal[GHOST_OP] = (uint8_t)(all - all * c->job.data / 20);
+    m->held[GHOST_OP] = 0;
+    m->op_wait = OP_FIRST;
+    m->op_tired = 0;
+    m->dare = DARE_NONE;
+}
+
+static void raise_you(Mission *m, const Campaign *c)
+{
+    m->haunt[GHOST_YOU] = GHOST_CELL;
+    m->signal[GHOST_YOU] = m->signal_max[GHOST_YOU] =
+        (uint8_t)(SIGNAL_BASE + SIGNAL_TIER * campaign_deck_tier(c) -
+                  SIGNAL_WEAR * PG_GEAR_COND(c->deck.gear));
+    m->held[GHOST_YOU] = 0;
+    m->drift = MIS_DRIFT;
+    m->spent = 0;
+}
+#endif
+
 static void enter_room(Mission *m, const Campaign *c)
 {
     uint8_t i, first = MIS_NONE, turret;
@@ -598,6 +646,10 @@ static void enter_room(Mission *m, const Campaign *c)
         m->sysop = mission_sysop(m->def.corp_id, m->def.sec_level,
                                  m->def.seed, m->story, m->part);
     }
+#ifdef MIS_GHOSTS
+    raise_you(m, c);
+    raise_op(m, c);
+#endif
     if (final && m->rule == RULE_SURGE) {
         m->surge = 1;
     }
@@ -771,7 +823,11 @@ uint8_t mission_sysop(uint8_t corp, uint8_t sec, uint16_t seed,
 
 uint8_t mission_duel_due(const Mission *m)
 {
+#ifdef MIS_GHOSTS
+    return m->phase == MIS_COMBAT && m->sysop && m->dare;
+#else
     return m->phase == MIS_COMBAT && m->sysop && !m->hold;
+#endif
 }
 
 void mission_scout(Mission *m, Campaign *c, const BitJumperResult *r)
@@ -837,6 +893,11 @@ uint8_t mission_hack_time(const Mission *m, uint8_t action, uint8_t target)
         CORP_ENEMY_TABLE[m->foe[target].archetype].tier == PG_BOSS_TIER) {
         ++turns;
     }
+#ifdef MIS_GHOSTS
+    if (turns > 1 && mission_near(m, target)) {
+        --turns;
+    }
+#endif
     return turns;
 }
 
@@ -865,6 +926,11 @@ uint8_t mission_can_hack(const Mission *m, const Campaign *c, uint8_t action,
         mission_cost(m, action) > m->ram || free_slot(m, target) == MIS_NONE) {
         return 0;
     }
+#ifdef MIS_GHOSTS
+    if (m->sysop && (m->spent & DID_WORLD || m->held[GHOST_YOU])) {
+        return 0;
+    }
+#endif
     if (target == MIS_TGT_TURRET) {
         if (!m->turret_hp || m->turret_ours) {
             return 0;
@@ -887,6 +953,58 @@ uint8_t mission_can_hack(const Mission *m, const Campaign *c, uint8_t action,
            owns_rom(c, ROM_SERVO_LOCK);
 }
 
+#ifdef MIS_GHOSTS
+static uint8_t target_cell(const Mission *m, uint8_t target)
+{
+    return target == MIS_TGT_OP ? m->haunt[GHOST_OP]
+         : target < MIS_FOES ? m->at[MIS_BODY_FOE + target] : MIS_TURRET_CELL;
+}
+
+/* In a straight line, through whatever is there: from a cell to within reach of
+ * another, or as far as so many steps go. */
+static uint8_t float_to(uint8_t from, uint8_t to, uint8_t reach,
+                        uint8_t steps)
+{
+    uint8_t x = from % FIELD_COLS, y = from / FIELD_COLS;
+    uint8_t tx = to % FIELD_COLS, ty = to / FIELD_COLS;
+
+    while (steps && field_dist(FIELD_CELL(x, y), to) > reach) {
+        x = (uint8_t)(x + (x < tx) - (x > tx));
+        y = (uint8_t)(y + (y < ty) - (y > ty));
+        --steps;
+    }
+    return FIELD_CELL(x, y);
+}
+
+/* Your ghost, with what it has left. */
+static void go_near(Mission *m, uint8_t to, uint8_t reach)
+{
+    uint8_t cell = float_to(m->haunt[GHOST_YOU], to, reach, m->drift);
+
+    m->drift = (uint8_t)(m->drift - field_dist(m->haunt[GHOST_YOU], cell));
+    m->haunt[GHOST_YOU] = cell;
+}
+
+uint8_t mission_near(const Mission *m, uint8_t target)
+{
+    return !m->held[GHOST_YOU] &&
+           field_dist(m->haunt[GHOST_YOU], target_cell(m, target)) <=
+           m->drift + MIS_NEAR;
+}
+
+uint8_t mission_haunt(Mission *m, uint8_t cell)
+{
+    if (m->phase != MIS_COMBAT || mission_duel_due(m) ||
+        m->held[GHOST_YOU] || cell >= FIELD_CELLS ||
+        cell == m->haunt[GHOST_YOU] ||
+        field_dist(m->haunt[GHOST_YOU], cell) > m->drift) {
+        return 0;
+    }
+    go_near(m, cell, 0);
+    return 1;
+}
+#endif
+
 uint8_t mission_hack(Mission *m, const Campaign *c, uint8_t action,
                      uint8_t target)
 {
@@ -901,6 +1019,10 @@ uint8_t mission_hack(Mission *m, const Campaign *c, uint8_t action,
     u->time = u->left = mission_hack_time(m, action, target);
     u->cost = mission_cost(m, action);
     m->ram = (uint8_t)(m->ram - u->cost);
+#ifdef MIS_GHOSTS
+    go_near(m, target_cell(m, target), MIS_NEAR);
+    m->spent |= DID_WORLD;
+#endif
     return 1;
 }
 
@@ -1044,6 +1166,16 @@ uint8_t mission_can(const Mission *m, const Campaign *c, uint8_t action)
         return 0;
     }
     switch (action) {
+#ifdef MIS_GHOSTS
+    case DO_JOLT:
+    case DO_SNARE:
+    case DO_SHOVE:
+    case DO_DUEL:
+        return m->sysop && !(m->spent & DID_NET) && !m->held[GHOST_YOU] &&
+               mission_cost(m, action) <= m->ram &&
+               field_dist(m->haunt[GHOST_YOU], m->haunt[GHOST_OP]) <=
+               m->drift + (action <= DO_SNARE ? MIS_REACH : MIS_NEAR);
+#endif
     case DO_PAYLOAD:
         return payload_can(m, c);
     case DO_BATTERY:
@@ -2129,6 +2261,304 @@ static void land(Mission *m, Campaign *c, Upload *u)
     }
 }
 
+#ifdef MIS_GHOSTS
+/* --- ghost against ghost --------------------------------------------------- */
+
+/* The Sys-Op is out of the system. The crew may still have the room to clear. */
+static void op_gone(Mission *m)
+{
+    say(m, EV_ROOTED, 0, 0, 0);
+    m->sysop = 0;
+    m->surge = 0;                        /* the feed is cut */
+    m->dare = DARE_NONE;
+    m->held[GHOST_YOU] = 0;
+}
+
+static void you_gone(Mission *m, Campaign *c)
+{
+    add_trace(c, campaign_scale_trace(c, c->deck.safe_trace
+                                             ? BJ_TRACE_SAFE
+                                             : BJ_TRACE_WIPEOUT));
+    cancel_uploads(m);
+    m->aborted = 1;
+    m->phase = MIS_LOST;
+#ifdef MIS_ORDERS
+    m->open = m->moved = m->acted = 0;
+#endif
+    say(m, EV_LOCKED_OUT, 0, 0, 0);
+}
+
+/* So much off one of them. */
+static void sap(Mission *m, Campaign *c, uint8_t who, uint8_t dmg)
+{
+    m->signal[who] = m->signal[who] > dmg ? (uint8_t)(m->signal[who] - dmg)
+                                          : 0;
+    if (m->signal[who]) {
+        return;
+    }
+    if (who == GHOST_OP) {
+        op_gone(m);
+    } else {
+        you_gone(m, c);
+    }
+}
+
+/* Straight away from the other one, as far as the walls. */
+static void thrown(Mission *m, uint8_t who)
+{
+    uint8_t from = m->haunt[!who], at = m->haunt[who];
+    int8_t x = (int8_t)(at % FIELD_COLS), y = (int8_t)(at / FIELD_COLS);
+    int8_t dx = (int8_t)(x - from % FIELD_COLS);
+    int8_t dy = (int8_t)(y - from / FIELD_COLS);
+    uint8_t i;
+
+    dx = (int8_t)((dx > 0) - (dx < 0));
+    dy = (int8_t)((dy > 0) - (dy < 0));
+    if (!dx && !dy) {
+        dx = who == GHOST_OP ? 1 : -1;
+    }
+    for (i = 0; i < MIS_SHOVE_FAR; ++i) {
+        if (x + dx >= 0 && x + dx < FIELD_COLS) {
+            x = (int8_t)(x + dx);
+        }
+        if (y + dy >= 0 && y + dy < FIELD_ROWS) {
+            y = (int8_t)(y + dy);
+        }
+    }
+    m->haunt[who] = FIELD_CELL(x, y);
+    say(m, EV_DRIFT, who, 0, m->haunt[who]);
+}
+
+uint8_t mission_strike_dmg(const Mission *m, const Campaign *c,
+                           uint8_t action)
+{
+    uint8_t dmg;
+
+    switch (action) {
+    case DO_JOLT:
+        dmg = (uint8_t)(MIS_JOLT + campaign_deck_cpu(c));
+        return field_dist(m->haunt[GHOST_OP], MIS_CONSOLE_CELL) <= MIS_NEAR
+                   ? (uint8_t)((dmg + 1) / 2) : dmg;
+    case DO_SHOVE:
+        return MIS_SHOVE;
+    case DO_DUEL:
+        return (uint8_t)((m->signal_max[GHOST_OP] + 1) / 2);
+    default:
+        return 0;
+    }
+}
+
+static void strike(Mission *m, Campaign *c, uint8_t action)
+{
+    uint8_t was = m->haunt[GHOST_YOU];
+    uint8_t dmg = mission_strike_dmg(m, c, action);
+
+    m->ram = (uint8_t)(m->ram - mission_cost(m, action));
+    m->spent |= DID_NET;
+    go_near(m, m->haunt[GHOST_OP], action == DO_SHOVE ? MIS_NEAR : MIS_REACH);
+    if (m->haunt[GHOST_YOU] != was) {
+        say(m, EV_DRIFT, GHOST_YOU, 0, m->haunt[GHOST_YOU]);
+    }
+    say(m, EV_GHOST, GHOST_YOU, action, dmg);
+    if (action == DO_SNARE) {
+        m->held[GHOST_OP] = 1;
+    } else if (action == DO_SHOVE) {
+        thrown(m, GHOST_OP);
+    }
+    sap(m, c, GHOST_OP, dmg);
+}
+
+uint8_t mission_strike(Mission *m, Campaign *c, uint8_t action)
+{
+    if (action < DO_JOLT || action > DO_SHOVE || !mission_can(m, c, action)) {
+        return 0;
+    }
+    m->events = 0;
+    strike(m, c, action);
+    return 1;
+}
+
+uint8_t mission_dare(Mission *m, const Campaign *c)
+{
+    if (!mission_can(m, c, DO_DUEL)) {
+        return 0;
+    }
+    go_near(m, m->haunt[GHOST_OP], MIS_NEAR);
+    m->spent |= DID_NET;
+    m->dare = DARE_ON;
+    return 1;
+}
+
+uint8_t mission_refusal(const Mission *m)
+{
+    uint8_t loss = (uint8_t)((m->signal_max[GHOST_YOU] * MIS_REFUSE_PCT + 99) /
+                             100);
+
+    /* it stings, but it never finishes you */
+    return loss < m->signal[GHOST_YOU] ? loss
+                                       : (uint8_t)(m->signal[GHOST_YOU] - 1);
+}
+
+void mission_answer(Mission *m, uint8_t yes)
+{
+    uint8_t loss;
+
+    if (!mission_dared(m)) {
+        return;
+    }
+    m->events = 0;
+    if (yes) {
+        m->dare = DARE_ON;
+        return;
+    }
+    loss = mission_refusal(m);
+    m->signal[GHOST_YOU] = (uint8_t)(m->signal[GHOST_YOU] - loss);
+    m->dare = DARE_NONE;
+    m->op_wait = MIS_DARE_WAIT;
+    say(m, EV_REFUSE, 0, 0, loss);
+}
+
+static uint8_t op_left;                  /* of their drift, this turn */
+
+static void op_drift(Mission *m, uint8_t to, uint8_t reach)
+{
+    uint8_t cell = float_to(m->haunt[GHOST_OP], to, reach, op_left);
+
+    if (cell != m->haunt[GHOST_OP]) {
+        op_left = (uint8_t)(op_left - field_dist(m->haunt[GHOST_OP], cell));
+        m->haunt[GHOST_OP] = cell;
+        say(m, EV_DRIFT, GHOST_OP, 0, cell);
+    }
+}
+
+/* What the Sys-Op can still get to. */
+static uint8_t op_near(const Mission *m, uint8_t cell, uint8_t reach)
+{
+    return field_dist(m->haunt[GHOST_OP], cell) <= op_left + reach;
+}
+
+/* Something for the guards: one of your hacks undone, the turret back, or a
+ * drum set off beside the crew. 1 if there was anything to do. */
+static uint8_t op_trick(Mission *m, Campaign *c)
+{
+    uint8_t i, worth, most = 0, cell = MIS_NONE;
+    Upload *up;
+
+    for (i = 0; i < MIS_FOES; ++i) {
+        Foe *f = &m->foe[i];
+
+        if (f->hp && (f->frozen > 1 || f->blinded > 1) &&
+            op_near(m, m->at[MIS_BODY_FOE + i], OP_TRICK)) {
+            op_drift(m, m->at[MIS_BODY_FOE + i], OP_TRICK);
+            f->frozen = f->blinded = 0;
+            say(m, EV_UNDO, i, 0, 0);
+            return 1;
+        }
+    }
+    /* A turret that a payload turned stays turned. */
+    if (m->turret_hp && op_near(m, MIS_TURRET_CELL, OP_TRICK) &&
+        (m->turret_stun > 1 || (m->turret_ours > 1 && m->turret_ours <= 8))) {
+        op_drift(m, MIS_TURRET_CELL, OP_TRICK);
+        m->turret_stun = m->turret_ours = 0;
+        say(m, EV_UNDO, MIS_TGT_TURRET, 0, 0);
+        return 1;
+    }
+    for (i = 0; i < MIS_UPLOADS; ++i) {
+        up = &m->up[i];
+        if (up->action && op_near(m, target_cell(m, up->target), OP_TRICK)) {
+            op_drift(m, target_cell(m, up->target), OP_TRICK);
+            say(m, EV_UNDO, up->target, 0, up->action);
+            give_ram(m, (uint8_t)(up->cost / 2));
+            up->action = 0;
+            return 1;
+        }
+    }
+    for (i = 0; i < FIELD_CELLS; ++i) {
+        if (m->ground[i] >= CELL_RIG && op_near(m, i, MIS_NEAR)) {
+            worth = rig_worth(m, c, i, 1);
+            if (worth > most) {
+                most = worth;
+                cell = i;
+            }
+        }
+    }
+    if (cell == MIS_NONE) {
+        return 0;
+    }
+    op_drift(m, cell, MIS_NEAR);
+    say(m, EV_TAMPER, 0, cell, 0);
+    m->ground[cell] = CELL_RIGGED(RIG_KIND(m->ground[cell]), 0);
+    primed = 1;
+    settle(m, c);
+    return 1;
+}
+
+static void op_strike(Mission *m, Campaign *c)
+{
+    uint8_t roll = below(m, 6), dmg, act;
+
+    if (!roll && !m->held[GHOST_YOU]) {
+        act = DO_SNARE;
+        dmg = 0;
+    } else if (roll == 1 && op_near(m, m->haunt[GHOST_YOU], MIS_NEAR)) {
+        act = DO_SHOVE;
+        dmg = MIS_SHOVE;
+    } else {
+        act = DO_JOLT;
+        dmg = (uint8_t)(OP_JOLT + hack_sec(m) / 3);
+    }
+    op_drift(m, m->haunt[GHOST_YOU], act == DO_SHOVE ? MIS_NEAR : MIS_REACH);
+    say(m, EV_GHOST, GHOST_OP, act, dmg);
+    if (act == DO_SNARE) {
+        m->held[GHOST_YOU] = 1;
+    } else if (act == DO_SHOVE) {
+        thrown(m, GHOST_YOU);
+    }
+    sap(m, c, GHOST_YOU, dmg);
+}
+
+/* The Sys-Op's turn. */
+static void op_turn(Mission *m, Campaign *c)
+{
+    uint8_t alone = !foe_count(m) && !m->turret_hp;
+
+    m->drift = MIS_DRIFT;                /* and yours is fresh again */
+    m->spent = 0;
+    if (m->held[GHOST_YOU]) {
+        --m->held[GHOST_YOU];
+    }
+    if (!m->sysop) {
+        return;
+    }
+    if (m->op_wait) {
+        --m->op_wait;
+    }
+    if (m->held[GHOST_OP]) {
+        --m->held[GHOST_OP];
+        return;
+    }
+    op_left = MIS_DRIFT;
+    /* In the world: not two turns running, as if they had to save up too. */
+    m->op_tired = !m->op_tired && !alone && op_trick(m, c);
+
+    /* And in the net. */
+    if (!m->op_wait && op_near(m, m->haunt[GHOST_YOU], MIS_NEAR) &&
+        !below(m, OP_DARES)) {
+        op_drift(m, m->haunt[GHOST_YOU], MIS_NEAR);
+        m->dare = DARE_ASKED;
+        say(m, EV_DARE, 0, 0, 0);
+        return;
+    }
+    if (op_near(m, m->haunt[GHOST_YOU], MIS_REACH) && below(m, 3)) {
+        op_strike(m, c);
+    } else if (m->signal[GHOST_OP] * 2 < m->signal_max[GHOST_OP]) {
+        op_drift(m, MIS_CONSOLE_CELL, 0);        /* where jolts do less */
+    } else {
+        op_drift(m, m->haunt[GHOST_YOU], MIS_REACH);
+    }
+}
+#endif
+
 static void netrunner_turn(Mission *m, Campaign *c, uint8_t action)
 {
     uint8_t i;
@@ -2156,6 +2586,13 @@ static void netrunner_turn(Mission *m, Campaign *c, uint8_t action)
     case DO_PAYLOAD:
         payload_fire(m, c);
         break;
+#ifdef MIS_GHOSTS
+    case DO_JOLT:
+    case DO_SNARE:
+    case DO_SHOVE:
+        strike(m, c, action);
+        break;
+#endif
     case DO_SPIKE:
         --c->items[ITEM_BREACH_SPIKE];
         for (i = m->room; i < m->def.room_count; ++i) {
@@ -2352,6 +2789,11 @@ static uint8_t begin_turn(Mission *m, Campaign *c, uint8_t action)
     if (mission_is_quickhack(action) || !mission_can(m, c, action)) {
         return 0;
     }
+#ifdef MIS_GHOSTS
+    if (action == DO_DUEL) {                 /* not a way to spend a turn */
+        return 0;
+    }
+#endif
     if (action == DO_ABORT) {
         cancel_uploads(m);
         m->aborted = 1;
@@ -2395,6 +2837,12 @@ static void finish_turn(Mission *m, Campaign *c)
     turret_turn(m, c);
     settle(m, c);
     medic_turn(m, c);
+#ifdef MIS_GHOSTS
+    op_turn(m, c);
+    if (m->phase != MIS_COMBAT) {
+        return;
+    }
+#endif
 
     /* Statuses wear off; the vat-grown knit back together. */
     for (i = 0; i < MIS_FOES; ++i) {
@@ -2445,6 +2893,11 @@ static void finish_turn(Mission *m, Campaign *c)
         return;
     }
 
+#ifdef MIS_GHOSTS
+    if (m->sysop) {                          /* it is not over yet */
+        return;
+    }
+#endif
     /* Holding the door. With nobody left to hold it from, on with it. */
     if (m->sysop) {
         --m->hold;
@@ -2460,6 +2913,9 @@ static void finish_turn(Mission *m, Campaign *c)
             /* The Architect takes over the floor. */
             m->boss_phase = 1;
             m->sysop = 1 + DS_ARCHITECT;
+#ifdef MIS_GHOSTS
+            raise_op(m, c);
+#endif
             say(m, EV_PHASE_TWO, 0, 0, 0);
             reinforce(m, c, ARCH_BIPEDAL);
             reinforce(m, c, ARCH_BIPEDAL);
@@ -2799,6 +3255,30 @@ void mission_close_turn(Mission *m, Campaign *c)
 
 void mission_round(Mission *m, Campaign *c, uint8_t won, uint16_t ticks)
 {
+#ifdef MIS_GHOSTS
+    uint8_t loser = won ? GHOST_OP : GHOST_YOU;
+    uint8_t half = (uint8_t)((m->signal_max[loser] + 1) / 2);
+
+    (void)ticks;
+    if (!mission_duel_due(m)) {
+        return;
+    }
+    m->events = 0;
+    m->dare = DARE_NONE;
+    m->op_wait = MIS_DARE_WAIT;
+    m->rounds_won = (uint8_t)(m->rounds_won + (won != 0));
+    m->rounds_lost = (uint8_t)(m->rounds_lost + !won);
+    say(m, EV_ROUND, won != 0, 0, half);
+    m->haunt[loser] = won ? FIELD_CELL(FIELD_COLS - 1, 1) : GHOST_CELL;
+    say(m, EV_DRIFT, loser, 0, m->haunt[loser]);
+    sap(m, c, loser, half);
+    if (!m->sysop && !foe_count(m) && !m->turret_hp) {
+#ifdef MIS_ORDERS
+        m->open = m->moved = m->acted = 0;
+#endif
+        end_room(m, c);
+    }
+#else
     uint8_t turns = 1;
 
     if (!mission_duel_due(m)) {
@@ -2835,6 +3315,7 @@ void mission_round(Mission *m, Campaign *c, uint8_t won, uint16_t ticks)
     }
     m->hold = turns;
     say(m, EV_ROUND, won != 0, 0, turns);
+#endif
 }
 
 void mission_next_room(Mission *m, Campaign *c)

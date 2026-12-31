@@ -63,6 +63,21 @@ static int flashing(const MissionUi *u)
     return u->sh.ui.alert_ticks && ((u->sh.ui.alert_ticks / 6) & 1);
 }
 
+#ifdef MIS_GHOSTS
+/* What is being told is between the ghosts, and not somebody's turn. */
+static int ghostly(const MissionUi *u)
+{
+    const MisEvent *e = &u->m.event[0];
+
+    return u->m.events && mission_ui_playing(u) && !u->m.open &&
+           (e->type == EV_ROUND || e->type == EV_REFUSE ||
+            ((e->type == EV_GHOST || e->type == EV_DRIFT) &&
+             e->a == GHOST_YOU));
+}
+#else
+#define ghostly(u) 0
+#endif
+
 static void top_lines(const MissionUi *u, const Campaign *c)
 {
     int hot = c->trace >= 60;
@@ -98,10 +113,16 @@ static void top_lines(const MissionUi *u, const Campaign *c)
     if (u->view != MV_MENU || u->m.phase != MIS_COMBAT) {
         return;
     }
+#ifdef MIS_GHOSTS
+    if (mission_dared(&u->m) && u->shown >= u->m.events) {
+        ui_text(224, 8, C_YELLOW, "DUEL?");
+    } else
+#endif
 #ifdef MIS_ORDERS
     if (mission_ui_leading(u)) {
         ui_text(224, 8, C_YELLOW, "TURN %u",
-            u->m.turn + (u->m.open || mission_ui_playing(u) ? 0u : 1u));
+            u->m.turn + (u->m.open || (mission_ui_playing(u) && !ghostly(u))
+                             ? 0u : 1u));
     } else
 #endif
     ui_text(224, 8, u->paused ? C_YELLOW : C_LGREEN,
@@ -188,6 +209,12 @@ static const char *key_look(const MissionUi *u, uint8_t cmd, int *icon)
     if (cmd == CMD_DO) {
         *icon = u->pick == PICK_SHOT ? IC_AIM : u->pick == PICK_MOVE ? IC_CHECK
              : u->pick == PICK_EMP ? IC_BOLT : IC_BOMB;
+#ifdef MIS_GHOSTS
+        if (u->pick == PICK_GHOST) {
+            *icon = IC_CHECK;
+            return "GO";
+        }
+#endif
         return u->pick == PICK_SHOT ? "FIRE"
               : u->pick == PICK_MOVE ? "GO" : "THROW";
     }
@@ -202,7 +229,23 @@ static const char *key_look(const MissionUi *u, uint8_t cmd, int *icon)
         return u->lead ? "AUTO" : "ORDERS";
     }
 #endif
+#ifdef MIS_GHOSTS
+    if (cmd == CMD_DECK && u->m.sysop) {
+        *icon = IC_DECK;
+        return "GHOST";
+    }
+#endif
     switch (cmd) {
+#ifdef MIS_GHOSTS
+    case DO_JOLT:     *icon = IC_BOLT;     return "JOLT";
+    case DO_SNARE:    *icon = IC_LOCK;     return "SNARE";
+    case DO_SHOVE:    *icon = IC_SKIP;     return "SHOVE";
+    case DO_DUEL:     *icon = IC_CONSOLE;  return "DUEL";
+    case CMD_HAUNT:   *icon = IC_MOVE;     return "MOVE";
+    case CMD_WAIT:    *icon = IC_CLOCK;    return "WAIT";
+    case CMD_ACCEPT:  *icon = IC_CONSOLE;  return "DUEL";
+    case CMD_REFUSE:  *icon = IC_CROSS;    return "REFUSE";
+#endif
     case CMD_SHOOT:   *icon = IC_GUN;      return "SHOOT";
     case CMD_MOVE:    *icon = IC_MOVE;     return "MOVE";
     case CMD_THROW:   *icon = IC_BOMB;     return "THROW";
@@ -446,11 +489,93 @@ static void card_job(const MissionUi *u, const Campaign *c)
     }
 }
 
+#ifdef MIS_GHOSTS
+/* A ghost at the head of the card. */
+static void head_ghost(const MissionUi *u, uint8_t which, const char *who,
+                       const char *what)
+{
+    gfx_rect(IN_X, HEAD_1, 34, 34, C_BLACK);
+    hud_box(IN_X, HEAD_1, 34, 34, which ? C_PURPLE : C_LBLUE);
+    mission_ghost_draw(IN_X + 17, HEAD_1 + 17, 2, which, u->sh.clock);
+    ui_name(SIDE_X, HEAD_1, SIDE_W, C_WHITE, who);
+    ui_tiny(SIDE_X, HEAD_2, u->m.held[which] ? C_YELLOW : C_CYAN, "%s",
+            u->m.held[which] ? "SNARED" : what);
+    ui_bar(SIDE_X, HEAD_3, SIDE_W, u->signal[which], u->m.signal_max[which],
+           which ? C_PURPLE : C_CYAN);
+    ui_tiny(SIDE_X, HEAD_4, C_LGREY, "SIGNAL %u/%u", u->signal[which],
+            u->m.signal_max[which]);
+    ui_rule(BODY_Y - 4);
+}
+
+/* Theirs, what yours could do to it, and what yours has left. */
+static void card_op(const MissionUi *u)
+{
+    int cmd = u->chosen;
+
+    head_ghost(u, GHOST_OP, "SYS-OP",
+               !u->m.sysop ? "BEATEN"
+               : DUEL_NAME[(u->m.sysop - 1u) % DS_COUNT]);
+    switch (cmd) {
+    case DO_SNARE:
+        body_note(IC_LOCK, C_YELLOW, "SNARE", "FROM 3 SPACES. THEY",
+                  "LOSE THEIR NEXT TURN.", 0);
+        break;
+    case DO_SHOVE:
+        body_note(IC_SKIP, C_WHITE, "SHOVE", "FROM BESIDE THEM. HURTS",
+                  "A LITTLE, 4 SPACES BACK", 0);
+        break;
+    case DO_DUEL:
+    case CMD_ACCEPT:
+        body_note(IC_CONSOLE, C_LRED, "DUEL", "ONE ROUND. THE LOSER",
+                  "DROPS HALF THEIR SIGNAL", 0);
+        break;
+    case CMD_REFUSE:
+        body_note(IC_CROSS, C_LRED, "REFUSE", "IT STINGS A LITTLE, AND",
+                  "THEY LET YOU BE A WHILE", 0);
+        break;
+    default:
+        body_note(IC_BOLT, C_CYAN, "JOLT", "FROM 3 SPACES. IT DOES",
+                  "HALF BY THEIR CONSOLE.", 0);
+        break;
+    }
+    ui_tiny(IN_X, BODY_Y + 45, C_LGREY, "YOU");
+    ui_bar(IN_X + 16, BODY_Y + 44, IN_W - 40, u->signal[GHOST_YOU],
+           u->m.signal_max[GHOST_YOU], C_CYAN);
+    ui_tiny(IN_X + IN_W - 20, BODY_Y + 45, C_WHITE, "%u/%u",
+            u->signal[GHOST_YOU], u->m.signal_max[GHOST_YOU]);
+}
+
+/* Yours, on its way somewhere. */
+static void card_haunt(const MissionUi *u, const Campaign *c)
+{
+    char left[24];
+
+    head_ghost(u, GHOST_YOU, c->netrunner.handle, "YOUR GHOST");
+    snprintf(left, sizeof left, "%u SPACE%s LEFT", u->m.drift,
+             u->m.drift == 1 ? "" : "S");
+    body_note(IC_MOVE, C_CYAN, "MOVE", left, "THROUGH WALLS AND ALL.",
+              "IT ALSO GOES BY ITSELF");
+}
+#endif
+
 /* Whose round was whose. */
 static void score(const MissionUi *u, int y)
 {
     int i;
 
+#ifdef MIS_GHOSTS
+    if (!u->drill) {                         /* or what is left of whom */
+        for (i = 0; i < 2; ++i) {
+            ui_name(IN_X, y + i * 14, 48, i ? C_LRED : C_LGREEN,
+                    i ? "SYS-OP" : "YOU");
+            ui_bar(IN_X + 52, y + 1 + i * 14, IN_W - 52,
+                   u->m.signal[i ? GHOST_OP : GHOST_YOU],
+                   u->m.signal_max[i ? GHOST_OP : GHOST_YOU],
+                   i ? C_PURPLE : C_CYAN);
+        }
+        return;
+    }
+#endif
     for (i = 0; i < 2; ++i) {
         ui_name(IN_X, y + i * AT(14, 16), 48, i ? C_LRED : C_LGREEN,
                 i ? "SYS-OP" : "YOU");
@@ -492,7 +617,12 @@ static void card_runner(const MissionUi *u, const Campaign *c)
         ui_tiny(IN_X, BODY_Y + 12, C_WHITE, dash ? "THE MORE YOU LEARN." : "");
         return;
     }
+#ifdef MIS_GHOSTS
+    ui_tiny(IN_X, BODY_Y + 3, C_LGREY, u->drill ? "ROUNDS WON"
+                                                : "SIGNAL LEFT");
+#else
     ui_tiny(IN_X, BODY_Y + 3, C_LGREY, "ROUNDS WON");
+#endif
     score(u, BODY_Y + 15);
 }
 
@@ -534,6 +664,16 @@ static void card_target(const MissionUi *u, const Campaign *c)
     const Foe *f = u->target < MIS_FOES ? &u->m.foe[u->target] : 0;
     int i;
 
+#ifdef MIS_GHOSTS
+    if (u->pick == PICK_GHOST || u->chosen == CMD_HAUNT) {
+        card_haunt(u, c);
+        return;
+    }
+    if (u->target == MIS_TGT_OP) {
+        card_op(u);
+        return;
+    }
+#endif
     if (u->target > MIS_TGT_TURRET) {
         card_job(u, c);
         return;
@@ -855,6 +995,13 @@ static void card_seat(const MissionUi *u, const Campaign *c)
                   "AS THEY SEE FIT.", 0);
         break;
     case CMD_DECK:
+#ifdef MIS_GHOSTS
+        if (m->sysop) {
+            body_note(IC_DECK, C_CYAN, "YOUR GHOST", "A TURN: ONE HACK FOR",
+                      "THE CREW, ONE ATTACK ON", "THE SYS-OP. SAME RAM.");
+            break;
+        }
+#endif
         body_note(IC_DECK, C_CYAN, "YOUR DECK", "BLIND GUARDS, FREEZE",
                   "MACHINES, TURN THEIR", "TURRET. COSTS NO TURN.");
         break;
@@ -916,6 +1063,11 @@ void mission_card_draw(const MissionUi *u, const Campaign *c)
     ui_card(edge);
     if (u->view == MV_HACK || u->view == MV_DUEL) {
         card_runner(u, c);
+#ifdef MIS_GHOSTS
+    } else if (u->view == MV_MENU && u->tab == UI_MODE_CAM &&
+               mission_dared(m) && u->shown >= m->events) {
+        card_op(u);
+#endif
     } else if (u->view == MV_TALLY || u->tab != UI_MODE_CAM ||
                m->phase != MIS_COMBAT || mission_duel_due(m)) {
         if (u->chosen == CMD_CRACK && m->phase != MIS_COMBAT &&
@@ -930,6 +1082,10 @@ void mission_card_draw(const MissionUi *u, const Campaign *c)
         } else {
             card_job(u, c);
         }
+#ifdef MIS_GHOSTS
+    } else if (mission_ui_leading(u) && ghostly(u)) {
+        card_op(u);
+#endif
 #ifdef MIS_ORDERS
     } else if (mission_ui_leading(u) && mission_ui_playing(u) && !m->open) {
         ui_word(IN_X, CARD_Y + 6, "THEIR TURN", AT(C_LRED, C_YELLOW));

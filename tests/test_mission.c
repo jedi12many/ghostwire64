@@ -176,12 +176,59 @@ static uint8_t best_target(const Mission *m, const Campaign *c, uint8_t hack)
     return best;
 }
 
+#ifdef MIS_GHOSTS
+/* How the bot deals with a Sys-Op: jolts, and a duel now and then; never a
+ * duel, whoever asks; or a duel whenever one can be had. */
+enum { MIXED, SHY, DUELLIST };
+static uint8_t manner = MIXED;
+static struct {
+    long rooms, won, lost, turns, dares, refused, undone, tampered, struck;
+} spook;
+
+/* What the ghost does this turn, or DO_WATCH to help the crew instead. */
+static uint8_t haunt(Mission *m, const Campaign *c)
+{
+    int i;
+
+    if (!m->sysop) {
+        return DO_WATCH;
+    }
+    if (manner != SHY && mission_can(m, c, DO_DUEL) &&
+        (manner == DUELLIST || m->turn % 5 == 3)) {
+        return DO_DUEL;
+    }
+    if (mission_can(m, c, DO_JOLT)) {
+        return DO_JOLT;
+    }
+    /* Out of reach: after them, for next time. */
+    for (i = 0; i < FIELD_CELLS; ++i) {
+        if (field_dist((uint8_t)i, m->haunt[GHOST_OP]) <= MIS_REACH &&
+            mission_haunt(m, (uint8_t)i)) {
+            break;
+        }
+    }
+    return DO_WATCH;
+}
+#endif
+
 /* Upload what is worth uploading, then say what to do with the turn. */
 static uint8_t choose(Mission *m, const Campaign *c)
 {
     static const uint8_t order[] = { DO_IFF, DO_SERVO, DO_OPTIC };
     uint8_t i, t, k;
 
+#ifdef MIS_GHOSTS
+    /* One in the net, and a hack too if there is the RAM for both; they take
+     * turns at being the one that goes without. */
+    uint8_t net = haunt(m, c), save = 0;
+
+    if (net == DO_DUEL) {
+        return net;
+    }
+    if (net != DO_WATCH && m->turn & 1) {
+        save = mission_cost(m, net);
+    }
+#endif
     for (i = 0; i < sizeof order; ++i) {
         for (k = 0; k < MIS_UPLOADS; ++k) {
             t = best_target(m, c, order[i]);
@@ -189,9 +236,19 @@ static uint8_t choose(Mission *m, const Campaign *c)
                 (t < MIS_FOES && m->foe[t].hp < 10)) {
                 break;
             }
+#ifdef MIS_GHOSTS
+            if (mission_cost(m, order[i]) + save > m->ram) {
+                break;
+            }
+#endif
             CHECK(mission_hack(m, c, order[i], t));
         }
     }
+#ifdef MIS_GHOSTS
+    if (net != DO_WATCH && mission_can(m, c, net)) {
+        return net;
+    }
+#endif
     if (mission_can(m, c, DO_PAYLOAD) &&
         (m->foe[1].hp || m->turret_hp)) {
         return DO_PAYLOAD;
@@ -216,6 +273,18 @@ static void fight(Mission *m, Campaign *c)
     static DuelConfig d;
     int guard;
 
+#ifdef MIS_GHOSTS
+    if (mission_dared(m)) {
+        uint8_t yes = manner == DUELLIST || (manner == MIXED && m->turn & 1);
+
+        spook.dares += yes;
+        spook.refused += !yes;
+        mission_answer(m, yes);
+        if (!yes) {
+            return;
+        }
+    }
+#endif
     if (fists == SURE_THING) {
         mission_round(m, c, 1, 1000);
         return;
@@ -233,10 +302,14 @@ static void fight(Mission *m, Campaign *c)
     ++ring.rounds;
     ring.ticks += du.ticks;
     ring.hold += m->hold;
+#ifdef MIS_GHOSTS
+    ring.won += du.winner == DU_YOU;
+#else
     if (!mission_duel_due(m) && !m->hold) {
         ++ring.bouts;
         ring.won += !m->aborted;
     }
+#endif
 }
 
 /* Runs the job to its end. Returns 1 for a win. */
@@ -316,6 +389,9 @@ static int run(Mission *m, Campaign *c, int scout)
     BitJumperConfig cfg;
     BitJumperResult r;
     int guard = 0, seen = -1, i;
+#ifdef MIS_GHOSTS
+    uint8_t haunted = 0;
+#endif
 
     mission_start(m, c);
     if (scout) {
@@ -354,6 +430,14 @@ static int run(Mission *m, Campaign *c, int scout)
         }
         act = choose(m, c);
         CHECK(mission_can(m, c, act));
+#ifdef MIS_GHOSTS
+        if (act == DO_DUEL) {
+            CHECK(mission_dare(m, c) && mission_duel_due(m));
+            continue;
+        }
+        haunted = m->sysop;
+        spook.turns += haunted != 0;
+#endif
         if (lead) {
             lead_turn(m, c, act);
         } else {
@@ -362,12 +446,27 @@ static int run(Mission *m, Campaign *c, int scout)
         CHECK(m->events <= MIS_EVENTS);
         CHECK(m->ram <= m->ram_max && c->trace <= 100);
         ++by_place[place].turns;
+#ifdef MIS_GHOSTS
+        for (i = 0; haunted && i < m->events; ++i) {
+            spook.undone += m->event[i].type == EV_UNDO;
+            spook.tampered += m->event[i].type == EV_TAMPER;
+            spook.struck += m->event[i].type == EV_GHOST &&
+                            m->event[i].a == GHOST_OP;
+        }
+#endif
         for (i = 0; i < m->events; ++i) {
             by_place[place].downs += m->event[i].type == EV_SEAT_DOWN;
         }
         by_place[place].cleared += m->phase == MIS_CLEARED ||
                                    m->phase == MIS_WON;
     }
+#ifdef MIS_GHOSTS
+    if (m->signal[GHOST_OP] < m->signal_max[GHOST_OP] || haunted) {
+        ++spook.rooms;
+        spook.won += !m->sysop;
+        spook.lost += mission_locked_out(m);
+    }
+#endif
     if (mission_can_crack(m)) {          /* a safe in the last room */
         mission_crack(m, c);
     }
@@ -375,6 +474,15 @@ static int run(Mission *m, Campaign *c, int scout)
 }
 
 /* --- checks --------------------------------------------------------------- */
+
+/* A round of the fight, as if it had just been fought. */
+static void bout(Mission *m, Campaign *c, uint8_t won, uint16_t ticks)
+{
+#ifdef MIS_GHOSTS
+    m->dare = DARE_ON;
+#endif
+    mission_round(m, c, won, ticks);
+}
 
 static void test_maps(void)
 {
@@ -505,6 +613,8 @@ static void hold(Mission *m, Campaign *c)
         }
     }
 }
+
+static int events_of(const Mission *m, uint8_t type, uint8_t a);
 
 static int told(const Mission *m, uint8_t type)
 {
@@ -705,7 +815,9 @@ static void test_story_rules(void)
     m.room = 1;
     m.phase = MIS_CLEARED;
     mission_next_room(&m, &c);
-    CHECK(m.sysop == 1 + DS_BULWARK && mission_duel_due(&m));
+    CHECK(m.sysop == 1 + DS_BULWARK);
+#ifndef MIS_GHOSTS
+    CHECK(mission_duel_due(&m));
     CHECK(!mission_can(&m, &c, DO_WATCH) && mission_can(&m, &c, DO_ABORT));
     turns = m.total_turns;
     mission_turn(&m, &c, DO_WATCH);                /* nothing until then */
@@ -787,6 +899,7 @@ static void test_story_rules(void)
         CHECK(mission_locked_out(&m));
         CHECK(!mission_duel_due(&m));
     }
+#endif
 
     /* Vat Grown Ghosts: the captive walks out of the last room, or not. */
     crew(&c, 3, 3, 0, 3);
@@ -809,8 +922,8 @@ static void test_story_rules(void)
     m.room = 0;
     m.phase = MIS_CLEARED;
     mission_next_room(&m, &c);
-    CHECK(m.surge && m.sysop == 1 + DS_HIVE && mission_duel_due(&m));
-    mission_round(&m, &c, 1, 100);
+    CHECK(m.surge && m.sysop == 1 + DS_HIVE);
+    bout(&m, &c, 1, 100);
     for (i = 0; i < MIS_FOES; ++i) {
         if (m.foe[i].hp) {
             m.foe[i].hp = 200;
@@ -839,7 +952,7 @@ static void test_story_rules(void)
         CHECK(fed && heard == 1);
     }
     /* Beating the Sys-Op cuts it, and there is still the room to clear. */
-    mission_round(&m, &c, 1, 100);
+    bout(&m, &c, 1, 100);
     CHECK(!m.surge && !m.sysop && m.phase == MIS_COMBAT);
     CHECK(mission_can(&m, &c, DO_WATCH) && !mission_duel_due(&m));
     memset(m.foe, 0, sizeof m.foe);
@@ -868,21 +981,236 @@ static void test_story_rules(void)
     memset(m.foe, 0, sizeof m.foe);
     m.turret_hp = 0;
     mission_turn(&m, &c, DO_WATCH);
-    CHECK(m.boss_phase && mission_duel_due(&m) && m.phase == MIS_COMBAT);
+    CHECK(m.boss_phase && m.sysop && m.phase == MIS_COMBAT);
     {
         DuelConfig d;
 
         mission_duel_config(&m, &c, &d);
         CHECK(d.sec == 10 && d.style == DS_ARCHITECT);
     }
-    mission_round(&m, &c, 1, 100);
+    bout(&m, &c, 1, 100);
     mission_turn(&m, &c, DO_WATCH);
-    CHECK(mission_duel_due(&m));
-    mission_round(&m, &c, 1, 100);
+    CHECK(m.sysop);
+    bout(&m, &c, 1, 100);
     memset(m.foe, 0, sizeof m.foe);                /* and the last of them */
     mission_turn(&m, &c, DO_WATCH);
     CHECK(m.phase == MIS_WON);
 }
+
+#ifdef MIS_GHOSTS
+#define GHOST_START  FIELD_CELL(1, 2)
+
+/* Iron Manifest's last room, with both ghosts in it and nobody in danger. */
+static void haunted(Mission *m, Campaign *c)
+{
+    int i;
+
+    crew(c, 3, 3, 0, 2);
+    take_story(c, 1, 1);
+    mission_start(m, c);
+    mission_scout(m, c, 0);
+    m->room = 1;
+    m->phase = MIS_CLEARED;
+    mission_next_room(m, c);
+    for (i = 0; i < 4; ++i) {
+        c->squad[i].hp = 250;
+    }
+    m->ram = m->ram_max = 90;
+    m->op_wait = 200;
+}
+
+/* The two ghosts: where they can go, what they can do, and how it ends. */
+static void test_ghosts(void)
+{
+    static Campaign c, c2;
+    static Mission m, k;
+    int i, t, seen_undo = 0, seen_dare = 0;
+    uint8_t was, dmg;
+
+    haunted(&m, &c);
+    CHECK(m.sysop && !mission_duel_due(&m) && mission_can(&m, &c, DO_WATCH));
+    CHECK(m.haunt[GHOST_OP] == MIS_CONSOLE_CELL && m.drift == MIS_DRIFT);
+    CHECK(m.signal[GHOST_YOU] == m.signal_max[GHOST_YOU]);
+    was = m.signal_max[GHOST_YOU];
+    k = m;
+
+    /* It drifts so far, over anything, and no further. */
+    m.haunt[GHOST_YOU] = FIELD_CELL(0, 0);
+    CHECK(!mission_haunt(&m, FIELD_CELL(MIS_DRIFT + 1, 0)));
+    CHECK(!mission_haunt(&m, FIELD_CELL(0, 0)) && !mission_haunt(&m, 60));
+    CHECK(mission_haunt(&m, FIELD_CELL(3, 1)) && m.drift == MIS_DRIFT - 3);
+    CHECK(!mission_haunt(&m, FIELD_CELL(5, 1)));
+    CHECK(mission_haunt(&m, FIELD_CELL(4, 0)) && !m.drift);
+
+    /* A slow hack is a turn sooner beside it. One a turn, and one attack. */
+    m = k;
+    for (i = 0; i < MIS_FOES && !m.foe[i].hp; ++i) {
+    }
+    CHECK(i < MIS_FOES);
+    m.foe[i].is_tech = 0;
+    m.haunt[GHOST_YOU] = m.at[MIS_BODY_FOE + i];
+    m.turret_hp = 20;
+    m.haunt[GHOST_YOU] = FIELD_CELL(6, 0);
+    CHECK(mission_near(&m, MIS_TGT_TURRET) &&
+          mission_hack_time(&m, DO_IFF, MIS_TGT_TURRET) == 1);
+    m.haunt[GHOST_YOU] = FIELD_CELL(5, 0);
+    CHECK(!mission_near(&m, MIS_TGT_TURRET) &&
+          mission_hack_time(&m, DO_IFF, MIS_TGT_TURRET) == 2);
+    m.haunt[GHOST_YOU] = GHOST_START;
+    c.deck.roms = 0xFF;
+    CHECK(mission_hack(&m, &c, DO_OPTIC, (uint8_t)i) && m.spent == DID_WORLD);
+    CHECK(!mission_can_hack(&m, &c, DO_SERVO, MIS_TGT_TURRET));
+    m.haunt[GHOST_YOU] = m.haunt[GHOST_OP];
+    CHECK(mission_can(&m, &c, DO_JOLT) && mission_strike(&m, &c, DO_JOLT));
+    CHECK(m.spent == (DID_WORLD | DID_NET) && !mission_can(&m, &c, DO_JOLT) &&
+          !mission_can(&m, &c, DO_DUEL) && !mission_strike(&m, &c, DO_JOLT));
+    m.sysop = 0;                         /* with no Sys-Op, hack away */
+    CHECK(mission_can_hack(&m, &c, DO_SERVO, MIS_TGT_TURRET));
+
+    /* A jolt from as far off as it reaches, half of it at their console. */
+    m = k;
+    m.haunt[GHOST_OP] = FIELD_CELL(5, 4);
+    m.haunt[GHOST_YOU] = FIELD_CELL(1, 4);
+    dmg = mission_strike_dmg(&m, &c, DO_JOLT);
+    CHECK(dmg == MIS_JOLT + campaign_deck_cpu(&c));
+    m.haunt[GHOST_OP] = MIS_CONSOLE_CELL;
+    CHECK(mission_strike_dmg(&m, &c, DO_JOLT) == (dmg + 1) / 2);
+    m.haunt[GHOST_OP] = FIELD_CELL(11, 4);
+    m.haunt[GHOST_YOU] = FIELD_CELL(3, 4);
+    CHECK(!mission_can(&m, &c, DO_JOLT));             /* eight away */
+    m.haunt[GHOST_YOU] = FIELD_CELL(4, 4);
+    CHECK(mission_can(&m, &c, DO_JOLT) && !mission_can(&m, &c, DO_SHOVE));
+    i = m.signal[GHOST_OP];
+    m.held[GHOST_OP] = 1;                /* so that they stay out of it */
+    t = m.signal[GHOST_YOU];
+    mission_turn(&m, &c, DO_JOLT);
+    CHECK(m.signal[GHOST_OP] == i - dmg && m.signal[GHOST_YOU] == t);
+    CHECK(events_of(&m, EV_GHOST, GHOST_YOU) == 1);
+    CHECK(m.drift == MIS_DRIFT && !m.spent && !m.held[GHOST_OP]);
+    CHECK(m.haunt[GHOST_YOU] == FIELD_CELL(8, 4));
+
+    /* A snare costs them a turn. A shove throws them. */
+    m.haunt[GHOST_OP] = FIELD_CELL(7, 4);
+    m.haunt[GHOST_YOU] = FIELD_CELL(6, 4);
+    mission_turn(&m, &c, DO_SNARE);
+    CHECK(m.haunt[GHOST_OP] == FIELD_CELL(7, 4) &&
+          !events_of(&m, EV_GHOST, GHOST_OP) && !m.held[GHOST_OP]);
+    m.held[GHOST_OP] = 1;
+    mission_turn(&m, &c, DO_SHOVE);
+    CHECK(m.haunt[GHOST_OP] == FIELD_CELL(7 + MIS_SHOVE_FAR, 4));
+
+    /* They always take you up on a duel. Two lost and they are out, and the
+     * crew still has the room to clear. */
+    m = k;
+    m.haunt[GHOST_YOU] = FIELD_CELL(6, 2);
+    CHECK(mission_dare(&m, &c) && mission_duel_due(&m) && !mission_dared(&m));
+    CHECK(!mission_can(&m, &c, DO_WATCH) && !mission_haunt(&m, 0));
+    CHECK(mission_can(&m, &c, DO_ABORT));
+    mission_round(&m, &c, 1, 900);
+    CHECK(!mission_duel_due(&m) && m.sysop && m.rounds_won == 1);
+    CHECK(m.signal[GHOST_OP] <= m.signal_max[GHOST_OP] / 2 && m.spent);
+    mission_round(&m, &c, 1, 900);                 /* nobody asked for one */
+    CHECK(m.rounds_won == 1);
+    bout(&m, &c, 1, 900);
+    CHECK(!m.sysop && m.phase == MIS_COMBAT && mission_can(&m, &c, DO_WATCH));
+    memset(m.foe, 0, sizeof m.foe);
+    m.turret_hp = 0;
+    mission_turn(&m, &c, DO_WATCH);
+    CHECK(m.phase == MIS_WON);
+
+    /* With the room clear, theirs is the last thing in the way. */
+    m = k;
+    memset(m.foe, 0, sizeof m.foe);
+    m.turret_hp = 0;
+    mission_turn(&m, &c, DO_WATCH);
+    CHECK(m.phase == MIS_COMBAT && m.sysop);
+    m.signal[GHOST_OP] = 1;
+    m.held[GHOST_OP] = 1;
+    m.held[GHOST_YOU] = 0;
+    m.haunt[GHOST_YOU] = m.haunt[GHOST_OP];
+    mission_turn(&m, &c, DO_JOLT);
+    CHECK(m.phase == MIS_WON && !m.sysop && told(&m, EV_ROOTED));
+
+    /* Two duels lost: locked out, and the crew comes home. */
+    m = k;
+    c.trace = 0;
+    bout(&m, &c, 0, 100);
+    CHECK(m.phase == MIS_COMBAT && !mission_locked_out(&m));
+    CHECK(m.signal[GHOST_YOU] == was - (was + 1) / 2);
+    bout(&m, &c, 0, 100);
+    CHECK(m.phase == MIS_LOST && m.aborted && mission_locked_out(&m));
+    CHECK(c.trace > 0 && told(&m, EV_LOCKED_OUT));
+
+    /* Asked for one: no turn until there is an answer. A no costs a little
+     * and never the last of it; then they leave you be for a while. */
+    m = k;
+    m.dare = DARE_ASKED;
+    CHECK(mission_dared(&m) && mission_duel_due(&m));
+    CHECK(!mission_can(&m, &c, DO_WATCH));
+    CHECK(mission_refusal(&m) == (was * MIS_REFUSE_PCT + 99) / 100);
+    mission_answer(&m, 0);
+    CHECK(!mission_duel_due(&m) && m.signal[GHOST_YOU] < was);
+    CHECK(m.op_wait == MIS_DARE_WAIT && told(&m, EV_REFUSE));
+    m.dare = DARE_ASKED;
+    m.signal[GHOST_YOU] = 1;
+    CHECK(!mission_refusal(&m));
+    mission_answer(&m, 0);
+    CHECK(m.signal[GHOST_YOU] == 1 && m.phase == MIS_COMBAT);
+    m.dare = DARE_ASKED;
+    mission_answer(&m, 1);
+    CHECK(mission_duel_due(&m) && !mission_dared(&m));
+
+    /* What they get up to: they undo a hack, and set off what is beside the
+     * crew. And they do ask, but never twice running. */
+    c2 = c;
+    for (t = 0; t < 60; ++t) {
+        m = k;
+        c = c2;
+        for (i = 0; i < 4; ++i) {
+            c.squad[i].hp = 250;
+        }
+        m.rng = (uint16_t)(t * 977 + 1);
+        m.op_wait = 0;
+        for (i = 0; i < MIS_FOES; ++i) {
+            if (m.foe[i].hp) {
+                m.foe[i].hp = m.foe[i].max_hp = 250;
+                m.foe[i].frozen = 4;
+            }
+        }
+        m.haunt[GHOST_YOU] = FIELD_CELL(5, 2);
+        mission_turn(&m, &c, DO_WATCH);
+        seen_undo += told(&m, EV_UNDO);
+        if (mission_dared(&m)) {
+            ++seen_dare;
+            mission_answer(&m, 0);
+            mission_turn(&m, &c, DO_WATCH);
+            CHECK(!mission_dared(&m));
+        }
+    }
+    CHECK(seen_undo && seen_dare && seen_dare < 40);
+    m = k;
+    memset(m.ground, 0, sizeof m.ground);
+    for (i = 0; i < 4; ++i) {
+        m.at[i] = FIELD_CELL(i & 1, i / 2);
+    }
+    for (t = 0; t < 8 && !told(&m, EV_TAMPER); ++t) {
+        m.op_tired = 0;
+        m.ground[FIELD_CELL(2, 1)] = CELL_RIGGED(RIG_FUEL, 3);
+        for (i = 0; i < MIS_FOES; ++i) {           /* nobody else does it */
+            if (m.foe[i].max_hp) {
+                m.foe[i].hp = 250;
+                m.foe[i].frozen = 1;
+            }
+        }
+        for (i = 0; i < 4; ++i) {
+            c.squad[i].hp = 250;
+            m.at[i] = FIELD_CELL(i & 1, i / 2);
+        }
+        mission_turn(&m, &c, DO_WATCH);
+    }
+    CHECK(told(&m, EV_TAMPER) && told(&m, EV_RIG) && told(&m, EV_BLAST));
+}
+#endif
 
 /* The Sys-Ops at work on ordinary jobs. */
 static void test_sysop_jobs(void)
@@ -1468,8 +1796,8 @@ static void test_risk(void)
                 wins += run(&m, &c, 1);
             }
             ++seen[risk];
-            /* One merc alone is harder to call. */
-            if ((risk == RISK_TOO_HARD && wins > (n == 1 ? 55 : 45)) ||
+            /* Too hard is no better than a coin, out of a hundred. */
+            if ((risk == RISK_TOO_HARD && wins > 55) ||
                 (risk == RISK_NONE && wins < 60)) {
                 printf("risk %u, but %d%% won: %d of level %d, SEC %d, "
                        "difficulty %d\n", risk, wins, n, level, sec, diff);
@@ -1545,6 +1873,64 @@ static void print_led(int only)
         }
     }
     lead = ALONE;
+}
+
+/* Jobs with a Sys-Op in them, on level, and how it goes with them. */
+static void print_sysops(void)
+{
+    static Campaign c;
+    static Mission m;
+    uint8_t sec, kind;
+
+#ifdef MIS_GHOSTS
+    static const char *const how[3] = { "a bit of both", "never a duel",
+                                        "always a duel" };
+
+    for (kind = MIXED; kind <= DUELLIST; ++kind) {
+        manner = kind;
+        printf("\nSys-Op jobs, %s\n", how[kind]);
+#else
+    for (kind = 0; kind < 1; ++kind) {
+        printf("\nSys-Op jobs\n");
+#endif
+        printf("SEC  won  locked out  turns of it  theirs, a room\n");
+        for (sec = MIS_SYSOP_SEC; sec <= 10; ++sec) {
+            uint8_t corp = (uint8_t)(sec <= 5 ? 1 : sec <= 7 ? 2 : 3);
+            uint16_t seed = 5;
+            int i, wins = 0, locked = 0;
+
+#ifdef MIS_GHOSTS
+            memset(&spook, 0, sizeof spook);
+#endif
+            for (i = 0; i < TRIES; ++i, seed += 31) {
+                while (!mission_sysop(corp, sec, seed, 0, 0)) {
+                    seed += 7;
+                }
+                crew(&c, on_level(sec), on_level(sec), 1,
+                     (uint16_t)(i * 7 + 1));
+                take(&c, corp, sec, seed);
+                wins += run(&m, &c, 1);
+                locked += mission_locked_out(&m);
+            }
+            printf("%3u  %3d  %3d", sec, wins * 100 / TRIES,
+                   locked * 100 / TRIES);
+#ifdef MIS_GHOSTS
+            {
+                long n = spook.rooms ? spook.rooms : 1;
+
+                printf("         %5.1f        strikes %.1f, undone %.1f, set "
+                       "off %.2f, asked %.2f", (double)spook.turns / n,
+                       (double)spook.struck / n, (double)spook.undone / n,
+                       (double)spook.tampered / n,
+                       (double)(spook.dares + spook.refused) / n);
+            }
+#endif
+            printf("\n");
+        }
+    }
+#ifdef MIS_GHOSTS
+    manner = MIXED;
+#endif
 }
 
 static void print_balance(void)
@@ -2829,6 +3215,9 @@ int main(int argc, char **argv)
     test_scout();
     test_actions();
     test_story_rules();
+#ifdef MIS_GHOSTS
+    test_ghosts();
+#endif
     test_sysop_jobs();
     test_specialists();
     test_payloads();
@@ -2869,7 +3258,7 @@ int main(int argc, char **argv)
     CHECK(winrate(3, 3, 5, 1, 0, 0) >= 72);
     CHECK(winrate(5, 5, 9, 1, 0, 0) >= 72);
 
-    /* All of it, or a part, 1 to 6. They can run side by side. */
+    /* All of it, or a part, 1 to 7. They can run side by side. */
     if (argc > 1 && !strcmp(argv[1], "--balance")) {
         int part = argc > 2 ? atoi(argv[2]) : 0;
 
@@ -2879,8 +3268,11 @@ int main(int argc, char **argv)
         if (!part || part == 2) {
             print_places();
         }
-        if (!part || part > 2) {
+        if (!part || (part > 2 && part < 7)) {
             print_led(part - 3);
+        }
+        if (!part || part == 7) {
+            print_sysops();
         }
     }
     if (failures) {

@@ -34,6 +34,14 @@
 #define MIS_ORDERS
 #endif
 
+/* Whether the netrunner and the Sys-Op are on the floor as ghosts. The C64 does
+ * not have them yet: there the Sys-Op is a fight of three rounds, with the crew
+ * holding the door in between. */
+#if !defined(__CC65__) && !defined(GW_C64) && !defined(GW_NO_GHOSTS) && \
+    !defined(MIS_LIST)
+#define MIS_GHOSTS
+#endif
+
 /* Everybody with a place on the floor: the crew by seat, then the captive,
  * then the defenders. */
 #define MIS_BODIES      (CAM_SQUAD_MAX + 1 + MIS_FOES)
@@ -112,6 +120,7 @@ typedef struct {
 #define MIS_TGT_TURRET  MIS_FOES      /* a target: a foe slot, or this      */
 #define MIS_TGT_RIG     (MIS_FOES + 1)   /* or this and the cell of a thing */
 #define MIS_TARGETS     (MIS_TGT_RIG + FIELD_CELLS)     /* that goes off    */
+#define MIS_TGT_OP      0xF0          /* or their ghost, for one of yours   */
 
 /* What the netrunner can do. The three quick-hacks go to a target through
  * mission_hack(); the rest are orders that go with a turn. */
@@ -125,6 +134,12 @@ enum MisAction {
     DO_SPIKE,
     DO_PAYLOAD,          /* set off what the dash installed             */
     DO_ABORT,            /* pull them out                                   */
+#ifdef MIS_GHOSTS
+    DO_JOLT,             /* your ghost at theirs: a little, and sure        */
+    DO_SNARE,            /* they lose their next turn                       */
+    DO_SHOVE,            /* away from there                                 */
+    DO_DUEL,             /* a round of the fight: see mission_dare()        */
+#endif
     DO_COUNT
 };
 
@@ -179,8 +194,17 @@ enum MisEventType {
     EV_SHOT_RIG,         /* body a shoots at the thing in cell b; v = hit */
     EV_RIG,              /* the enum RigKind a in cell b goes off         */
     EV_SHORT,            /* and stops body a (MIS_BODIES: turret)         */
-    EV_FOG               /* or blinds body a                              */
+    EV_FOG,              /* or blinds body a                              */
+    /* The ghosts: a is GHOST_YOU or GHOST_OP. */
+    EV_DRIFT,            /* a is at cell v now                            */
+    EV_GHOST,            /* a does action b to the other, for v           */
+    EV_UNDO,             /* the Sys-Op frees target a; v = an upload lost */
+    EV_TAMPER,           /* and sets off the thing in cell b              */
+    EV_DARE,             /* and wants a duel                              */
+    EV_REFUSE            /* which you will not have, for v                */
 };
+
+enum Ghost { GHOST_YOU = 0, GHOST_OP, GHOST_COUNT };
 
 typedef struct {
     uint8_t type;
@@ -265,6 +289,17 @@ typedef struct {
     uint8_t rounds_won;  /* of the fight for it                             */
     uint8_t rounds_lost;
     uint8_t hold;        /* turns to the next round                         */
+#ifdef MIS_GHOSTS
+    uint8_t haunt[GHOST_COUNT];      /* the cell each ghost is in           */
+    uint8_t signal[GHOST_COUNT];     /* what is left of them                */
+    uint8_t signal_max[GHOST_COUNT];
+    uint8_t held[GHOST_COUNT];       /* turns they can do nothing           */
+    uint8_t drift;       /* cells yours can still go this turn              */
+    uint8_t spent;       /* and which of its two things it has done, DID_*  */
+    uint8_t dare;        /* enum Dare                                       */
+    uint8_t op_wait;     /* turns until they may ask for a duel             */
+    uint8_t op_tired;    /* they helped the guards last turn                */
+#endif
     uint8_t boss_phase;
     uint8_t surge;       /* the vats are still feeding this room            */
     uint8_t swept;
@@ -319,8 +354,59 @@ uint8_t mission_hack_odds(const Mission *m, const Campaign *c);  /* percent */
 void mission_turn(Mission *m, Campaign *c, uint8_t action);
 void mission_next_room(Mission *m, Campaign *c);
 /* 1 if the job is off because the Sys-Op won. */
+#ifdef MIS_GHOSTS
+#define mission_locked_out(m) \
+    ((m)->phase == MIS_LOST && (m)->sysop && !(m)->signal[GHOST_YOU])
+#else
 #define mission_locked_out(m) \
     ((m)->phase == MIS_LOST && (m)->rounds_lost >= MIS_ROUNDS)
+#endif
+
+#ifdef MIS_GHOSTS
+/* --- the ghosts ----------------------------------------------------------- */
+/* You are in the van and they are at their desk, but in there both are ghosts:
+ * they go through walls, no gun can touch them, and only a ghost can hurt a
+ * ghost. A turn, each drifts and does two things at most: one in the world, for
+ * its own side of the fight (a quick-hack of yours, or a trick of theirs), and
+ * one in the net, to the other ghost. Yours both come out of the same RAM.
+ * Beat them and the world is yours alone: hack all you like, and nobody undoes
+ * it. Nothing left of yours, and the hack has failed. */
+#define DID_WORLD       1
+#define DID_NET         2
+#define MIS_DRIFT       4    /* cells a turn, for either                    */
+#define MIS_REACH       3    /* of a jolt or a snare                        */
+#define MIS_NEAR        1    /* beside: for the rest. A hack that takes     */
+                             /* more than a turn is one sooner from there   */
+#define MIS_JOLT        4    /* plus the deck's CPU                         */
+#define MIS_SHOVE       2
+#define MIS_SHOVE_FAR   4    /* cells                                       */
+#define MIS_REFUSE_PCT  10   /* of all your signal, for turning them down   */
+#define MIS_DARE_WAIT   3    /* turns after a duel, or a refusal            */
+
+enum Dare {
+    DARE_NONE = 0,
+    DARE_ASKED,          /* the Sys-Op wants a duel: yes or no?             */
+    DARE_ON              /* a round is about to be fought                   */
+};
+
+/* What one of the four would take off the Sys-Op from here. By their console
+ * a jolt does half. */
+uint8_t mission_strike_dmg(const Mission *m, const Campaign *c,
+                           uint8_t action);
+/* Whether your ghost can get beside a target this turn. */
+uint8_t mission_near(const Mission *m, uint8_t target);
+/* Your ghost to a cell within m->drift of it. 1 if it went. */
+uint8_t mission_haunt(Mission *m, uint8_t cell);
+/* One of the first three, there and then: a turn does it too, but you need not
+ * wait for one. 1 if it was done. */
+uint8_t mission_strike(Mission *m, Campaign *c, uint8_t action);
+/* Start a duel. They never say no. It is due at once; 1 if it is on. */
+uint8_t mission_dare(Mission *m, const Campaign *c);
+/* They have asked for one, and nothing else happens until you answer. */
+#define mission_dared(m) ((m)->phase == MIS_COMBAT && (m)->dare == DARE_ASKED)
+uint8_t mission_refusal(const Mission *m);       /* what a no would cost    */
+void mission_answer(Mission *m, uint8_t yes);
+#endif
 
 /* What a merc can be told: to move, once a turn and first, and then one of the
  * others, which ends their part in it. */
@@ -398,7 +484,8 @@ uint8_t mission_best_throw(const Mission *m, const Campaign *c, uint8_t seat,
  * and part are the job's, from Offer and Campaign. */
 uint8_t mission_sysop(uint8_t corp, uint8_t sec, uint16_t seed,
                       uint8_t story, uint8_t part);
-/* 1 when the next thing to happen is a round: no turn can be taken. */
+/* 1 when the next thing to happen is a round (or, with ghosts, an answer to
+ * whether there is to be one): no turn can be taken. */
 uint8_t mission_duel_due(const Mission *m);
 /* The round about to be fought. (This and the odds are in sysop.c.) */
 void mission_duel_config(const Mission *m, Campaign *c, DuelConfig *cfg);
@@ -407,7 +494,7 @@ void mission_duel_config(const Mission *m, Campaign *c, DuelConfig *cfg);
 uint8_t mission_duel_odds(const Campaign *c, uint8_t sysop, uint8_t sec,
                           uint8_t marks);
 /* How it went, and the ticks it took. Two won take the system, two lost and
- * the crew is out. */
+ * the crew is out. With ghosts, each takes half of all the loser's signal. */
 void mission_round(Mission *m, Campaign *c, uint8_t won, uint16_t ticks);
 
 /* The safe found in a room just won: what it costs to try, whether it can be

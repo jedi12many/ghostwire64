@@ -49,15 +49,22 @@ enum MissionCmd {
     CMD_DO,              /* there, on that one                           */
     CMD_OTHER,           /* the next target, or the other grenade        */
     CMD_BACK,
+#ifdef MIS_GHOSTS
+    CMD_HAUNT,           /* your ghost, to somewhere else                */
+    CMD_WAIT,            /* nothing else for it to do this turn          */
+#endif
     CMD_SKIP,            /* on to what comes of it                       */
     /* With icons, what there is no room for on the first row. */
     CMD_MORE, CMD_MAP, CMD_CREW,
+#ifdef MIS_GHOSTS
+    CMD_ACCEPT, CMD_REFUSE,      /* the duel the Sys-Op wants            */
+#endif
     CMD_COUNT
 };
 
 /* What is being picked on the cam, for an order. */
 enum MissionPick { PICK_NONE = 0, PICK_SHOT, PICK_MOVE, PICK_FRAG, PICK_EMP,
-                   PICK_COUNT };
+                   PICK_GHOST, PICK_COUNT };
 
 /* Anyone or anything with a place on the cam. */
 #define WHO_SEAT      0                          /* + seat                  */
@@ -66,9 +73,18 @@ enum MissionPick { PICK_NONE = 0, PICK_SHOT, PICK_MOVE, PICK_FRAG, PICK_EMP,
 #define WHO_TURRET    (WHO_FOE + MIS_FOES)
 #define WHO_CONSOLE   (WHO_TURRET + 1)
 #define WHO_RIG       (WHO_CONSOLE + 1)          /* + the cell it is in     */
+#ifdef MIS_GHOSTS
+#define WHO_GHOST     MIS_TGT_OP                 /* + enum Ghost            */
+#define WHO_TARGET(t) \
+    ((uint8_t)((t) < MIS_FOES ? WHO_FOE + (t) \
+             : (t) < MIS_TGT_RIG ? WHO_TURRET \
+             : (t) == MIS_TGT_OP ? WHO_GHOST + GHOST_OP \
+                                 : WHO_RIG + (t) - MIS_TGT_RIG))
+#else
 #define WHO_TARGET(t) \
     ((uint8_t)((t) < MIS_FOES ? WHO_FOE + (t) \
              : (t) < MIS_TGT_RIG ? WHO_TURRET : WHO_RIG + (t) - MIS_TGT_RIG))
+#endif
 
 #define SLOT_TARGET   6      /* the dossier's page for what is targeted     */
 
@@ -127,7 +143,7 @@ typedef struct {
     uint8_t view;        /* enum MissionView                                */
     uint8_t tab;         /* UI_MODE_*                                       */
     uint8_t slot;        /* the dossier's subject: 0-5, or SLOT_TARGET      */
-    uint8_t target;      /* foe slot, MIS_TGT_TURRET, or MIS_NONE           */
+    uint8_t target;      /* foe slot, MIS_TGT_TURRET (_OP), or MIS_NONE     */
     uint8_t confirm;     /* pulling out wants a second press                */
     uint8_t pending;     /* what the deck run is for; DO_COUNT = backdoor   */
     uint8_t mark;            /* dash marks announced so far                */
@@ -168,6 +184,11 @@ typedef struct {
     uint8_t pace[MIS_BODIES];    /* pixels a frame                          */
     uint8_t reel[MIS_BODIES];    /* frames left staggering from a hit       */
     uint8_t ground[FIELD_CELLS]; /* as the cam has seen it                  */
+#ifdef MIS_GHOSTS
+    uint8_t haunt[GHOST_COUNT];  /* the ghosts, in the same way             */
+    int16_t gx[GHOST_COUNT], gy[GHOST_COUNT];
+    uint8_t signal[GHOST_COUNT];
+#endif
     SceneDamage damage;
     uint8_t stash_mark;  /* enum StashState as the cam has seen it          */
     uint8_t finder;      /* the seat that found it                          */
@@ -241,6 +262,11 @@ void mission_ui_strip_at(int slot, int *x, int *y);
 /* What the seat up could shoot at from there. */
 uint8_t mission_ui_can_hit(const MissionUi *u, const Campaign *c,
                            uint8_t target);
+#endif
+#ifdef MIS_GHOSTS
+/* One of the ghosts, by its middle, on the screen. */
+void mission_ghost_draw(int x, int y, int scale, uint8_t which,
+                        unsigned clock);
 #endif
 /* Where WHO_* is on the cam just now, pane-local. */
 void mission_ui_spot(const MissionUi *u, uint8_t who, int *x, int *y);
