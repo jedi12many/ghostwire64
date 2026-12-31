@@ -1518,7 +1518,7 @@ static void test_sysop(void)
     in_hand(0);
     sit_it_out();
 
-    /* Nothing left of yours, and they are out, with no more to be done. */
+    /* Nothing left of yours: locked out, and the crew fights on. */
     roll_out(24);
     go_in();
     in_hand(0);
@@ -1534,17 +1534,45 @@ static void test_sysop(void)
         frames(1);
     }
     round_out();
-    CHECK(u->m.phase == MIS_LOST && u->m.aborted);
+    CHECK(u->m.phase == MIS_COMBAT && !u->m.aborted);
     CHECK(mission_locked_out(&u->m));
     key(UI_OK);                                  /* it stays to be read */
     CHECK(u->view == MV_MENU);
-    frames(300);
-    CHECK(strstr(hub_ui_selected(&app), "SETTLE UP"));
+    for (i = 0; i < 200 && !u->rooted; ++i) {
+        frames(1);
+    }
+    CHECK(u->rooted);
     hub_ui_draw(&app);
     CHECK(!hub_ui_clipped(&app));
-    for (i = 0; i <= WHO_VIP; ++i) {             /* and they have all left */
-        CHECK(u->x[i] < 0);
+    frames(300);
+    CHECK(!u->deck && !u->rooted && !u->signal[GHOST_YOU] && u->target != MIS_TGT_OP);
+    CHECK(!choose_quietly("MU ") && !choose_quietly("JOLT"));
+    for (i = 0; i < 6; ++i) {
+        key(UI_DOWN);
+        CHECK(u->target != MIS_TGT_OP);
+        CHECK(!hub_ui_clipped(&app));
     }
+    /* With orders to give, the ghost has none to take. */
+    nobody_falls();
+    in_hand(1);
+    told();
+    hub_ui_draw(&app);
+    CHECK(!hub_ui_clipped(&app));
+    CHECK(choose_quietly("YOUR GHOST IS LOCKED OUT") && u->dim[u->cursor]);
+    key(UI_BACK);
+    in_hand(0);
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {        /* and they win it alone */
+        app.c.squad[i].hp = app.c.squad[i].level ? 200 : 0;
+    }
+    memset(u->m.foe, 0, sizeof u->m.foe);
+    u->m.turret_hp = 0;
+    if (u->paused) {
+        press('p');
+    }
+    for (i = 0; i < 40 && u->m.phase == MIS_COMBAT; ++i) {
+        frames(100);
+    }
+    CHECK(u->m.phase == MIS_CLEARED || u->m.phase == MIS_WON);
     sit_it_out();
 
     /* Pulling out from the fight itself. */

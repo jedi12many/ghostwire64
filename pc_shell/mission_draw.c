@@ -1337,9 +1337,12 @@ static void target_line(const MissionUi *u, const Campaign *c)
     } else if (m->phase == MIS_WON) {
         textf(0, INFO_Y, C_LGREEN, "THE JOB IS DONE");
     } else if (m->phase == MIS_LOST) {
-        textf(0, INFO_Y, C_LRED, mission_locked_out(m)
-                                     ? "HACK FAILED: PULLING OUT"
-                               : m->aborted ? "THEY'RE PULLING OUT"
+        textf(0, INFO_Y, C_LRED,
+#ifndef MIS_GHOSTS
+                               mission_locked_out(m)
+                                     ? "HACK FAILED: PULLING OUT" :
+#endif
+                               m->aborted ? "THEY'RE PULLING OUT"
                                             : "THE CREW IS DOWN");
     } else if (u->target == MIS_TGT_TURRET) {
         textf(0, INFO_Y, C_ORANGE, ">TURRET HP%u %s", m->turret_hp,
@@ -1416,24 +1419,42 @@ static void middle(int y, const char *s, int color)
 #else
 #define VERDICT(pc, c64) (pc)
 #endif
+#ifdef MIS_GHOSTS
+#define VERDICT_LOST "LOCKED OUT"
+#define VERDICT_NEXT "NO HACKS AND HALF PAY"
+#else
+#define VERDICT_LOST "HACK FAILED"
+#define VERDICT_NEXT "THE CREW ABORTS THE JOB"
+#endif
 
 /* How the Sys-Op fight came out, across the room: for a moment after a win,
- * and for good when it has cost them the job. */
+ * and for good when it has cost them the job, which without ghosts it does. */
 static void verdict(const MissionUi *u)
 {
     static const uint8_t blood[2] = { C_LRED, C_RED };
     static const uint8_t lime[2] = { C_LGREEN, C_GREEN };
+#ifdef MIS_GHOSTS
+    int lost = mission_locked_out(&u->m);
+#else
     int lost = mission_locked_out(&u->m) && u->shown >= u->m.events;
+#endif
     int edge = lost ? C_LRED : C_LGREEN;
     char beaten[MU_COLS + 1];
     int i;
 
+#ifdef MIS_GHOSTS
+    (void)i;
+    if (!u->rooted || u->m.phase != MIS_COMBAT) {
+        return;
+    }
+#else
     for (i = 0; lost && i <= WHO_VIP; ++i) {
         lost = u->x[i] < 0;              /* once they are all out of there */
     }
     if (!lost && !(u->rooted && u->m.phase == MIS_COMBAT)) {
         return;
     }
+#endif
 #ifdef GW_C64                                /* nobody stands in front of it */
     for (i = 0; i < SPRITES; ++i) {
         if (spr_y[i] > PANE_Y + 50 + 32 - 21 &&
@@ -1459,11 +1480,11 @@ static void verdict(const MissionUi *u)
     gfx_rect(PANE_X, PANE_Y + (lost ? 79 : 67), BJ_PANE_W, 1, edge);
 #endif
     gfx_text_big(PANE_X + (lost ? 16 : 8), PANE_Y + VERDICT(38, 40),
-                 lost ? "HACK FAILED" : "SYSTEM TAKEN", 2,
+                 lost ? VERDICT_LOST : "SYSTEM TAKEN", 2,
                  lost ? blood : lime, 2);
     if (lost) {
         middle(VERDICT(57, 56), beaten, C_WHITE);
-        middle(VERDICT(68, 64), "THE CREW ABORTS THE JOB", C_YELLOW);
+        middle(VERDICT(68, 64), VERDICT_NEXT, C_YELLOW);
     } else {
         middle(VERDICT(57, 56), "NOW CLEAR THE ROOM", C_WHITE);
     }
@@ -1549,8 +1570,11 @@ static void ledger_money(const MissionUi *u, const Campaign *c)
     int y = t->found ? 16 : 24;
 
     if (t->pay) {
-        money(y, IC_JOBS, t->hot ? "HOT EXTRACT" : "CONTRACT PAY", t->pay,
-              '+', C_WHITE);
+        money(y, IC_JOBS, t->hot ? "HOT EXTRACT"
+#ifdef MIS_GHOSTS
+              : t->wiped ? "HALF PAY"
+#endif
+              : "CONTRACT PAY", t->pay, '+', C_WHITE);
         y += 8;
     }
     if (t->vault) {
@@ -1888,7 +1912,9 @@ static void draw_tally(const MissionUi *u, const Campaign *c)
     }
     textf(0, 8, t->won ? C_LGREEN : C_LRED,
           t->won ? "JOB DONE"
+#ifndef MIS_GHOSTS
           : mission_locked_out(&u->m) ? "HACK FAILED, JOB ABORTED"
+#endif
           : u->m.aborted ? "YOU PULLED THEM OUT" : "THE CREW WENT DOWN");
     if (kind == PAGE_MONEY) {
         ledger_money(u, c);
@@ -2041,7 +2067,8 @@ static void draw_dossier(const MissionUi *u, const Campaign *c)
         textf(0, 68 + LOWER, C_MGREY, "BURNS OUT. SERVO_LOCK");
         textf(0, 76 + LOWER, C_MGREY, "HOLDS ITS FIRE.");
 #ifdef MIS_GHOSTS
-    } else if (u->target == MIS_TGT_OP && m->sysop) {
+    } else if (u->target == MIS_TGT_OP && m->sysop &&
+               !mission_locked_out(m)) {
         portrait(IC_CONSOLE, C_PURPLE);
         textf(6, 16, C_WHITE, "%s", DUEL_NAME[(m->sysop - 1u) % DS_COUNT]);
         textf(6, 24, C_CYAN, "SYS-OP");

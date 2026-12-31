@@ -201,7 +201,8 @@ enum MisEventType {
     EV_UNDO,             /* the Sys-Op frees target a; v = an upload lost */
     EV_TAMPER,           /* and sets off the thing in cell b              */
     EV_DARE,             /* and wants a duel                              */
-    EV_REFUSE            /* which you will not have, for v                */
+    EV_REFUSE,           /* which you will not have, for v                */
+    EV_DAZZLE            /* and with you gone, blinds seat a for a turn   */
 };
 
 enum Ghost { GHOST_YOU = 0, GHOST_OP, GHOST_COUNT };
@@ -353,11 +354,17 @@ uint8_t mission_hack_time(const Mission *m, uint8_t action, uint8_t target);
 uint8_t mission_hack_odds(const Mission *m, const Campaign *c);  /* percent */
 void mission_turn(Mission *m, Campaign *c, uint8_t action);
 void mission_next_room(Mission *m, Campaign *c);
-/* 1 if the job is off because the Sys-Op won. */
 #ifdef MIS_GHOSTS
-#define mission_locked_out(m) \
-    ((m)->phase == MIS_LOST && (m)->sysop && !(m)->signal[GHOST_YOU])
+/* 1 once the Sys-Op has beaten your ghost: no more hacks in that room, theirs
+ * is unopposed and lets more guards in, and the job pays MIS_WIPED_PCT, with
+ * the vault out of reach. The crew can still win it. */
+#define MIS_WIPED_PCT    50
+#ifndef MIS_ALARM
+#define MIS_ALARM        2   /* guards, where there is room for them        */
+#endif
+#define mission_locked_out(m) ((m)->sysop && !(m)->signal[GHOST_YOU])
 #else
+/* 1 if the job is off because the Sys-Op won. */
 #define mission_locked_out(m) \
     ((m)->phase == MIS_LOST && (m)->rounds_lost >= MIS_ROUNDS)
 #endif
@@ -535,6 +542,9 @@ typedef struct {
     uint8_t crew_pct;
     uint8_t driver_pct;
     uint8_t hot;         /* pulled out, and the driver got them paid        */
+#ifdef MIS_GHOSTS
+    uint8_t wiped;       /* won, but the Sys-Op kept part of the pay        */
+#endif
     uint8_t driver_up;   /* their new level, or 0                           */
     uint16_t driver_new; /* DRV_* bits that showed with it                  */
     uint32_t driver;

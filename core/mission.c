@@ -927,7 +927,8 @@ uint8_t mission_can_hack(const Mission *m, const Campaign *c, uint8_t action,
         return 0;
     }
 #ifdef MIS_GHOSTS
-    if (m->sysop && (m->spent & DID_WORLD || m->held[GHOST_YOU])) {
+    if (m->sysop && (m->spent & DID_WORLD || m->held[GHOST_YOU] ||
+                     mission_locked_out(m))) {
         return 0;
     }
 #endif
@@ -995,7 +996,7 @@ uint8_t mission_near(const Mission *m, uint8_t target)
 uint8_t mission_haunt(Mission *m, uint8_t cell)
 {
     if (m->phase != MIS_COMBAT || mission_duel_due(m) ||
-        m->held[GHOST_YOU] || cell >= FIELD_CELLS ||
+        m->held[GHOST_YOU] || mission_locked_out(m) || cell >= FIELD_CELLS ||
         cell == m->haunt[GHOST_YOU] ||
         field_dist(m->haunt[GHOST_YOU], cell) > m->drift) {
         return 0;
@@ -1165,6 +1166,11 @@ uint8_t mission_can(const Mission *m, const Campaign *c, uint8_t action)
         }
         return 0;
     }
+#ifdef MIS_GHOSTS
+    if (mission_locked_out(m) && action != DO_JAMMER) {
+        return 0;                            /* only that works from outside */
+    }
+#endif
     switch (action) {
 #ifdef MIS_GHOSTS
     case DO_JOLT:
@@ -2274,18 +2280,28 @@ static void op_gone(Mission *m)
     m->held[GHOST_YOU] = 0;
 }
 
+/* Yours is, and that is a heavy loss: see mission_locked_out(). */
 static void you_gone(Mission *m, Campaign *c)
 {
+    uint8_t i, arch = MIS_NONE;
+
     add_trace(c, campaign_scale_trace(c, c->deck.safe_trace
                                              ? BJ_TRACE_SAFE
                                              : BJ_TRACE_WIPEOUT));
     cancel_uploads(m);
-    m->aborted = 1;
-    m->phase = MIS_LOST;
-#ifdef MIS_ORDERS
-    m->open = m->moved = m->acted = 0;
-#endif
+    m->dare = DARE_NONE;
+    m->op_tired = 0;
     say(m, EV_LOCKED_OUT, 0, 0, 0);
+    /* more of whoever has the room, bar the boss */
+    for (i = 0; i < MIS_FOES; ++i) {
+        if (m->foe[i].max_hp &&
+            CORP_ENEMY_TABLE[m->foe[i].archetype].tier != PG_BOSS_TIER) {
+            arch = m->foe[i].archetype;
+        }
+    }
+    for (i = 0; i < MIS_ALARM && arch != MIS_NONE; ++i) {
+        reinforce(m, c, arch);
+    }
 }
 
 /* So much off one of them. */
@@ -2493,6 +2509,25 @@ static uint8_t op_trick(Mission *m, Campaign *c)
     return 1;
 }
 
+/* With nobody in their way they turn on the crew: one of them can't see to
+ * aim next turn. Never the same one twice running, or the last of them would
+ * not get a shot in again. */
+static void op_dazzle(Mission *m, const Campaign *c)
+{
+    uint8_t i, seat = below(m, CAM_SQUAD_MAX), last = m->op_tired;
+
+    m->op_tired = 0;                     /* seat + 1, from here on */
+    for (i = 0; i < CAM_SQUAD_MAX; ++i, seat = (seat + 1) % CAM_SQUAD_MAX) {
+        if (seat_up(c, seat) && seat + 1 != last) {
+            m->op_tired = (uint8_t)(seat + 1);
+            op_drift(m, m->at[seat], MIS_NEAR);
+            m->fogged |= (uint8_t)(1u << seat);
+            say(m, EV_DAZZLE, seat, 0, 0);
+            return;
+        }
+    }
+}
+
 static void op_strike(Mission *m, Campaign *c)
 {
     uint8_t roll = below(m, 6), dmg, act;
@@ -2538,6 +2573,12 @@ static void op_turn(Mission *m, Campaign *c)
         return;
     }
     op_left = MIS_DRIFT;
+    if (mission_locked_out(m)) {         /* the place is theirs, every turn */
+        if (!alone && !op_trick(m, c)) {
+            op_dazzle(m, c);
+        }
+        return;
+    }
     /* In the world: not two turns running, as if they had to save up too. */
     m->op_tired = !m->op_tired && !alone && op_trick(m, c);
 
@@ -2750,7 +2791,11 @@ static void end_room(Mission *m, Campaign *c)
         return;
     }
     /* The vault CPU: siphon it from the van, or let the mule drag it out. */
-    if (m->ram >= VAULT_MU) {
+    if (m->ram >= VAULT_MU
+#ifdef MIS_GHOSTS
+        && !mission_locked_out(m)
+#endif
+        ) {
         m->vault = 1;
     } else if (c->vehicle.mods & VAN_LOOT_MULE) {
         m->vault = 2;
@@ -2894,10 +2939,11 @@ static void finish_turn(Mission *m, Campaign *c)
     }
 
 #ifdef MIS_GHOSTS
-    if (m->sysop) {                          /* it is not over yet */
+    if (m->sysop && !mission_locked_out(m)) {    /* it is not over yet */
         return;
     }
 #endif
+#ifndef MIS_GHOSTS
     /* Holding the door. With nobody left to hold it from, on with it. */
     if (m->sysop) {
         --m->hold;
@@ -2906,6 +2952,7 @@ static void finish_turn(Mission *m, Campaign *c)
         }
         return;
     }
+#endif
 
     if (!foe_count(m) && !m->turret_hp) {
         if (m->rule == RULE_BOSS && !m->boss_phase &&
@@ -3272,7 +3319,8 @@ void mission_round(Mission *m, Campaign *c, uint8_t won, uint16_t ticks)
     m->haunt[loser] = won ? FIELD_CELL(FIELD_COLS - 1, 1) : GHOST_CELL;
     say(m, EV_DRIFT, loser, 0, m->haunt[loser]);
     sap(m, c, loser, half);
-    if (!m->sysop && !foe_count(m) && !m->turret_hp) {
+    if ((!m->sysop || mission_locked_out(m)) && !foe_count(m) &&
+        !m->turret_hp) {
 #ifdef MIS_ORDERS
         m->open = m->moved = m->acted = 0;
 #endif
@@ -3612,6 +3660,12 @@ void mission_settle(const Mission *m, Campaign *c, Tally *out)
         if (m->vip_max && m->vip_hp) {
             out->pay *= 2;
         }
+#ifdef MIS_GHOSTS
+        if (mission_locked_out(m)) {         /* the Sys-Op saw to that */
+            out->wiped = 1;
+            out->pay = out->pay * MIS_WIPED_PCT / 100u;
+        }
+#endif
     } else if (m->aborted && campaign_driver_has(c, DRV_EXTRACT)) {
         out->hot = 1;
         out->pay = hub_pay(c, c->job.sec) / 4;

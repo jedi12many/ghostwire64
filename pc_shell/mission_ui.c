@@ -751,8 +751,21 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         flash(u, C_LGREEN);
         break;
     case EV_LOCKED_OUT:
+#ifdef MIS_GHOSTS
+        say(u, "LOCKED OUT! NO MORE HACKS IN HERE.");
+        say(u, "THEY KEEP HALF THE PAY.");
+        say(u, "THE CREW FIGHTS ON.");
+#ifdef MIS_ORDERS
+        u->deck = 0;                         /* nothing to do from in there */
+        u->chosen = NO_CHOICE;
+#endif
+#ifdef MIS_ICONS
+        u->rooted = ROOTED_FRAMES;
+#endif
+#else
         say(u, "LOCKED OUT! THE HACK HAS FAILED.");
         say(u, "NO SYSTEM, NO JOB. THE CREW PULLS OUT.");
+#endif
 #ifdef MIS_GHOSTS
         u->signal[GHOST_YOU] = 0;
         effect(u, FX_POP, WHO_GHOST, WHO_GHOST, C_WHITE);
@@ -769,6 +782,11 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
     case EV_DARE:
     case EV_REFUSE:
         tell_ghost(u, e);
+        break;
+    case EV_DAZZLE:
+        say(u, "THE SYS-OP BLINDS %s.", seat_name(c, e->a, who));
+        effect(u, FX_HACK, e->a, e->a, C_PURPLE);
+        sid_audio_sfx(SID_SFX_GLITCH);
         break;
     case EV_ROUND:
         say(u, e->a ? "DUEL WON. SYS-OP -%u"
@@ -909,7 +927,7 @@ static uint8_t standing(const MissionUi *u, uint8_t target)
     }
 #ifdef MIS_GHOSTS
     if (target == MIS_TGT_OP) {
-        return u->m.sysop != 0;
+        return u->m.sysop && !mission_locked_out(&u->m);
     }
 #endif
     return target < MIS_FOES && u->m.foe[target].hp != 0;
@@ -931,7 +949,7 @@ static void keep_target(MissionUi *u)
         }
     }
 #ifdef MIS_GHOSTS
-    if (u->m.sysop) {
+    if (standing(u, MIS_TGT_OP)) {
         u->target = MIS_TGT_OP;
         u->chosen = NO_CHOICE;
     }
@@ -1331,7 +1349,10 @@ static void lead_rows(MissionUi *u, const Campaign *c)
     row(u, CMD_DOWN, 0, "KEEP DOWN");
     row(u, CMD_DECIDE, 0, "LET THEM DECIDE");
 #ifdef MIS_GHOSTS
-    if (m->sysop) {
+    if (mission_locked_out(m)) {
+        row(u, CMD_DECK, !mission_can(m, c, DO_JAMMER),
+            "YOUR GHOST IS LOCKED OUT");
+    } else if (m->sysop) {
         row(u, CMD_DECK, 0, "YOUR GHOST%s", m->held[GHOST_YOU] ? "  SNARED"
             : m->spent == (DID_WORLD | DID_NET) ? "  DONE"
             : m->spent & DID_NET ? "  CAN HACK"
@@ -1420,6 +1441,8 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
 #ifdef MIS_GHOSTS
             if (u->target == MIS_TGT_OP) {
                 ghost_rows(u, c);
+            } else if (mission_locked_out(m)) {
+                row(u, CMD_NOTE, 1, "YOU ARE LOCKED OUT");
             } else
 #endif
             if (uploading_to(u, u->target)) {
@@ -1430,7 +1453,11 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
             for (i = 0; i < 3; ++i) {
                 uint8_t a = hacks[i];
 
-                if (!fits(u, c, a) || uploading_to(u, u->target)) {
+                if (!fits(u, c, a) ||
+#ifdef MIS_GHOSTS
+                    mission_locked_out(m) ||
+#endif
+                    uploading_to(u, u->target)) {
                     continue;
                 }
                 row(u, a, !mission_can_hack(m, c, a, u->target),
@@ -1462,9 +1489,12 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
 #ifdef MIS_ORDERS
             if (mission_ui_leading(u)) {           /* and no clock to run */
 #ifdef MIS_GHOSTS
-                row(u, CMD_HAUNT, !m->drift || m->held[GHOST_YOU],
-                    m->held[GHOST_YOU] ? "YOUR GHOST IS SNARED"
-                    : m->drift ? "MOVE YOUR GHOST" : "YOUR GHOST HAS MOVED");
+                if (!mission_locked_out(m)) {
+                    row(u, CMD_HAUNT, !m->drift || m->held[GHOST_YOU],
+                        m->held[GHOST_YOU] ? "YOUR GHOST IS SNARED"
+                        : m->drift ? "MOVE YOUR GHOST"
+                                   : "YOUR GHOST HAS MOVED");
+                }
                 if (mission_room_quiet(m)) {
                     row(u, CMD_WAIT, 0, "LET THE TURN GO BY");
                     row(u, DO_ABORT, 0, u->confirm ? "PRESS AGAIN TO PULL OUT"
@@ -1682,7 +1712,7 @@ static void end_round(MissionUi *u, Campaign *c, uint8_t won, uint16_t ticks)
     u->frames = 0;
     u->paused = 0;
     u->order = DO_WATCH;
-    /* longer when it is all over, so that it gets read */
+    /* longer when that was the last of it, so that it gets read */
     u->numb = mission_locked_out(&u->m) ? 100 : 40;
     u->tapped = 0;
 }
@@ -2405,6 +2435,7 @@ static void lead_frame(MissionUi *u, Campaign *c)
 #ifdef MIS_GHOSTS
     /* Only the ghosts are left: yours has its turn, and then theirs. */
     if (mission_room_quiet(&u->m) && u->m.sysop && !u->m.open &&
+        !mission_locked_out(&u->m) &&
         !(u->m.spent & DID_NET) && !u->m.held[GHOST_YOU]) {
         if (!u->deck) {
             u->deck = 1;
@@ -2544,7 +2575,7 @@ static void lead_click(MissionUi *u, Campaign *c, int x, int y)
             aim(u, t);
             return;
         }
-        if (abs(x - u->gx[GHOST_YOU]) <= 8 && abs(y - u->gy[GHOST_YOU]) <= 8) {
+        if (u->signal[GHOST_YOU] && abs(x - u->gx[GHOST_YOU]) <= 8 && abs(y - u->gy[GHOST_YOU]) <= 8) {
             u->deck = 1;
             u->more = 0;
             pick_haunt(u);
@@ -2676,6 +2707,10 @@ static void upload(MissionUi *u, Campaign *c, uint8_t action)
 #endif
         say(u, "%s > %s: %u TURN%s", mission_ui_hack_name(action),
             foe_called(u, u->target), turns, turns > 1 ? "S" : "");
+#ifdef MIS_GHOSTS
+    } else if (mission_locked_out(&u->m)) {
+        say(u, "YOU ARE LOCKED OUT OF THIS ROOM.");
+#endif
     } else if (mission_cost(&u->m, action) > u->m.ram) {
         say(u, "NOT ENOUGH RAM YET. IT TRICKLES BACK.");
 #ifdef MIS_GHOSTS

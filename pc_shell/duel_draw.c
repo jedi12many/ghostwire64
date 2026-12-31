@@ -803,6 +803,8 @@ static void card(const DuelView *v)
 #ifndef GW_C64
     } else if (v->lone && !(v->lone & DV_FATAL)) {
         middle(y + CARD_NOTE, "THE LOSER DROPS HALF", C_YELLOW);
+    } else if (v->lone) {
+        middle(y + CARD_NOTE, "LOSE, AND YOU ARE OUT", C_LRED);
 #endif
     } else {
         middle(y + CARD_NOTE, "LOSE, AND THE JOB IS OVER", C_LRED);
@@ -834,7 +836,7 @@ static void calls(const DuelView *v)
         if (v->lone) {
             middle(72, won ? v->lone & DV_ENDS ? "THE SYSTEM IS YOURS"
                                                : "THEY LOSE HALF THEIR SIGNAL"
-                           : v->lone & DV_FATAL ? "YOUR SIGNAL IS GONE"
+                           : v->lone & DV_FATAL ? "YOU ARE LOCKED OUT"
                                                 : "YOU LOSE HALF YOUR SIGNAL",
                    won ? C_LGREEN : C_LRED);
             return;

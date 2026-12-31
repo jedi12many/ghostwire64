@@ -182,7 +182,7 @@ static uint8_t best_target(const Mission *m, const Campaign *c, uint8_t hack)
 enum { MIXED, SHY, DUELLIST };
 static uint8_t manner = MIXED;
 static struct {
-    long rooms, won, lost, turns, dares, refused, undone, tampered, struck;
+    long rooms, won, lost, held, turns, dares, refused, undone, tampered, struck;
 } spook;
 
 /* What the ghost does this turn, or DO_WATCH to help the crew instead. */
@@ -374,7 +374,8 @@ static void lead_turn(Mission *m, Campaign *c, uint8_t act)
             ? mission_best_throw(m, c, s, ORD_EMP) : MIS_NONE;
         if (to != MIS_NONE) {
             order(m, c, s, ORD_EMP, to);
-        } else if (c->squad[s].hp * 3 <= campaign_max_hp(c->squad[s].level) ||
+        } else if ((c->squad[s].hp * 3 <= campaign_max_hp(c->squad[s].level) &&
+                    mission_crew_standing(c) > 1) ||      /* or for good */
                    mission_best_shot(m, c, s) == MIS_NONE) {
             order(m, c, s, ORD_KEEP_DOWN, 0);
         } else {
@@ -465,6 +466,7 @@ static int run(Mission *m, Campaign *c, int scout)
         ++spook.rooms;
         spook.won += !m->sysop;
         spook.lost += mission_locked_out(m);
+        spook.held += mission_locked_out(m) && m->phase == MIS_WON;
     }
 #endif
     if (mission_can_crack(m)) {          /* a safe in the last room */
@@ -1131,15 +1133,76 @@ static void test_ghosts(void)
     mission_turn(&m, &c, DO_JOLT);
     CHECK(m.phase == MIS_WON && !m.sysop && told(&m, EV_ROOTED));
 
-    /* Two duels lost: locked out, and the crew comes home. */
+    /* Two duels lost: locked out, and the crew fights on without you. */
     m = k;
     c.trace = 0;
+    m.ram = m.ram_max = 60;
     bout(&m, &c, 0, 100);
     CHECK(m.phase == MIS_COMBAT && !mission_locked_out(&m));
     CHECK(m.signal[GHOST_YOU] == was - (was + 1) / 2);
     bout(&m, &c, 0, 100);
-    CHECK(m.phase == MIS_LOST && m.aborted && mission_locked_out(&m));
-    CHECK(c.trace > 0 && told(&m, EV_LOCKED_OUT));
+    CHECK(m.phase == MIS_COMBAT && !m.aborted && mission_locked_out(&m));
+    CHECK(c.trace > 0 && told(&m, EV_LOCKED_OUT) && !mission_duel_due(&m));
+    for (i = DO_WATCH + 1; i < DO_COUNT; ++i) {
+        CHECK(i == DO_ABORT || i == DO_JAMMER || !mission_can(&m, &c, (uint8_t)i));
+    }
+    CHECK(!mission_haunt(&m, FIELD_CELL(3, 3)));
+    /* Theirs has the place to itself, every turn. */
+    for (i = 0; i < 3; ++i) {
+        int s;
+
+        for (s = 0; s < CAM_SQUAD_MAX; ++s) {
+            c.squad[s].hp = c.squad[s].level ? 200 : 0;
+        }
+        for (s = 0; s < MIS_FOES; ++s) {
+            m.foe[s].hp = m.foe[s].max_hp ? 250 : 0;
+        }
+        mission_turn(&m, &c, DO_WATCH);
+        CHECK(told(&m, EV_DAZZLE) ? m.fogged != 0
+                                  : told(&m, EV_TAMPER) || told(&m, EV_UNDO));
+        CHECK(!told(&m, EV_DARE) && !told(&m, EV_GHOST));
+    }
+    /* And the room can still be won, for half, and nothing from the vault. */
+    memset(m.foe, 0, sizeof m.foe);
+    m.turret_hp = 0;
+    mission_turn(&m, &c, DO_WATCH);
+    CHECK(m.phase == MIS_WON && !m.siphon);
+    {
+        static Campaign half, whole;
+        static Tally a, b;
+
+        half = whole = c;
+        mission_settle(&m, &half, &a);
+        m.signal[GHOST_YOU] = 1;
+        mission_settle(&m, &whole, &b);
+        CHECK(a.won && a.wiped && b.won && !b.wiped);
+        CHECK(b.pay && a.pay == b.pay * MIS_WIPED_PCT / 100);
+        CHECK(half.nuyen < whole.nuyen);
+    }
+    /* With nobody left to fight, losing it brings somebody. */
+    m = k;
+    m.signal[GHOST_YOU] = 1;
+    memset(m.foe, 0, sizeof m.foe);
+    m.turret_hp = 0;
+    for (i = 0; i < MIS_FOES; ++i) {
+        m.foe[i].archetype = k.foe[i].archetype;
+        m.foe[i].max_hp = k.foe[i].max_hp;
+    }
+    bout(&m, &c, 0, 100);
+    CHECK(m.phase == MIS_COMBAT && mission_locked_out(&m));
+    CHECK(told(&m, EV_WAVE) == MIS_ALARM);
+    /* The last one on their feet is not blind for good. */
+    for (i = 1; i < CAM_SQUAD_MAX; ++i) {
+        c.squad[i].hp = 0;
+    }
+    for (i = t = 0; i < 6; ++i) {
+        c.squad[0].hp = 200;
+        m.foe[0].hp = 250;
+        memset(m.ground, 0, sizeof m.ground);
+        mission_turn(&m, &c, DO_WATCH);
+        t += told(&m, EV_DAZZLE);
+    }
+    CHECK(t == 3);
 
     /* Asked for one: no turn until there is an answer. A no costs a little
      * and never the last of it; then they leave you be for a while. */
@@ -1918,8 +1981,10 @@ static void print_sysops(void)
             {
                 long n = spook.rooms ? spook.rooms : 1;
 
-                printf("         %5.1f        strikes %.1f, undone %.1f, set "
-                       "off %.2f, asked %.2f", (double)spook.turns / n,
+                printf("  %3ld won on    %5.1f        strikes %.1f, undone %.1f, set "
+                       "off %.2f, asked %.2f",
+                       spook.lost ? spook.held * 100 / spook.lost : 0,
+                       (double)spook.turns / n,
                        (double)spook.struck / n, (double)spook.undone / n,
                        (double)spook.tampered / n,
                        (double)(spook.dares + spook.refused) / n);

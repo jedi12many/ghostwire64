@@ -585,7 +585,7 @@ static void score(const MissionUi *u, int y)
     }
 }
 
-/* The netrunner, beaten, and the job with them. */
+/* The netrunner, beaten. */
 static void card_beaten(const MissionUi *u, const Campaign *c)
 {
     portrait(c->netrunner.handle, FACE_RUNNER, C_LRED, 0);
@@ -595,8 +595,14 @@ static void card_beaten(const MissionUi *u, const Campaign *c)
             DUEL_NAME[(u->m.sysop + DS_COUNT - 1u) % DS_COUNT]);
     ui_rule(BODY_Y - 4);
     score(u, BODY_Y + 3);
+#ifdef MIS_GHOSTS
+    ui_tiny(IN_X, BODY_Y + 34, C_WHITE, "LOCKED OUT OF THE SYSTEM");
+    ui_tiny(IN_X, BODY_Y + 43, C_LRED, u->m.phase == MIS_LOST ? "JOB LOST"
+                                                              : "HALF PAY");
+#else
     ui_tiny(IN_X, BODY_Y + 34, C_WHITE, "NO SYSTEM, NO JOB.");
     ui_tiny(IN_X, BODY_Y + 43, C_LRED, "JOB LOST");
+#endif
 }
 
 /* The netrunner at the deck, in the dash or against the Sys-Op. */
@@ -996,6 +1002,11 @@ static void card_seat(const MissionUi *u, const Campaign *c)
         break;
     case CMD_DECK:
 #ifdef MIS_GHOSTS
+        if (mission_locked_out(m)) {
+            body_note(IC_DECK, C_LRED, "YOUR GHOST", "BEATEN. THE SYS-OP HAS",
+                      "THE PLACE TO THEMSELF.", 0);
+            break;
+        }
         if (m->sysop) {
             body_note(IC_DECK, C_CYAN, "YOUR GHOST", "A TURN: ONE HACK FOR",
                       "THE CREW, ONE ATTACK ON", "THE SYS-OP. SAME RAM.");
@@ -1083,6 +1094,8 @@ void mission_card_draw(const MissionUi *u, const Campaign *c)
             card_job(u, c);
         }
 #ifdef MIS_GHOSTS
+    } else if (mission_locked_out(m) && (u->rooted || ghostly(u))) {
+        card_beaten(u, c);
     } else if (mission_ui_leading(u) && ghostly(u)) {
         card_op(u);
 #endif

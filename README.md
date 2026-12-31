@@ -300,10 +300,15 @@ Sys-Op has the same four. They never turn a duel down. You can turn down theirs
 for a tenth of your signal, and then they leave it for a while.
 
 Take their signal to nothing and the system is yours: hack as often as you like
-and nobody undoes it, but the crew still has to clear the room. Lose yours and
-the hack has failed: without the system the job can't be done, and the crew
-aborts it. A better deck in better condition has more signal, and each mark of
-data from the backdoor takes 5% off theirs.
+and nobody undoes it, but the crew still has to clear the room. A better deck in
+better condition has more signal, and each mark of data from the backdoor takes
+5% off theirs.
+
+Lose yours and you are locked out for the rest of the room, which hurts: no
+hacks and no payload, two more guards come in, and the Sys-Op has the place to
+themself, every turn, and blinds one of the crew when there is nothing better to
+do. The job pays half and the vault stays shut. The crew fights on, and can still
+win it.
 
 The Sys-Op is one more target: go to them with up and down (or click them) and
 the icons are the four attacks. With the crew in hand they are under GHOST, along
@@ -311,7 +316,8 @@ with moving your ghost yourself, and happen at once. On the clock they happen as
 the next turn starts.
 
 The C64 does not have ghosts yet. There a Sys-Op room goes straight to the fight,
-best of three, with the crew holding the door in between.
+best of three, with the crew holding the door in between, and losing it aborts
+the job.
 
 ### The Sys-Op fight
 
@@ -606,8 +612,8 @@ geared to the job's security level wins 94 to 100 times in 100, which is
 easier than the design's 75 to 85. With gear a tier behind, it wins far less
 often from SEC 3 up. The bot fights Sys-Ops itself, about as well as somebody who
 has got the hang of it: between `AUTORUN.SH` V2 and V3. Part 7 is the jobs with a
-Sys-Op in them: 84 to 97 are won with a duel now and then, 82 to 98 without any
-(it takes about three times as long), and 82 to 96 with nothing but duels. Holding matched gear to the design's figure made HARD and
+Sys-Op in them. The crew wins 99 in 100 of those at matched gear, and the ghost is
+locked out in 2 to 17 of them, on the way to less money. Holding matched gear to the design's figure made HARD and
 above nearly unwinnable, so this is a middle setting. The knobs are at the top of
 `core/mission.c`. The warning on jobs too hard for a
 crew (`core/risk.c`) comes from a table of the bot's results, and `test_mission`
@@ -625,9 +631,9 @@ better deck is to be had it leaves jobs with bad odds against the Sys-Op. It nev
 | Difficulty | Finished | Jobs won | Days to finish | Story missions it loses most |
 | :--- | :--- | :--- | :--- | :--- |
 | Easy | 100% | 99% | 27 | None |
-| Normal | 100% | 96% | 31 | Doctor Thorne's Lab 18%, Iron Manifest 14%, the finale 12% |
-| Hard | 100% | 89% | 35 | Iron Manifest 55%, the finale 28%, Doctor Thorne's Lab 13% |
-| Cyberpsychosis | 100% | 71% | 64 | Iron Manifest 89%, the finale 59%, Pier Zero Burn 28% |
+| Normal | 100% | 98% | 30 | Iron Manifest 7% |
+| Hard | 100% | 91% | 34 | Iron Manifest 51%, Doctor Thorne's Lab 7%, Pier Zero Burn 6% |
+| Cyberpsychosis | 100% | 72% | 63 | Iron Manifest 89%, Pier Zero Burn 26%, the finale 15% |
 
 Leaving every fight to `AUTORUN.SH` works too. On Normal, V1 finishes in 38 days,
 V2 in 33 and V3 in 30. On Cyberpsychosis V1 needs about 200, and one campaign in
@@ -640,8 +646,8 @@ easier again, most on Cyberpsychosis (from 60 days to 50), and strangers kept
 below your own level took that back (59 days). A week laid up, where it was two
 jobs, made it 67 for a crew that never waits; one that always does wins more
 of its jobs and takes far longer. The crew's cyberware and easier console retries
-brought it down to 47, and the Sys-Op fight, which can lose you the job, puts it
-at 63 (64 with ghosts). Going broke costs nothing beyond what you have:
+brought it down to 47, and the Sys-Op fight, which could lose you the job at first, put it
+at 63. Going broke costs nothing beyond what you have:
 the medics take it and you can still work.
 
 Some rooms in the story sites have fewer guards or turrets than the fixer bible
