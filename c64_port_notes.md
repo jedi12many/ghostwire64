@@ -60,13 +60,19 @@ Where the C64 has to differ, the shared code says `#ifdef GW_C64`.
 
 ## Pages of code
 
-The compiled game is about 393K, far more than a C64 holds, so it is cut into
+The compiled game is about 499K, far more than a C64 holds, so it is cut into
 239 pages that live in the REU. There can be no more than 255. A call to another
 page goes through `farcall` in `start.s`, which copies the page in if it is not
 there. Where each one lies, where it goes and how long it is are in the REU too,
 8 bytes a page from address 256: that table took 1,170 bytes of main memory. Each
 page always goes to the same address in the window. `pager.py` checks at build time the things that
 would break this, such as a pointer to a constant on another page.
+
+Text needs care, because it lies on the page of the function that names it. A
+function that returns a string goes through `farcall_s`, which copies it out, and
+one that is given strings through `farcall_t`, which copies them in and lets go
+of them when it returns. `pager.py` finds both kinds by their declarations. It
+stops the build if a string is handed back in any other way.
 
 Pages that are used together have to fit in the window together, or the machine
 spends its time copying. `make c64-layout` plays the game on the PC, records
@@ -87,6 +93,12 @@ others so that every kind of room is fought in. When there was hardly any rain i
 it, the alley lost a quarter of its speed. To compare two layouts, time them in the same room: the Back
 Alley, with its rain, is slower than the others.
 
+When a screen is slow at 20 MHz but its profile at 1 MHz looks harmless, count the
+pages that come in for each picture. Two is usual. With the new menus, two pages
+that overlapped threw each other out 45 times a picture, which made the orders
+three times as slow. Copying the small functions they shared into both (`CLONES`
+in `pager.py`) cured it.
+
 ## Memory
 
 | Address | Use |
@@ -102,11 +114,20 @@ Alley, with its rain, is slower than the others.
 | `$C000` | Bitmap being drawn, under the I/O |
 | `$E000` | Variables, under the KERNAL |
 
-Of the REU, 393K is pages, 63K is the pictures for the fight and the dash, and
-about 65K is kept pictures. Together that is just over 512K, so the game asks for
-1 MB and the build stops when that is full. Main memory has about 700 bytes left,
-and every function called from another page takes 6 of them. The cartridge has 2 of
-its 64 banks left.
+Of the REU, 499K is pages, 63K is the pictures for the fight and the dash, and
+about 127K is kept pictures, 54K of that being faces. The game asks for 1 MB and
+the build stops when that is full. Main memory has about 400 bytes left, and
+every function called from another page takes 6 of them.
+
+The cartridge holds the REU's contents packed, 8K at a time (`pack()` in
+`mkcart.py`), and `bootcart.s` unpacks them after it has switched the turbo on.
+That takes 47 of its 64 banks. At stock speed the unpacking takes over half a
+minute.
+
+The Dead Drop's menu lies in the same memory as the job's data (`JOB` in
+`pager.py`), because the two are never needed at once. So nothing on a job may
+look at the menu, and it is built again on the way back. The dash's data lies
+where faces are drawn, and `portrait_draw()` puts it back after drawing one.
 
 cc65 is told to keep local variables at fixed addresses, which is quicker.
 `pager.py` lets functions that can never be running at the same time use the same
@@ -130,7 +151,7 @@ Things that have gone wrong before:
   the screen.
 - The program can start with the REU already filled. Whatever tests the REU must
   put back what it writes over.
-- Memory is nearly full: 26 bytes are free. If a build overflows, look for variables that can share
+- Memory is nearly full. If a build overflows, look for variables that can share
   a place (`SHARE` and `SCRATCH` in `pager.py`). Code that runs once a picture can
   keep its variables on the stack instead, as `garage.c` does.
 - Every function called from another page costs a few bytes of that memory for its
@@ -147,7 +168,8 @@ needs more color goes over them as sprites.
 | Rooms | 16x16 tiles from `c64_shell/tiles.txt`, on whole cells |
 | Crew and enemies | A sprite each: icon, health bar and name. The target's corners are one more |
 | Dead Drop | `c64_shell/bar.txt`: the cells, six sprites over them, and one of rain |
-| Portraits | The best two colors for each cell. Then up to eight sprites for the colors most missed (`patch()` in `draw64.c`) |
+| Portraits | The best two colors for each cell. Then up to eight sprites for the colors most missed (`patch()` in `draw64.c`). On a page full of faces only the card's has sprites |
+| Menus | The PC's tiles, card, log and crew strip, on whole cells (`AT()` picks the C64's sizes). A frame goes round its tile last. Small text next to it takes the frame's color only where they share a cell |
 | Vehicles | The PC's shapes, and the `_MORE` lists in `garage.c` as sprites |
 | Dash | The runner is two multicolor sprites. ICE, shots, the shield, the jets and the runner's crash are the other six. Whatever is only partly in the pane is drawn instead, because nothing cuts a sprite off there |
 | Sys-Op fight | Up to four multicolor sprites to a fighter, over a painted place for each Sys-Op |
@@ -171,7 +193,11 @@ What makes it quick enough:
 - Only the parts of a frame that changed are drawn again. A part sums up what it
   is about to show (`gfx_mix`, `gfx_take`, `gfx_panel`) and stops if that is what
   is there.
-- The title, the bar and a room's floor are kept in the REU and copied back.
+- The title, the bar and a room's floor are kept in the REU and copied back. So
+  are the last 24 small faces, with their sprites: working one out takes a sixth
+  of a second at 20 MHz.
+- When only the cursor has moved, just the two tiles it left and reached are
+  drawn again, and the card.
 - Only what changed goes from the drawn picture to the one on show. `gfx64.s`
   notes the rows that were drawn in, and whether all of it was in the pane, and
   `show()` compares only those. Whoever writes into the picture without `gfx64.s`
@@ -257,6 +283,11 @@ three times as fast, but its REU may not be.
 | The orders menu | 24 | 27 |
 | Picking a space to move to | 23 | 26 |
 
+With the picture menus of 2026-12-30 the orders menu is at 22, picking a target at
+16, a paused room at 24 and the dash at 37 to 44, where the lists had 28, 18, 34
+and 51. Those runs were not all in the same room. In the Dead Drop a move of the
+cursor takes a quarter to half a second, and up to 0.7 when a face is new.
+
 Aiming a throw is 18 to 23 in the motor pool, and an explosion about 10. The Sys-Op
 fight is 64 to 86.
 
@@ -277,12 +308,16 @@ Checked in VICE on both machines: loading, making a netrunner, the dash, fights,
 and saving, restarting and loading. On the 20 MHz one, also moving on to a job's
 second room, and on 2026-12-28 the Sys-Op fight: all five of them, the stick,
 `AUTORUN.SH`, the hold menu, winning and losing one on a job, and whole matches
-from Training.
+from Training. On 2026-12-30, with the picture menus: every tab and most of the
+pages behind them, a job with orders and on auto, pulling out, the ledger, and,
+from the packed cartridge with only the stick, a new game, hiring, saving and
+loading.
 
 Not checked:
 
-- The things that go off on real hardware. (The rest has been played on a C64 Ultimate,
-  from the cartridge.)
+- The picture menus, the packed cartridge and the things that go off on real
+  hardware. (What came before has been played on a C64 Ultimate, from the
+  cartridge.)
 - NTSC.
 
 ## Left to do

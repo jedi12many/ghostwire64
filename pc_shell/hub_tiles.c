@@ -1,8 +1,9 @@
 /* The Dead Drop in pictures. See hub_tiles.h. */
 #include "hub_tiles.h"
 
-#ifdef MIS_ICONS                             /* the C64 has lists instead */
+#ifdef MIS_ICONS                             /* a list instead */
 
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -12,15 +13,18 @@
 #include "gfx.h"
 #include "hud.h"
 #include "portrait.h"
+#ifdef GW_C64
+#include "shell64.h"
+#endif
 
 #define TABS_Y   17
 #define TABS_H   12
 #define TAB_W    52
-#define TOP      31                      /* what is on the page, on screen  */
+#define TOP      AT(31, 32)              /* what is on the page, on screen  */
 #define WIDE     BJ_PANE_W
 #define FOOT_Y   152                     /* the row of keys under it        */
 #define FOOT_H   15
-#define END      (FOOT_Y - 2)            /* and where the page ends         */
+#define END      AT(FOOT_Y - 2, FOOT_Y)  /* and where the page ends         */
 #define MORE_X   (PANE_X + WIDE - 60)    /* what is below it, beside them   */
 
 /* What a pick looks like. */
@@ -32,9 +36,23 @@ enum {
     L_CHOICE, L_COND, L_PERSON, L_MEMBER, L_WORN, L_TRAIT
 };
 
+/* Side by side, k of n: in step on a PC, and on the C64 where a column of
+ * cells starts, which makes some wider than others. */
+#ifdef GW_C64
+#define ROW(n)               (TOP + (n) * 8)
+#define COL_AT(k, n)         ((52 * (k) + (n) - (2 * (k) > (n))) / (2 * (n)))
+#define AT_X(k, n, step)     (PANE_X + COL_AT(k, n) * 8)
+#define AT_W(k, n, wide)     ((COL_AT((k) + 1, n) - COL_AT(k, n)) * 8 - 1)
+#define GAP                  0           /* from one row to the next        */
+#else
+#define AT_X(k, n, step)     (PANE_X + (k) * (step))
+#define AT_W(k, n, wide)     (wide)
+#define GAP                  2
+#endif
+
 typedef struct {
-    int x, y, w, h;
-    uint8_t look, hidden;
+    int x, y;
+    uint8_t w, h, look, hidden;
 } Tile;
 
 static Tile tile[MAX_ROWS];
@@ -43,6 +61,9 @@ static int picks;
 static int more;                         /* 1 + the first below the page    */
 static int steps;                        /* of the plan, on the prep page   */
 static uint8_t cut;                      /* some words did not fit          */
+#ifdef GW_C64
+static uint8_t card_spr;                 /* the sprites its face is using   */
+#endif
 
 /* --- where things go ------------------------------------------------------ */
 
@@ -54,8 +75,8 @@ static void put(int i, int look, int x, int y, int w, int h)
     tile[i].look = (uint8_t)look;
     tile[i].x = x;
     tile[i].y = y;
-    tile[i].w = w;
-    tile[i].h = h;
+    tile[i].w = (uint8_t)w;
+    tile[i].h = (uint8_t)h;
 }
 
 /* The next pick from i on that has no place yet and is one of up to three
@@ -91,14 +112,15 @@ static int way_to(const Menu *m, int screen)
 static void grid(HubApp *app, const Menu *m, int look, int y, int cols, int h,
                  int a, int b, int c)
 {
-    int i, n = 0, at = 0, w = WIDE / cols, fit = (END + 2 - y) / (h + 2);
+    int i, n = 0, at = 0, tall = h + AT(2, 1), fit = (END + GAP - y) / tall;
     int sel = app->cursor[app->screen];
 
     for (i = next_of(m, 0, a, b, c); i >= 0; i = next_of(m, i, a, b, c)) {
         if (i == sel) {
             at = n / cols;
         }
-        put(i, look, PANE_X + n % cols * w, n / cols * (h + 2), w - 1, h);
+        put(i, look, AT_X(n % cols, cols, WIDE / cols), n / cols * tall,
+            AT_W(n % cols, cols, WIDE / cols - 1), h);
         ++n;
     }
     n = (n + cols - 1) / cols;               /* rows of them */
@@ -116,8 +138,8 @@ static void grid(HubApp *app, const Menu *m, int look, int y, int cols, int h,
     }
     for (i = 0; i < m->n; ++i) {
         if (tile[i].look == look) {
-            tile[i].y += y - app->scroll * (h + 2);
-            tile[i].hidden = tile[i].y < y || tile[i].y + h > END + 2;
+            tile[i].y += y - app->scroll * tall;
+            tile[i].hidden = tile[i].y < y || tile[i].y + h > END + GAP;
         }
     }
 }
@@ -132,10 +154,12 @@ static void row_of_rest(const Menu *m, int look, int y, int h)
     }
     for (i = 0; i < m->n; ++i) {
         if (PICKS(&m->row[i]) && !tile[i].look) {
-            int x = wide * k / n, to = wide * (k + 1) / n;
+            int x = AT(wide * k / n, (wide / 8 * k + n / 2) / n * 8);
+            int to = AT(wide * (k + 1) / n,
+                        (wide / 8 * (k + 1) + n / 2) / n * 8);
 
             /* One on its own does not need the whole width. */
-            put(i, look, PANE_X + x, y, (n == 1 ? 68 : to - x - 1), h);
+            put(i, look, PANE_X + x, y, (n == 1 ? AT(68, 71) : to - x - 1), h);
             ++k;
         }
     }
@@ -143,15 +167,15 @@ static void row_of_rest(const Menu *m, int look, int y, int h)
 
 /* The corps' ground: the two of them you can work from the start are at the
  * bottom of the hill. */
-#define MAP_Y   69
-#define PLOT_W  103
+#define MAP_Y   AT(69, 72)
+#define PLOT_W  AT(103, 104)
 #define PLOT_H  40
 
 static void plot_at(int corp, int *x, int *y)
 {
-    *x = PANE_X + (corp == CORP_AETHER || corp == CORP_OMNIBANK ? PLOT_W + 2
+    *x = PANE_X + (corp == CORP_AETHER || corp == CORP_OMNIBANK ? PLOT_W + GAP
                                                                  : 0);
-    *y = MAP_Y + (corp == CORP_KUROGANE || corp == CORP_AETHER ? PLOT_H + 2
+    *y = MAP_Y + (corp == CORP_KUROGANE || corp == CORP_AETHER ? PLOT_H + GAP
                                                                 : 0);
 }
 
@@ -168,8 +192,9 @@ static void lay_fixer(HubApp *app, const Menu *m)
             o.corp = 0;
         }
         plot_at(o.corp, &x, &y);
-        put(i, L_PIN, x + 6 + used[o.corp] * 25, y + 9 + used[o.corp] % 2 * 9,
-            17, 15);
+        put(i, L_PIN, x + AT(6, 8) + used[o.corp] * AT(25, 24),
+            y + AT(9, 8) + used[o.corp] % 2 * AT(9, 8), AT(17, 16),
+            AT(15, 16));
         ++used[o.corp];
     }
 }
@@ -199,10 +224,15 @@ static void lay_prep(const Menu *m)
     steps = n;
     for (i = 0; i < n; ++i) {
         if (step[i] >= 0) {
-            put(step[i], L_BIG, PANE_X + i * 42, TOP, 39, 30);
+            put(step[i], L_BIG, AT_X(i, 5, 42), TOP, AT_W(i, 5, 39),
+                AT(30, 31));
         }
     }
 }
+
+#define PERSON_H AT(58, 55)
+#define WORN_Y   AT(120, ROW(10))
+#define WORN_H   AT(30, 39)
 
 void tiles_lay(HubApp *app, const Menu *m)
 {
@@ -213,7 +243,8 @@ void tiles_lay(HubApp *app, const Menu *m)
     switch (app->screen) {
     case SCR_PHONE:
         for (i = 0; i < HUB_FIXERS; ++i) {
-            put(i, L_FIXER, PANE_X + i * 70, TOP + DEADDROP_TALL + 2, 68, 45);
+            put(i, L_FIXER, AT_X(i, 3, 70), TOP + DEADDROP_TALL + GAP,
+                AT_W(i, 3, 68), AT(45, 47));
         }
         row_of_rest(m, L_BIG, 136, 31);
         break;
@@ -223,92 +254,104 @@ void tiles_lay(HubApp *app, const Menu *m)
     case SCR_SHOPS:
         for (i = next_of(m, 0, A_GO, 0, 0); i >= 0;
              i = next_of(m, i, A_GO, 0, 0), y += 40) {
-            put(i, L_PLACE, PANE_X, y, WIDE, 38);
+            put(i, L_PLACE, PANE_X, y, WIDE, AT(38, 39));
         }
         break;
     case SCR_MARKET:
-        grid(app, m, L_SHELF, TOP + 9, 3, 53, A_CATEGORY, A_GO, 0);
+        grid(app, m, L_SHELF, TOP + AT(9, 8), 3, AT(53, 55), A_CATEGORY, A_GO,
+             0);
         break;
     case SCR_GEAR:
-        put(0, L_COND, PANE_X, TOP, WIDE, 15);
-        grid(app, m, L_GEAR, TOP + 17, app->kind == GEAR_DECK ? 3 : 2, 49,
-             A_BUY_GEAR, 0, 0);
+        put(0, L_COND, PANE_X, TOP, WIDE, AT(15, 8));
+        grid(app, m, L_GEAR, TOP + AT(17, 8), app->kind == GEAR_DECK ? 3 : 2,
+             AT(49, 55), A_BUY_GEAR, 0, 0);
         break;
     case SCR_ORDNANCE:
     case SCR_KIT:
-        grid(app, m, L_ITEM, TOP, app->screen == SCR_KIT ? 3 : 4, 57,
+        grid(app, m, L_ITEM, TOP, app->screen == SCR_KIT ? 3 : 4, AT(57, 55),
              A_BUY_ITEM, 0, 0);
         break;
     case SCR_SELL:
     case SCR_PICK:
-        grid(app, m, L_SPARE, TOP, 4, 38, A_SELL, A_EQUIP, 0);
+        grid(app, m, L_SPARE, TOP, 4, AT(38, 39), A_SELL, A_EQUIP, 0);
         break;
     case SCR_REPAIR:
-        grid(app, m, L_SPARE, TOP + 9, 4, 34, A_REPAIR, 0, 0);
+        grid(app, m, L_SPARE, TOP + AT(9, 8), 4, AT(34, 39), A_REPAIR, 0, 0);
         break;
     case SCR_PACK:
-        grid(app, m, L_ITEM, TOP + 9, 4, 35, A_SOFTWARE, A_BUY_ITEM, 0);
+        grid(app, m, L_ITEM, TOP + AT(9, 16), 4, AT(35, 31), A_SOFTWARE,
+             A_BUY_ITEM, 0);
         break;
     case SCR_PATCH:
-        grid(app, m, L_ITEM, TOP, 4, 28, A_SOFTWARE, 0, 0);
+        grid(app, m, L_ITEM, TOP, 4, AT(28, 23), A_SOFTWARE, 0, 0);
         break;
     case SCR_PAYLOAD:
-        grid(app, m, L_ITEM, TOP + 12, 3, 48, A_INSTALL, 0, 0);
+        grid(app, m, L_ITEM, TOP + AT(12, 16), 3, AT(48, 47), A_INSTALL, 0, 0);
         break;
     case SCR_GARAGE:
         i = way_to(m, SCR_REPAIR);           /* between the kit and the mods */
-        grid(app, m, L_ITEM, TOP + GARAGE_TALL + 2, 4, 33, A_BUY_ITEM, A_MOD,
+#define UNDER_CAR (TOP + GARAGE_TALL + AT(2, 0))
+#define MOD_H     AT(33, 39)
+        grid(app, m, L_ITEM, UNDER_CAR, 4, AT(33, 31), A_BUY_ITEM, A_MOD,
              A_CHASSIS);
         for (j = 0; j < m->n; ++j) {         /* the kits go last */
             if (m->row[j].act == A_CHASSIS) {
-                put(j, L_ITEM, PANE_X + WIDE / 2, tile[j].y, WIDE / 2 - 1, 33);
+                put(j, L_ITEM, PANE_X + WIDE / 2,
+                    AT(tile[j].y, UNDER_CAR + 40), WIDE / 2 - 1,
+                    AT(33, 31));
             } else if (m->row[j].act == A_BUY_ITEM) {
-                put(j, L_ITEM, PANE_X, TOP + GARAGE_TALL + 37, 51, 33);
+                put(j, L_ITEM, PANE_X, UNDER_CAR + AT(35, 40), AT_W(0, 4, 51),
+                    AT(33, 31));
             } else if (m->row[j].act == A_MOD) {
-                put(j, L_ITEM, PANE_X + m->row[j].arg * 52,
-                    TOP + GARAGE_TALL + 2, 51, 33);
+                put(j, L_ITEM, AT_X(m->row[j].arg, 4, 52), UNDER_CAR,
+                    AT_W(m->row[j].arg, 4, 51), MOD_H);
             }
         }
-        put(i, L_BIG, PANE_X + 52, TOP + GARAGE_TALL + 37, 51, 33);
+        put(i, L_BIG, AT_X(1, 4, 52), UNDER_CAR + AT(35, 40), AT_W(1, 4, 51),
+            AT(33, 31));
         break;
     case SCR_LOADOUT:
         for (i = next_of(m, 0, A_DAEMON, 0, 0), j = 0; i >= 0;
              i = next_of(m, i, A_DAEMON, 0, 0), ++j) {
-            put(i, L_SWITCH, PANE_X + j * 70, TOP + 10, 68, 62);
+            put(i, L_SWITCH, AT_X(j, 3, 70), TOP + AT(10, 8), AT_W(j, 3, 68),
+                AT(62, 63));
         }
-        put(next_of(m, 0, A_PROGRAM, 0, 0), L_CHOICE, PANE_X, 106, 103, 42);
-        put(next_of(m, 0, A_TRACK, 0, 0), L_CHOICE, PANE_X + 105, 106, 103,
-            42);
+        put(next_of(m, 0, A_PROGRAM, 0, 0), L_CHOICE, PANE_X, AT(106, ROW(10)),
+            103, AT(42, 39));
+        put(next_of(m, 0, A_TRACK, 0, 0), L_CHOICE, AT_X(1, 2, 105),
+            AT(106, ROW(10)), 103, AT(42, 39));
         break;
     case SCR_RICK:
         i = way_to(m, SCR_DRIVER);
-        grid(app, m, L_PERSON, TOP, 4, 58, A_RECRUIT, 0, 0);
-        put(i, L_PERSON, PANE_X, TOP + 60, 51, 58);
+        grid(app, m, L_PERSON, TOP, 4, PERSON_H, A_RECRUIT, 0, 0);
+        put(i, L_PERSON, PANE_X, TOP + AT(60, 56), AT_W(0, 4, 51), PERSON_H);
         for (i = next_of(m, 0, A_DRIVER, 0, 0), j = 1; i >= 0;
              i = next_of(m, i, A_DRIVER, 0, 0), ++j) {
-            put(i, L_PERSON, PANE_X + j * 52, TOP + 60, 51, 58);
+            put(i, L_PERSON, AT_X(j, 4, 52), TOP + AT(60, 56), AT_W(j, 4, 51),
+                PERSON_H);
         }
         break;
     case SCR_CALLS:
-        grid(app, m, L_PERSON, TOP, 4, 58, A_CALL, 0, 0);
+        grid(app, m, L_PERSON, TOP, 4, PERSON_H, A_CALL, 0, 0);
         break;
     case SCR_REPLACE:
-        grid(app, m, L_PERSON, TOP, 4, 58, A_STEP_IN, 0, 0);
+        grid(app, m, L_PERSON, TOP, 4, PERSON_H, A_STEP_IN, 0, 0);
         break;
     case SCR_WHEELS:
-        grid(app, m, L_PERSON, TOP, 4, 58, A_GO, A_CALL_DRIVER, 0);
+        grid(app, m, L_PERSON, TOP, 4, PERSON_H, A_GO, A_CALL_DRIVER, 0);
         break;
     case SCR_CREW:
         for (i = 0, j = 0; i < m->n; ++i) {
             if (m->row[i].act == A_MERC ||
                 (m->row[i].act == A_GO && m->row[i].arg == SCR_RICK && j < 4)) {
-                put(i, L_MEMBER, PANE_X + j * 52, TOP, 51, 86);
+                put(i, L_MEMBER, AT_X(j, 4, 52), TOP, AT_W(j, 4, 51),
+                    AT(86, 87));
                 ++j;
             }
         }
         for (i = 0, j = 0; i < m->n; ++i) {
             if (PICKS(&m->row[i]) && !tile[i].look && m->row[i].act != A_BACK) {
-                put(i, L_BIG, PANE_X + j * 52, TOP + 88, 51, 31);
+                put(i, L_BIG, AT_X(j, 4, 52), TOP + 88, AT_W(j, 4, 51), 31);
                 ++j;
             }
         }
@@ -316,17 +359,18 @@ void tiles_lay(HubApp *app, const Menu *m)
     case SCR_MERC:
         for (i = next_of(m, 0, A_SWAP, 0, 0), j = 0; i >= 0;
              i = next_of(m, i, A_SWAP, 0, 0), ++j) {
-            put(i, L_WORN, PANE_X + j * 105, 120, 103, 30);
+            put(i, L_WORN, AT_X(j, 2, 105), WORN_Y, 103, WORN_H);
         }
         break;
     case SCR_RUNNER:
-        put(way_to(m, SCR_LOADOUT), L_WORN, PANE_X, 120, 103, 30);
-        put(next_of(m, 0, A_DECK, 0, 0), L_WORN, PANE_X + 105, 120, 103, 30);
+        put(way_to(m, SCR_LOADOUT), L_WORN, PANE_X, WORN_Y, 103, WORN_H);
+        put(next_of(m, 0, A_DECK, 0, 0), L_WORN, AT_X(1, 2, 105), WORN_Y, 103,
+            WORN_H);
         break;
     case SCR_DRIVER:
         for (i = next_of(m, 0, A_TRAIT, 0, 0), y = 64; i >= 0;
-             i = next_of(m, i, A_TRAIT, 0, 0), y += 13) {
-            put(i, L_TRAIT, PANE_X + 72, y, 136, 12);
+             i = next_of(m, i, A_TRAIT, 0, 0), y += AT(13, 16)) {
+            put(i, L_TRAIT, PANE_X + 72, y, 136, AT(12, 15));
         }
         break;
     case SCR_PREP:
@@ -397,15 +441,15 @@ int tiles_step(const Menu *m, int from, int key)
                                   : t->y - (to->y + to->h);
         int side = to->x > t->x + t->w ? to->x - t->x - t->w
                  : t->x > to->x + to->w ? t->x - to->x - to->w : 0;
-        int off = 2 * to->x + to->w - 2 * t->x - t->w, far;
+        int off = 2 * to->x + to->w - 2 * t->x - t->w, gap;
 
         if (order[i] == from || down < -6) { /* pins may lap a little */
             continue;
         }
-        far = (down < 0 ? 0 : down) * 8 + side * 4 + (off < 0 ? -off : off) / 8;
-        if (best < 0 || far < least) {
+        gap = (down < 0 ? 0 : down) * 8 + side * 4 + (off < 0 ? -off : off) / 8;
+        if (best < 0 || gap < least) {
             best = order[i];
-            least = far;
+            least = gap;
         }
     }
     return best >= 0 ? best : key == UI_UP ? -1 : from;
@@ -506,10 +550,13 @@ static void middle(int x, int y, int w, int color, const char *s)
     ui_tiny(x + (w + 1 - wide) / 2, y, color, "%s", s);
 }
 
+static uint8_t label_up;                 /* put a single line at the top    */
+
 /* What a thing is called, small, over as many as two lines in the middle.
  * Files go without their endings. */
 static void label(int x, int y, int w, int color, const char *name)
 {
+    int one = AT(3, 8);                      /* how low a single line goes */
     char buf[COLS + 1];
     const char *rest;
     char *dot;
@@ -528,12 +575,12 @@ static void label(int x, int y, int w, int color, const char *name)
     n = ui_tiny_fit(buf, w + 1);             /* no gap after the last letter */
     rest = buf + n + (buf[n] == ' ');
     if (!*rest) {
-        middle(x, y + 3, w, color, buf);
+        middle(x, y + (label_up ? 0 : one), w, color, buf);
         return;
     }
     buf[n && buf[n - 1] == ' ' ? n - 1 : n] = 0;
     middle(x, y, w, color, buf);
-    middle(x, y + 7, w, color, rest);
+    middle(x, y + LINE, w, color, rest);
 }
 
 static void price(int x, int y, int w, int color, uint32_t yen)
@@ -546,9 +593,9 @@ static void price(int x, int y, int w, int color, uint32_t yen)
 
 static int seg(int x, int y, int w, int part, int of, int color)
 {
-    int wide = of ? w * part / of : 0;
+    int wide = of ? AT(w * part / of, (w * part / of + 4) & ~7) : 0;
 
-    gfx_rect(x, y, wide, 5, color);
+    gfx_rect(x, y, wide, AT(5, 8), color);
     return x + wide;
 }
 
@@ -816,11 +863,17 @@ static int who_is(const HubApp *app, const Row *r, Who *w)
 static void face(const HubApp *app, const Who *w, int x, int y, int scale,
                  int frame)
 {
+#ifdef GW_C64                                /* too many of them for sprites */
+    spr_first = x < CARD_X ? SPRITES : 0;
+#endif
     portrait_draw(x, y, w->name, w->kind, scale,
                   w->down || w->away ? C_RED : frame,
                   w->kind == FACE_MERC
                       ? campaign_cyber(&app->c, w->name, (uint8_t)w->level)
                       : 0);
+#ifdef GW_C64
+    spr_first = 0;
+#endif
 }
 
 static void stars(int x, int y, int n)
@@ -828,7 +881,7 @@ static void stars(int x, int y, int n)
     int i;
 
     for (i = 0; i < CAM_LEVEL_MAX; ++i) {
-        hud_icon(x + i * 8, y, IC_STAR, 1, i < n ? C_YELLOW : C_DGREY);
+        ui_icon(x + i * 8, y, IC_STAR, 1, i < n ? C_YELLOW : C_DGREY);
     }
 }
 
@@ -838,13 +891,32 @@ static const char *const daemon_name[3] = {
 
 /* --- the tiles ------------------------------------------------------------ */
 
+static uint8_t rim, ground;              /* of the tile being drawn         */
+
 static void back_of(const Tile *t, int on, int edge)
 {
-    gfx_rect(t->x, t->y, t->w, t->h, on ? C_BLUE : C_BLACK);
-    hud_box(t->x, t->y, t->w, t->h, on ? C_YELLOW : edge);
+    ground = on ? C_BLUE : C_BLACK;
+    rim = (uint8_t)(on ? C_YELLOW : edge);
+    gfx_rect(t->x, t->y, AT(t->w, t->w + 1), AT(t->h, t->h + 7 & ~7), ground);
+#ifndef GW_C64
+    hud_box(t->x, t->y, t->w, t->h, rim);
     if (on) {
         hud_box(t->x + 1, t->y + 1, t->w - 2, t->h - 2, C_YELLOW);
     }
+#endif
+}
+
+/* On the C64 the frame goes round what is in it, not under that. */
+static void frame_of(const Tile *t)
+{
+#ifdef GW_C64
+    if (rim) {
+        ui_frame(t->x, t->y, t->w, t->h, rim, ground);
+    }
+#else
+    (void)t;
+#endif
+    rim = 0;
 }
 
 static void draw_key(const HubApp *app, const Row *r, const Tile *t, int on)
@@ -853,58 +925,70 @@ static void draw_key(const HubApp *app, const Row *r, const Tile *t, int on)
     int edge = is_red(r) ? C_RED : r->color == C_LGREEN ? C_GREEN : C_LBLUE;
     int ink = on ? C_BLACK : is_red(r) ? C_LRED
             : r->color == C_LGREEN ? C_LGREEN : C_WHITE;
-    int icon = pic(app, r);
+    int icon = pic(app, r), w;
     char why[INFO_COLS + 1];
 
     if (r->act == A_CATEGORY && fits_job(&app->c, r, why, sizeof why)) {
         icon = IC_STAR;
         edge = C_YELLOW;
     }
+#ifdef GW_C64                                /* one colour for all of it */
+    if (!on) {
+        ink = edge == C_LBLUE ? C_LBLUE : edge == C_YELLOW ? C_YELLOW : ink;
+        edge = ink;
+    }
+    gfx_rect(t->x, t->y, t->w + 1, t->h + 7 & ~7, C_BLACK);
+#endif
     if (on) {
         gfx_rect(t->x, t->y, t->w, t->h, C_YELLOW);
     } else {
         gfx_rect(t->x, t->y, t->w, t->h, C_BLACK);
         hud_box(t->x, t->y, t->w, t->h, edge);
     }
+    w = ui_tiny_wide(word, COLS);
+    if (w + (t->look == L_KEY ? 13 : 0) > t->w) {
+        cut = 1;
+    }
     if (t->look == L_KEY) {
-        int w = ui_tiny_wide(word, COLS), x = t->x + (t->w - w - 10) / 2;
-
-        if (w + 13 > t->w) {
-            cut = 1;
-        }
-        hud_icon(x, t->y + 4, icon, 1, ink);
-        ui_tiny(x + 11, t->y + 5, ink, "%s", word);
+        w = t->x + (t->w - w - 10) / 2;
+        hud_icon(w, t->y + 4, icon, 1, ink);
+        ui_loose(w + 11, t->y + 5, ink, word);
         return;
     }
-    hud_icon(t->x + (t->w - 16) / 2, t->y + (t->h > 30 ? 5 : 4), icon, 2, ink);
-    middle(t->x + 1, t->y + 23, t->w - 2, on ? C_BLACK : C_CYAN, word);
+    hud_icon(t->x + (t->w - 16) / 2, t->y + (t->h > 30 ? 5 : AT(4, 1)), icon, 2,
+             ink);
+    ui_loose(t->x + (t->w - w + 1) / 2, t->y + (t->h > 24 ? 23 : 17),
+             on ? C_BLACK : AT(C_CYAN, ink), word);
 }
 
 static void draw_fixer(const HubApp *app, const Row *r, const Tile *t, int on)
 {
     const Campaign *c = &app->c;
     int story, n = fixer_jobs(c, r->arg, &story);
-    int open = campaign_fixer_answers(c, r->arg), x = t->x + 40;
+    int open = campaign_fixer_answers(c, r->arg), x = t->x + AT(40, 36);
     Who w;
 
     who_is(app, r, &w);
     back_of(t, on, story ? C_YELLOW : C_DGREY);
-    face(app, &w, t->x + 2, t->y + 2, 1, open ? C_LBLUE : C_DGREY);
-    middle(t->x + 2, t->y + 37, t->w - 4, open ? C_WHITE : C_MGREY,
+    middle(t->x + 2, t->y + AT(37, 33), t->w - 4, open ? C_WHITE : C_MGREY,
            hub_fixer_name(r->arg));
     if (!open) {
-        hud_icon(x + 3, t->y + 6, IC_LOCK, 2, C_MGREY);
-        ui_tiny(x, t->y + 27, C_LRED, "LEVEL");
-        ui_tiny(x + 21, t->y + 27, C_LRED, "%u",
+        ui_icon(x + AT(3, 0), t->y + AT(6, 8), IC_LOCK, 2, C_MGREY);
+        ui_tiny(x + AT(0, 3), t->y + 27, C_LRED, AT("LEVEL", "LV"));
+        ui_tiny(x + AT(21, 14), t->y + 27, C_LRED, "%u",
                 campaign_fixer_level(r->arg));
-        return;
+    } else {
+        ui_icon(x, t->y + AT(6, 8), IC_JOBS, 1, n ? C_LGREEN : C_DGREY);
+        ui_text(x + 11, t->y + AT(6, 8), n ? C_WHITE : C_MGREY, "%d", n);
+        ui_tiny(x, t->y + 16, C_LGREY, n == 1 ? "JOB" : "JOBS");
+        if (story) {
+            ui_icon(x + AT(3, 8), t->y + AT(22, 16), IC_STAR, AT(2, 1),
+                    C_YELLOW);
+        }
     }
-    hud_icon(x, t->y + 6, IC_JOBS, 1, n ? C_LGREEN : C_DGREY);
-    ui_text(x + 11, t->y + 6, n ? C_WHITE : C_MGREY, "%d", n);
-    ui_tiny(x, t->y + 16, C_LGREY, n == 1 ? "JOB" : "JOBS");
-    if (story) {
-        hud_icon(x + 3, t->y + 22, IC_STAR, 2, C_YELLOW);
-    }
+    frame_of(t);                             /* the face goes over it */
+    face(app, &w, t->x + AT(2, 0), t->y + AT(2, 0), 1,
+         open ? C_LBLUE : C_DGREY);
 }
 
 static void draw_pin(const HubApp *app, const Row *r, const Tile *t, int on)
@@ -913,18 +997,23 @@ static void draw_pin(const HubApp *app, const Row *r, const Tile *t, int on)
     Offer o;
 
     row_offer(&app->c, r->arg, &o);
+#ifndef GW_C64
     gfx_rect(x - 1, y - 1, t->w + 2, t->h + 2, C_BLACK);
+#endif
     gfx_rect(x, y, t->w, t->h, on ? C_YELLOW : C_BLACK);
-    hud_box(x, y, t->w, t->h, on ? C_WHITE : color);
+    hud_box(x, y, t->w, t->h, on ? AT(C_WHITE, C_BLACK) : color);
+#ifndef GW_C64
     gfx_rect(x + 6, y + t->h, 5, 2, on ? C_WHITE : color);
     gfx_rect(x + 7, y + t->h + 2, 3, 1, on ? C_WHITE : color);
+#endif
     color = on ? C_BLACK : color;
     if (r->arg == HUB_OFFERS) {
         hud_icon(x + 4, y + 4, IC_STAR, 1, color);
-    } else if (o.sec > 9) {
-        ui_text(x + 1, y + 4, color, "%u", o.sec);
     } else {
-        ui_text(x + 5, y + 4, color, "%u", o.sec);
+        char buf[4];
+
+        snprintf(buf, sizeof buf, "%u", o.sec);
+        gfx_text(x + (o.sec > 9 ? AT(1, 0) : AT(5, 4)), y + 4, buf, color);
     }
 }
 
@@ -933,11 +1022,13 @@ static void draw_place(const HubApp *app, const Row *r, const Tile *t, int on)
 {
     static const uint8_t neon[3] = { C_PURPLE, C_ORANGE, C_CYAN };
     int k = r->arg == SCR_MARKET ? 0 : r->arg == SCR_GARAGE ? 1 : 2, i;
-    int x = t->x + 3, y = t->y + 3;
+    int x = t->x + AT(3, 0), y = t->y + 3;
 
     back_of(t, on, C_DGREY);
+#ifndef GW_C64
     gfx_clip(x, y, 78, t->h - 6);
     gfx_rect(x, y, 78, t->h - 6, C_BLACK);
+#endif
     if (k == 0) {
         gfx_rect(x, y + 25, 78, 2, C_BROWN);
         draw_gun(x + 2, y + 6, 3, 1, C_MGREY, C_LGREY);
@@ -946,22 +1037,28 @@ static void draw_place(const HubApp *app, const Row *r, const Tile *t, int on)
             gfx_rect(x + 4 + i * 13, y + 28, 8, 4, i & 1 ? C_DGREY : C_BROWN);
         }
     } else if (k == 1) {
+#ifdef GW_C64                                /* no sprites to spare for it */
+        hud_portrait(x + 8, t->y + 2, IC_VAN, C_ORANGE);
+        ui_icon(x + 48, t->y + 16, IC_WRENCH, 2, C_LGREY);
+#else
         garage_draw(x - 90, y - 13, app->c.vehicle.chassis,
                     app->c.vehicle.mods, app->tick, 1);
+#endif
     } else {
         gfx_rect(x, y + 25, 78, 2, C_BLUE);
         for (i = 0; i < 4; ++i) {
-            hud_icon(x + 3 + i * 19, y + 5, i == 3 ? IC_NOTE : IC_CHIP, 2,
+            ui_icon(x + AT(3 + i * 19, 8 + i * 16), y + 5, i == 3 ? IC_NOTE : IC_CHIP, 2,
                      i == 0 ? C_LGREEN : i == 1 ? C_CYAN
                      : i == 2 ? C_YELLOW : C_LRED);
         }
         draw_deck(x + 14, y + 22, 4, 1, C_MGREY, C_LGREY);
     }
     gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);
-    gfx_text(t->x + 85, t->y + 10, r->text, on ? C_YELLOW : neon[k]);
-    gfx_rect(t->x + 85, t->y + 20, (int)strlen(r->text) * 8, 1,
+    ui_word(t->x + AT(85, 80), t->y + AT(10, 8), r->text,
+            on ? C_YELLOW : neon[k]);
+    gfx_rect(t->x + AT(85, 80), t->y + AT(20, 17), (int)strlen(r->text) * 8, 1,
              on ? C_YELLOW : neon[k]);
-    ui_tiny(t->x + 85, t->y + 25, on ? C_WHITE : C_LGREY,
+    ui_tiny(t->x + AT(85, 80), t->y + 25, on ? C_WHITE : C_LGREY,
             k == 0 ? "GUNS, ARMOR, DECKS, KIT"
             : k == 1 ? "VANS, MODS, REPAIRS" : "HACKS, CHIPS, PAYLOADS");
 }
@@ -969,10 +1066,11 @@ static void draw_place(const HubApp *app, const Row *r, const Tile *t, int on)
 static void draw_shelf(const HubApp *app, const Row *r, const Tile *t, int on)
 {
     static const char *const word[] = { "GUNS", "ARMOR", "DECKS" };
-    int x = t->x + (t->w - 48) / 2, y = t->y + 12, i;
+    int x = t->x + AT((t->w - 48) / 2, 8);
+    int y = t->y + AT(12, 8), i;
 
     back_of(t, on, C_DGREY);
-    gfx_rect(t->x + 3, t->y + 34, t->w - 6, 2, on ? C_LBLUE : C_DGREY);
+    gfx_rect(t->x + 3, t->y + AT(34, 27), t->w - 6, 2, on ? C_LBLUE : C_DGREY);
     if (r->act == A_CATEGORY) {
         draw_gear(x, y, PG_GEAR(r->arg, 3, BJ_COND_MINT), 1, on);
         middle(t->x + 2, t->y + 42, t->w - 4, on ? C_WHITE : C_CYAN,
@@ -985,7 +1083,7 @@ static void draw_shelf(const HubApp *app, const Row *r, const Tile *t, int on)
         };
         int k = r->arg == SCR_ORDNANCE ? 0 : r->arg == SCR_KIT ? 1 : 2;
 
-        hud_icon(x + 4 + i * 24, y + 4, two[k][i], 2,
+        ui_icon(x + AT(4 + i * 24, i * 24), y + 4, two[k][i], 2,
                  k == 2 ? C_YELLOW : on ? C_WHITE : C_LGREY);
     }
     if (r->arg == SCR_SELL) {
@@ -995,7 +1093,8 @@ static void draw_shelf(const HubApp *app, const Row *r, const Tile *t, int on)
         middle(t->x + 2, t->y + 42, t->w - 4, on ? C_WHITE : C_CYAN, buf);
     } else {
         middle(t->x + 2, t->y + 42, t->w - 4, on ? C_WHITE : C_CYAN,
-               r->arg == SCR_KIT ? "SPECIALIST KIT" : "BOMBS + TOOLS");
+               r->arg == SCR_KIT ? AT("SPECIALIST KIT", "SPECIAL KIT")
+                                 : "BOMBS + TOOLS");
     }
 }
 
@@ -1005,15 +1104,18 @@ static void draw_cond(const HubApp *app, const Tile *t, int on)
     static const uint8_t shade[3] = { C_LGREEN, C_YELLOW, C_LRED };
     int i;
 
-    back_of(t, on, C_DGREY);
-    ui_tiny(t->x + 5, t->y + 5, on ? C_WHITE : C_LGREY, "CONDITION");
+    back_of(t, on, AT(C_DGREY, 0));
+    if (on) {
+        rim = AT(C_YELLOW, 0);
+    }
+    ui_tiny(t->x + 5, t->y + AT(5, 1), on ? C_WHITE : C_LGREY, "CONDITION");
     for (i = 0; i < 3; ++i) {
-        int x = t->x + 52 + i * 51;
+        int x = t->x + AT(52, 56) + i * AT(51, 48);
 
         if (app->cond == i) {
-            gfx_rect(x, t->y + 3, 48, 9, shade[i]);
+            gfx_rect(x, t->y + AT(3, 0), 48, AT(9, 8), shade[i]);
         }
-        middle(x, t->y + 5, 48, app->cond == i ? C_BLACK : C_MGREY,
+        middle(x, t->y + AT(5, 1), 48, app->cond == i ? C_BLACK : C_MGREY,
                cond_name[i]);
     }
 }
@@ -1026,12 +1128,14 @@ static void draw_ware(const HubApp *app, const Row *r, const Tile *t, int on)
     char buf[12];
 
     back_of(t, on, C_DGREY);
+#ifndef GW_C64
     gfx_rect(t->x + 3, t->y + 36, t->w - 6, 1, on ? C_LBLUE : C_DGREY);
-    draw_gear(t->x + (t->w - (big ? 96 : 48)) / 2, t->y + (big ? 3 : 12),
-              gear, big ? 2 : 1, on);
-    ui_tiny(t->x + 5, t->y + 40, on ? C_WHITE : C_LGREY, "T%u", r->arg);
+#endif
+    draw_gear(t->x + AT((t->w - (big ? 96 : 48)) / 2, 8),
+              t->y + (big ? AT(3, 8) : AT(12, 16)), gear, big ? 2 : 1, on);
+    ui_tiny(t->x + AT(5, 8), t->y + 40, on ? C_WHITE : C_LGREY, "T%u", r->arg);
     snprintf(buf, sizeof buf, GLYPH_YEN "%lu", (unsigned long)cost);
-    ui_tiny(t->x + t->w - 4 - ui_tiny_wide(buf, 12), t->y + 40,
+    ui_tiny(t->x + t->w - AT(4, 8) - ui_tiny_wide(buf, 12), t->y + 40,
             can ? C_YELLOW : C_LRED, "%s", buf);
 }
 
@@ -1043,14 +1147,15 @@ static void draw_spare(const HubApp *app, const Row *r, const Tile *t, int on)
     int where = r->arg >> 4;
 
     back_of(t, on, C_DGREY);
-    draw_gear(t->x + 1, t->y + 2, gear, 1, on);
-    ui_tiny(t->x + 4, t->y + 19, on ? C_WHITE : C_LGREY, "T%u",
+    draw_gear(t->x + AT(1, 0), t->y + AT(2, 0), gear, 1, on);
+    ui_tiny(t->x + 4, t->y + AT(19, 17), on ? C_WHITE : C_LGREY, "T%u",
             PG_GEAR_TIER(gear));
     ui_tiny(t->x + t->w - 3 - ui_tiny_wide(cond_name[PG_GEAR_COND(gear)], 9),
-            t->y + 19, PG_GEAR_COND(gear) ? cond_color(gear) : C_LGREEN, "%s",
+            t->y + AT(19, 17), PG_GEAR_COND(gear) ? cond_color(gear) : C_LGREEN, "%s",
             cond_name[PG_GEAR_COND(gear)]);
     if (r->act == A_SELL) {
-        price(t->x + 2, t->y + 29, t->w - 4, C_YELLOW, hub_sell_price(gear));
+        price(t->x + 2, t->y + AT(29, 25), t->w - 4, C_YELLOW,
+              hub_sell_price(gear));
     } else if (r->act == A_REPAIR) {
         middle(t->x + 2, t->y + 26, t->w - 4, C_CYAN,
                where == REPAIR_DECK ? "YOURS" : where == REPAIR_STASH ? "STASH"
@@ -1064,7 +1169,7 @@ static void draw_spare(const HubApp *app, const Row *r, const Tile *t, int on)
                  PG_GEAR_KIND(gear) == GEAR_WEAPON ? gear_dmg[tier - 1]
                  : PG_GEAR_KIND(gear) == GEAR_ARMOR ? tier
                                                     : gear_ram[tier - 1]);
-        middle(t->x + 2, t->y + 29, t->w - 4, C_LGREY, buf);
+        middle(t->x + 2, t->y + AT(29, 25), t->w - 4, C_LGREY, buf);
     }
 }
 
@@ -1109,30 +1214,60 @@ static void draw_item(const HubApp *app, const Row *r, const Tile *t, int on)
     can = c->nuyen >= cost;
     back_of(t, on, owned ? C_GREEN : C_DGREY);
     color = owned ? C_LGREEN : on ? C_WHITE : can ? color : C_MGREY;
-    if (t->h < 32) {                         /* a cart on Patch's rack */
-        hud_icon(x + 4, t->y + 3, icon, 1, color);
+#ifdef GW_C64                                /* too low for a frame: a cart */
+    if (app->screen == SCR_PATCH || app->screen == SCR_PACK) {
+        char why[INFO_COLS + 1];
+
+        owned |= r->arg == ITEM_SPLICER && have > 0;
+        rim = 0;
+        gfx_rect(x, t->y, on ? w + 1 : w, 8, on ? C_YELLOW : C_DGREY);
+        ui_icon(x, t->y, icon, 1, on ? C_BLACK : color);
+        if (app->screen == SCR_PACK && fits_job(c, r, why, sizeof why)) {
+            ui_icon(x + 8, t->y, IC_STAR, 1, on ? C_BLACK : C_YELLOW);
+        }
         if (owned) {
-            hud_icon(x + w - 12, t->y + 3, IC_CHECK, 1, C_LGREEN);
+            ui_icon(x + 32, t->y, IC_CHECK, 1, on ? C_BLACK : C_LGREEN);
+        } else {
+            price(x + 16, t->y + 1, 24,
+                  on ? C_BLACK : can ? C_YELLOW : C_LRED, cost);
+        }
+        label_up = app->screen == SCR_PATCH;
+        label(x + 1, t->y + 9, w - 2, on ? C_WHITE : C_LGREY, name);
+        label_up = 0;
+        if (app->screen == SCR_PACK && (owned || have >= 0)) {
+            char buf[12];
+
+            snprintf(buf, sizeof buf, owned ? "OWNED" : "HAVE %d", have);
+            middle(x + 2, t->y + 25, w - 4,
+                   owned || have ? C_LGREEN : on ? C_LGREY : C_LBLUE, buf);
+        }
+        return;
+    }
+#endif
+    if (app->screen == SCR_PATCH) {          /* a cart on the rack */
+        ui_icon(x + 4, t->y + 3, icon, 1, color);
+        if (owned) {
+            ui_icon(x + w - 12, t->y + 3, IC_CHECK, 1, C_LGREEN);
         } else {
             price(x + 14, t->y + 5, w - 17, can ? C_YELLOW : C_LRED, cost);
         }
-        label(x + 2, t->y + 13, w - 4, on ? C_WHITE : C_LGREY, name);
+        label(x + 2, t->y + AT(13, 8), w - 4, on ? C_WHITE : C_LGREY, name);
         return;
     }
     if (app->screen == SCR_PACK) {
         char why[INFO_COLS + 1];
 
         owned |= r->arg == ITEM_SPLICER && have > 0;     /* one will do */
-        hud_icon(x + 4, t->y + 3, icon, 1, color);
+        ui_icon(x + 4, t->y + 3, icon, 1, color);
         if (fits_job(c, r, why, sizeof why)) {
-            hud_icon(x + 14, t->y + 3, IC_STAR, 1, C_YELLOW);
+            ui_icon(x + 14, t->y + 3, IC_STAR, 1, C_YELLOW);
         }
         if (owned) {
-            hud_icon(x + w - 12, t->y + 3, IC_CHECK, 1, C_LGREEN);
+            ui_icon(x + w - 12, t->y + 3, IC_CHECK, 1, C_LGREEN);
         } else {
             price(x + 23, t->y + 5, w - 25, can ? C_YELLOW : C_LRED, cost);
         }
-        label(x + 2, t->y + 12, w - 4, on ? C_WHITE : C_LGREY, name);
+        label(x + 2, t->y + AT(12, 8), w - 4, on ? C_WHITE : C_LGREY, name);
         if (owned) {
             middle(x + 2, t->y + 27, w - 4, C_LGREEN, "OWNED");
         } else if (have >= 0) {
@@ -1144,24 +1279,25 @@ static void draw_item(const HubApp *app, const Row *r, const Tile *t, int on)
         }
         return;
     }
-    if (t->h < 40) {                         /* at the garage */
-        hud_icon(x + (w > 60 ? 20 : 4), t->y + 3, icon, 1, color);
+    if (app->screen == SCR_GARAGE) {
+        ui_icon(x + (w > 60 ? 20 : AT(4, 8)), t->y + AT(3, 8), icon, 1, color);
         if (owned) {
-            hud_icon(x + w - 12, t->y + 3, IC_CHECK, 1, C_LGREEN);
+            ui_icon(x + w - AT(12, 15), t->y + AT(3, 8), IC_CHECK, 1, C_LGREEN);
         } else {
-            price(x + 14, t->y + 5, w - 17, can ? C_YELLOW : C_LRED, cost);
+            price(x + AT(14, 16), t->y + AT(5, 9), w - AT(17, 18),
+                  can ? C_YELLOW : C_LRED, cost);
         }
-        label(x + 2, t->y + 16, w - 4, on ? C_WHITE : C_LGREY, name);
+        label(x + 2, t->y + AT(16, r->act == A_MOD ? 17 : 9), w - 4, on ? C_WHITE : C_LGREY, name);
         return;
     }
-    hud_icon(x + (w - 16) / 2, t->y + 8, icon, 2, color);
+    ui_icon(x + (w - 16) / 2, t->y + 8, icon, 2, color);
     if (have > 0) {
-        ui_text(x + w - 11, t->y + 3, C_LGREEN, "%d", have);
+        ui_text(x + w - AT(11, 15), t->y + AT(3, 8), C_LGREEN, "%d", have);
     }
-    label(x + 2, t->y + 28, w - 4, on ? C_WHITE : C_LGREY, name);
+    label(x + 2, t->y + AT(28, 25), w - 4, on ? C_WHITE : C_LGREY, name);
     if (r->act == A_INSTALL) {
         if (owned) {
-            hud_icon(x + w - 12, t->y + 4, IC_CHECK, 1, C_LGREEN);
+            ui_icon(x + w - AT(12, 15), t->y + AT(4, 8), IC_CHECK, 1, C_LGREEN);
         }
         return;
     }
@@ -1175,20 +1311,21 @@ static void draw_switch(const HubApp *app, const Row *r, const Tile *t, int on)
         0x18, 0x18, 0x18, 0x18, 0xFF, 0x7E, 0x3C, 0x18
     };
     static const char *const press[3] = { "DOWN", "LEFT", "RIGHT" };
-    int state = r->color, x = t->x + (t->w - 16) / 2;
+    int state = r->color, x = t->x + AT((t->w - 16) / 2, 24);
 
     (void)app;
     back_of(t, on, state == C_LGREEN ? C_GREEN : C_DGREY);
     if (r->arg == 0) {
-        gfx_glyph(x, t->y + 6, down, 2, state);
+        gfx_glyph(x, t->y + AT(6, 8), down, 2, state);
     } else {
-        hud_icon(x, t->y + 6, r->arg == 1 ? IC_BACK : IC_MOVE, 2, state);
+        ui_icon(x, t->y + AT(6, 8), r->arg == 1 ? IC_BACK : IC_MOVE, 2, state);
     }
     middle(t->x + 2, t->y + 25, t->w - 4, C_LGREY, press[r->arg % 3]);
-    middle(t->x + 2, t->y + 36, t->w - 4,
+    middle(t->x + 2, t->y + AT(36, 33), t->w - 4,
            state == C_MGREY ? C_MGREY : C_WHITE, daemon_name[r->arg % 3]);
     if (state != C_MGREY) {
-        gfx_rect(t->x + 15, t->y + 46, t->w - 30, 10,
+        gfx_rect(t->x + AT(15, 16), t->y + AT(46, 48), AT(t->w - 30, 40),
+                 AT(10, 8),
                  state == C_LGREEN ? C_GREEN : C_DGREY);
     }
     middle(t->x + 2, t->y + 49, t->w - 4, state == C_MGREY ? C_MGREY : C_WHITE,
@@ -1203,10 +1340,11 @@ static void draw_choice(const HubApp *app, const Row *r, const Tile *t, int on)
     char *from = strchr(r->text, '<') ? strchr((char *)r->text, '<') + 1 : 0;
 
     back_of(t, on, C_DGREY);
-    hud_icon(t->x + 5, t->y + 5, row_icon(app, r), 2, on ? C_WHITE : C_CYAN);
-    ui_tiny(t->x + 27, t->y + 6, C_LGREY,
+    ui_icon(t->x + AT(5, 8), t->y + AT(5, 8), row_icon(app, r), 2,
+            on ? C_WHITE : C_CYAN);
+    ui_tiny(t->x + AT(27, 32), t->y + AT(6, 13), C_LGREY,
             r->act == A_PROGRAM ? "ATTACK" : "MUSIC");
-    hud_icon(t->x + t->w - 12, t->y + 4, IC_LOOP, 1, C_LBLUE);
+    ui_icon(t->x + t->w - AT(12, 15), t->y + AT(4, 8), IC_LOOP, 1, C_LBLUE);
     snprintf(buf, sizeof buf, "%s", from ? from : r->text);
     if (strchr(buf, '>')) {
         *strchr(buf, '>') = 0;
@@ -1221,40 +1359,42 @@ static void draw_person(const HubApp *app, const Row *r, const Tile *t, int on)
 
     who_is(app, r, &w);
     back_of(t, on, w.taken ? C_GREEN : C_DGREY);
-    face(app, &w, t->x + (t->w - 34) / 2, t->y + 3, 1,
+    frame_of(t);                             /* the face goes over it */
+    face(app, &w, t->x + AT((t->w - 34) / 2, 8), t->y + AT(3, 0), 1,
          w.taken ? C_LGREEN : C_LBLUE);
     if (r->act == A_STEP_IN) {               /* where they would come from */
-        hud_icon(t->x + 1, t->y + 2,
-                 r->arg < CAM_CONTACTS ? IC_DISH : IC_GLASS, 1,
+        ui_icon(t->x + AT(1, 0), t->y + AT(2, 8),
+                r->arg < CAM_CONTACTS ? IC_DISH : IC_GLASS, 1,
                  r->arg < CAM_CONTACTS ? C_LGREEN : C_YELLOW);
     }
-    middle(t->x + 2, t->y + 40, t->w - 4,
+    middle(t->x + 2, t->y + AT(40, 33), t->w - 4,
            w.away ? C_MGREY : on ? C_WHITE : C_LGREY, w.name);
     if (w.away) {
         snprintf(buf, sizeof buf, "OUT %dD", w.away);
-        middle(t->x + 2, t->y + 49, t->w - 4, C_LRED, buf);
+        middle(t->x + 2, t->y + AT(49, 41), t->w - 4, C_LRED, buf);
         return;
     }
     if (w.taken) {
-        middle(t->x + 2, t->y + 49, t->w - 4, C_LGREEN,
+        middle(t->x + 2, t->y + AT(49, 41), t->w - 4, C_LGREEN,
                w.driver ? "YOURS" : "ON CREW");
         return;
     }
     snprintf(buf, sizeof buf, "%s %d", w.driver ? "DRIVER"
              : hub_specialty_name(campaign_specialty(w.name)), w.level);
-    middle(t->x + 2, t->y + 49, t->w - 4, C_CYAN, buf);
+    middle(t->x + 2, t->y + AT(49, 41), t->w - 4, C_CYAN, buf);
 }
 
 /* One of the crew at full length, or the seat they might have. */
 static void draw_member(const HubApp *app, const Row *r, const Tile *t, int on)
 {
     const SquadMember *s;
-    int x = t->x + 5, y = t->y, max;
+    int x = t->x + AT(5, 8), y = t->y, max;
     Who w;
 
     back_of(t, on, C_DGREY);
     if (r->act != A_MERC) {
-        hud_icon(t->x + 18, y + 22, IC_RUNNER, 2, on ? C_WHITE : C_DGREY);
+        ui_icon(t->x + AT(18, 16), y + AT(22, 16), IC_RUNNER, 2,
+                on ? C_WHITE : C_DGREY);
         middle(t->x + 2, y + 45, t->w - 4, on ? C_WHITE : C_MGREY, "OPEN");
         middle(t->x + 2, y + 56, t->w - 4, C_CYAN, "HIRE AT");
         middle(t->x + 2, y + 63, t->w - 4, C_CYAN, "THE BAR");
@@ -1263,16 +1403,29 @@ static void draw_member(const HubApp *app, const Row *r, const Tile *t, int on)
     s = &app->c.squad[r->arg];
     max = campaign_max_hp(s->level);
     who_is(app, r, &w);
-    face(app, &w, t->x + 8, y + 3, 1, C_LBLUE);
-    middle(t->x + 2, y + 39, t->w - 4, C_WHITE, s->name);
-    middle(t->x + 2, y + 46, t->w - 4, C_CYAN,
+    frame_of(t);
+    face(app, &w, t->x + 8, y + AT(3, 0), 1, C_LBLUE);
+    y -= AT(0, 8);
+    middle(t->x + 2, y + AT(39, 41), t->w - 4, C_WHITE, s->name);
+    middle(t->x + 2, y + AT(46, 48), t->w - 4, C_CYAN,
            hub_specialty_name(campaign_specialty(s->name)));
+#ifdef GW_C64                                /* as many as they have */
+    max = t->x + (t->w + 1 - s->level * 8) / 2;
+    for (w.level = 0; w.level < s->level; ++w.level) {
+        ui_icon(max + w.level * 8, y + 56, IC_STAR, 1, C_YELLOW);
+    }
+    max = campaign_max_hp(s->level);
+    ui_bar(x, y + 65, 32, s->hp, max, hud_health_color(s->hp, max));
+#else
     stars(x + 1, y + 52, s->level);
     hud_bar(x, y + 61, 41, 4, s->hp, max, hud_health_color(s->hp, max));
-    hud_icon(x, y + 66, IC_GUN, 1, cond_color(s->weapon));
-    ui_pips(x + 11, y + 67, PG_GEAR_TIER(s->weapon), 5, 6, C_WHITE);
-    hud_icon(x, y + 76, IC_ARMOR, 1, cond_color(s->armor));
-    ui_pips(x + 11, y + 77, PG_GEAR_TIER(s->armor), 5, 6, C_WHITE);
+#endif
+    ui_icon(x, y + AT(66, 72), IC_GUN, 1, cond_color(s->weapon));
+    ui_pips(x + AT(11, 9), y + AT(67, 73), PG_GEAR_TIER(s->weapon), 5,
+            AT(6, 5), C_WHITE);
+    ui_icon(x, y + AT(76, 80), IC_ARMOR, 1, cond_color(s->armor));
+    ui_pips(x + AT(11, 9), y + AT(77, 81), PG_GEAR_TIER(s->armor), 5, AT(6, 5),
+            C_WHITE);
 }
 
 /* What somebody has in hand. */
@@ -1283,20 +1436,21 @@ static void draw_worn(const HubApp *app, const Row *r, const Tile *t, int on)
 
     back_of(t, on, C_DGREY);
     if (r->act == A_GO) {                    /* the deck's settings */
-        hud_icon(t->x + 16, t->y + 7, IC_CHIP, 2, on ? C_WHITE : C_CYAN);
-        ui_tiny(t->x + 52, t->y + 5, C_WHITE, "LOADOUT");
-        ui_tiny(t->x + 52, t->y + 14, C_LGREY, "DAEMONS,");
-        ui_tiny(t->x + 52, t->y + 21, C_LGREY, "ATTACK");
+        ui_icon(t->x + 16, t->y + AT(7, 8), IC_CHIP, 2, on ? C_WHITE : C_CYAN);
+        ui_tiny(t->x + 52, t->y + AT(5, 9), C_WHITE, "LOADOUT");
+        ui_tiny(t->x + 52, t->y + AT(14, 17), C_LGREY, "DAEMONS,");
+        ui_tiny(t->x + 52, t->y + AT(21, 25), C_LGREY, "ATTACK");
         return;
     }
     gear = r->act == A_DECK ? c->deck.gear
          : r->arg == GEAR_WEAPON ? c->squad[app->seat].weapon
                                  : c->squad[app->seat].armor;
-    draw_gear(t->x + 2, t->y + 7, gear, 1, on);
-    ui_para(t->x + 52, t->y + 5, t->w - 54, 7, t->y + 12,
+    draw_gear(t->x + AT(2, 0), t->y + AT(7, 8), gear, 1, on);
+    ui_para(t->x + AT(52, 48), t->y + AT(5, 9), t->w - 54, LINE, t->y + AT(12, 17),
             on ? C_WHITE : C_LGREY, hub_gear_name(gear));
-    ui_tiny(t->x + 52, t->y + 21, C_LGREY, "T%u", PG_GEAR_TIER(gear));
-    ui_tiny(t->x + 64, t->y + 21,
+    ui_tiny(t->x + AT(52, 48), t->y + AT(21, 25), C_LGREY, "T%u",
+            PG_GEAR_TIER(gear));
+    ui_tiny(t->x + AT(64, 66), t->y + AT(21, 25),
             PG_GEAR_COND(gear) ? cond_color(gear) : C_LGREEN, "%s",
             cond_name[PG_GEAR_COND(gear)]);
 }
@@ -1304,8 +1458,12 @@ static void draw_worn(const HubApp *app, const Row *r, const Tile *t, int on)
 static void draw_trait(const HubApp *app, const Row *r, const Tile *t, int on)
 {
     back_of(t, on, r->color == C_LRED ? C_RED : C_GREEN);
-    hud_icon(t->x + 4, t->y + 2, row_icon(app, r), 1, r->color);
-    ui_tiny(t->x + 17, t->y + 4, on ? C_WHITE : r->color, "%s", r->text);
+    if (AT(0, 1)) {
+        rim = (uint8_t)r->color;             /* one colour for all of it */
+    }
+    hud_icon(t->x + 4, t->y + AT(2, 4), row_icon(app, r), 1, r->color);
+    ui_loose(t->x + 17, t->y + AT(4, 5), on ? AT(C_WHITE, r->color) : r->color,
+             r->text);
 }
 
 static void draw_tile(const HubApp *app, const Row *r, const Tile *t, int on)
@@ -1327,6 +1485,9 @@ static void draw_tile(const HubApp *app, const Row *r, const Tile *t, int on)
     case L_TRAIT:  draw_trait(app, r, t, on); break;
     default:       draw_key(app, r, t, on); break;
     }
+    if (rim) {
+        frame_of(t);
+    }
 }
 
 /* --- the pages behind them ------------------------------------------------ */
@@ -1347,7 +1508,7 @@ static int read_rows(const Menu *m, int i, int x, int y, int w, int floor)
             cut = 1;
             break;
         }
-        y = ui_para(x, y, w, 7, floor, m->row[i].color, s);
+        y = ui_para(x, y, w, LINE, floor, m->row[i].color, s);
     }
     return y;
 }
@@ -1365,15 +1526,22 @@ static void page_fixer(const HubApp *app, const Menu *m)
 
     portrait_draw(PANE_X, TOP, fixer_face[app->fixer], FACE_FIXER, 1,
                   open ? C_LBLUE : C_DGREY, 0);
+#ifdef GW_C64
+    gfx_rect(PANE_X + 40, TOP, WIDE - 40, 16, C_LGREY);
+    gfx_rect(PANE_X + 37, TOP + 8, 3, 1, C_LGREY);
+    gfx_rect(PANE_X + 35, TOP + 9, 5, 1, C_LGREY);
+#else
     hud_box(PANE_X + 39, TOP, WIDE - 39, 19, C_LBLUE);
     gfx_rect(PANE_X + 36, TOP + 8, 3, 1, C_LBLUE);
+#endif
     for (i = k = 0; i < m->n && m->row[i].act == A_TEXT; ++i) {
         if (m->row[i].color == C_CYAN && m->row[i].text[0] && k < 2) {
             talk[k++] = m->row[i].text;
         }
     }
     while (k-- > 0) {
-        ui_tiny(PANE_X + 43, TOP + 4 + k * 7, C_WHITE, "%s", talk[k]);
+        ui_loose(PANE_X + 43, TOP + AT(4, 2) + k * 7, AT(C_WHITE, C_BLACK),
+                 talk[k]);
     }
     for (i = 0; i < 4; ++i) {                /* terms, trade, trust, story */
         const char *s = m->row[i].text;
@@ -1381,7 +1549,7 @@ static void page_fixer(const HubApp *app, const Menu *m)
         while (*s == ' ') {
             ++s;
         }
-        ui_tiny(PANE_X + 39 + (i & 1) * 84, TOP + 22 + i / 2 * 7,
+        ui_tiny(PANE_X + 39 + (i & 1) * 84, TOP + AT(22, 17) + i / 2 * LINE,
                 m->row[i].color, "%s", s);
     }
 
@@ -1395,30 +1563,45 @@ static void page_fixer(const HubApp *app, const Menu *m)
         }
         plot_at(k, &x, &y);
         gfx_rect(x, y, PLOT_W, PLOT_H, C_BLACK);
-        for (by = y + 9; by < y + PLOT_H - 7; by += 11) {
-            for (bx = x + 2; bx < x + PLOT_W - 9; bx += 11) {
+        for (by = y + AT(9, 8); by < y + PLOT_H - 7; by += AT(11, 8)) {
+            for (bx = x + AT(2, 0); bx < x + PLOT_W - 9; bx += AT(11, 8)) {
                 int w, h;
 
                 r = r * 109u + 89u;
+#ifdef GW_C64
+                w = r >> 5 & 3 ? 7 : 6;
+                h = r >> 9 & 3 ? 7 : 6;
+                gfx_rect(bx, by, w, h, !lit ? C_DGREY : r >> 12 & 3 ? brick[k]
+                                                                  : C_YELLOW);
+                gfx_rect(bx + 1 + (r >> 10 & 1), by + 2, 2, 2, C_BLACK);
+#else
                 w = 6 + (int)(r >> 5) % 4;
                 h = 6 + (int)(r >> 9) % 4;
                 gfx_rect(bx, by, w, h, lit ? brick[k] : C_DGREY);
                 if (lit && ((r >> 12) & 1)) {
                     gfx_rect(bx + 2, by + 2, 2, 2, C_YELLOW);
                 }
+#endif
             }
         }
         ui_tiny(x + 2, y + 1, lit ? C_WHITE : C_MGREY, "%s",
                 district_name[k]);
     }
+#ifndef GW_C64
     gfx_rect(PANE_X, MAP_Y + PLOT_H, WIDE, 1, C_LBLUE);
     gfx_rect(PANE_X + PLOT_W, MAP_Y, 1, 2 * PLOT_H + 2, C_LBLUE);
+#endif
     if (!open) {
-        gfx_rect(PANE_X + 44, MAP_Y + 28, 120, 25, C_BLACK);
-        hud_box(PANE_X + 44, MAP_Y + 28, 120, 25, C_RED);
-        hud_icon(PANE_X + 50, MAP_Y + 32, IC_LOCK, 2, C_LRED);
-        ui_tiny(PANE_X + 72, MAP_Y + 38, C_LRED, "ANSWERS AT LEVEL %u",
-                campaign_fixer_level(app->fixer));
+        char buf[24];
+
+        x = PANE_X + AT(44, 40);
+        y = MAP_Y + AT(28, 24);
+        gfx_rect(x, y, AT(120, 128), AT(25, 32), C_BLACK);
+        hud_box(x, y, AT(120, 128), AT(25, 32), AT(C_RED, C_LRED));
+        hud_icon(x + 6, y + AT(4, 8), IC_LOCK, 2, C_LRED);
+        snprintf(buf, sizeof buf, "ANSWERS AT LEVEL %u",
+                 campaign_fixer_level(app->fixer));
+        ui_loose(x + 28, y + AT(10, 14), C_LRED, buf);
     }
 }
 
@@ -1426,38 +1609,62 @@ static void page_fixer(const HubApp *app, const Menu *m)
 static void draw_crowd(int x, int y, int w, const uint8_t *icon,
                        const uint8_t *color, int n)
 {
-    int big = n <= w / 17 * 2, step = big ? 17 : 10, per = w / step, i;
+    int wide = AT(17, 16), big = n <= w / wide * 2;
+    int step = big ? wide : AT(10, 8), per = w / step, i;
 
     for (i = 0; i < n; ++i) {
         int row = i / per, in = n - row * per < per ? n - row * per : per;
 
-        hud_icon(x + (w - in * step) / 2 + i % per * step,
+        ui_icon(x + (w - in * step) / 2 + i % per * step,
                  y + row * step + (big && n <= per ? 8 : 0), icon[i],
                  big ? 2 : 1, color[i]);
     }
 }
 
+/* One room, empty, with what it is called over it. */
+static void room_box(int x, int y, int w, int h, int gap, int r, int last)
+{
+#ifdef GW_C64
+    gfx_rect(x, y, w, 8, last ? C_BROWN : C_DGREY);
+    if (!last) {
+        gfx_rect(x + w, y + h / 2 + 3, gap, 2, C_LGREEN);
+    }
+#else
+    (void)gap;
+    hud_box(x, y, w, h, last ? C_YELLOW : C_LGREY);
+    gfx_rect(x + 1, y + 1, w - 2, 8, C_DGREY);
+#endif
+    ui_tiny(x + 3, y + AT(3, 1), C_WHITE, last ? "THE VAULT" : "ROOM %d",
+            r + 1);
+}
+
 /* The place, a box to a room, with whoever the backdoor saw in it. */
 static void draw_rooms(const Campaign *c, const Site *s, int y, int h)
 {
-    int r, i, w = (WIDE - (s->rooms - 1) * 7) / s->rooms;
+    int r, i;
+#ifdef GW_C64
+    int w = (27 - s->rooms) / s->rooms * 8;
+    int gap = s->rooms > 1 ? (26 - s->rooms * (w / 8)) / (s->rooms - 1) * 8 : 0;
+#else
+    int w = (WIDE - (s->rooms - 1) * 7) / s->rooms, gap = 7;
+#endif
 
     for (r = 0; r < s->rooms; ++r) {
-        int x = PANE_X + r * (w + 7), last = r + 1 == s->rooms, n = 0;
+        int x = PANE_X + r * (w + gap), last = r + 1 == s->rooms, n = 0;
         int seen = (c->job.intel & INTEL_DONE) || (s->ear && !r);
         uint8_t icon[12], color[12];
 
-        hud_box(x, y, w, h, last ? C_YELLOW : C_LGREY);
-        gfx_rect(x + 1, y + 1, w - 2, 8, C_DGREY);
-        ui_tiny(x + 3, y + 3, C_WHITE, last ? "THE VAULT" : "ROOM %d", r + 1);
+        room_box(x, y, w, h, gap, r, last);
+#ifndef GW_C64
         if (!last) {
             gfx_rect(x + w - 1, y + h / 2 - 3, 9, 1, C_LGREY);
             gfx_rect(x + w - 1, y + h / 2 + 4, 9, 1, C_LGREY);
             gfx_rect(x + w - 1, y + h / 2 - 2, 9, 6, C_BLACK);
             gfx_rect(x + w + 1, y + h / 2, 5, 2, C_LGREEN);
         }
+#endif
         if (!seen || (s->dark && last)) {
-            hud_icon(x + (w - 16) / 2, y + (h - 8) / 2, s->dark && last
+            ui_icon(x + (w - 16) / 2, y + (h - 8) / 2, s->dark && last
                      ? IC_LOCK : IC_ASK, 2, s->dark && last ? C_LRED : C_MGREY);
             continue;
         }
@@ -1478,7 +1685,8 @@ static void draw_rooms(const Campaign *c, const Site *s, int y, int h)
             ADD(IC_VAULT, C_YELLOW);
         }
 #undef ADD
-        draw_crowd(x + 2, y + 11, w - 4, icon, color, n);
+        draw_crowd(x + AT(2, w > 40 ? 8 : 4), y + AT(11, 8),
+                   w - AT(4, w > 40 ? 16 : 8), icon, color, n);
     }
 }
 
@@ -1495,13 +1703,13 @@ static void job_line(const Campaign *c, const Site *s, int y)
         snprintf(buf, sizeof buf, "%s",
                  objective_name[s->def.objective_type]);
     }
-    hud_icon(PANE_X, y - 1, c->job.story ? IC_STAR : IC_JOBS, 1, C_YELLOW);
+    ui_icon(PANE_X, y - 1, c->job.story ? IC_STAR : IC_JOBS, 1, C_YELLOW);
     ui_tiny(PANE_X + 12, y, C_WHITE, "%s", corp_name[c->job.corp]);
     x = PANE_X + 17 + ui_tiny_wide(corp_name[c->job.corp], COLS);
     ui_tiny(x, y, C_CYAN, "%s", buf);
     ui_tiny(PANE_X + 140, y, C_LGREY, "BACKDOOR");
     for (i = 0; i < BJ_MARKS; ++i) {
-        gfx_rect(PANE_X + 177 + i * 8, y - 1, 7, 7,
+        gfx_rect(PANE_X + AT(177, 176) + i * 8, AT(y - 1, y & ~7), 7, 7,
                  i < c->job.data ? C_LGREEN
                  : c->job.intel & INTEL_ALERT ? C_RED : C_DGREY);
     }
@@ -1514,29 +1722,36 @@ static void page_prep(const HubApp *app, const Menu *m)
     int i;
 
     if (!c->job.active) {
+#ifdef GW_C64
+        hud_portrait(PANE_X + 88, 62, IC_JOBS, C_DGREY);
+#else
         hud_icon(PANE_X + 88, 64, IC_JOBS, 4, C_DGREY);
-        gfx_text(PANE_X + 24, 104, "NOTHING ON THE BOOKS", C_LGREY);
+#endif
+        ui_word(PANE_X + 24, 104, "NOTHING ON THE BOOKS", C_LGREY);
         middle(PANE_X, 118, WIDE, C_CYAN, "RING A FIXER ON YOUR PHONE");
         return;
     }
     s = survey(c);
     if (c->job.intel & INTEL_DONE) {         /* the first step, behind you */
-        hud_box(PANE_X, TOP, 39, 30, C_GREEN);
+        hud_box(PANE_X, TOP, 39, AT(30, 31), AT(C_GREEN, C_LGREEN));
         hud_icon(PANE_X + 11, TOP + 4, IC_CHIP, 2, C_LGREEN);
         hud_icon(PANE_X + 29, TOP + 2, IC_CHECK, 1, C_LGREEN);
-        middle(PANE_X, TOP + 23, 39, C_LGREEN, "BACKDOOR");
+        ui_loose(PANE_X + AT(4, 2), TOP + 23, C_LGREEN, "BACKDOOR");
     } else {
-        i = PANE_X + (steps - 1) * 42;
+        i = AT_X(steps - 1, 5, 42);
         hud_icon(i + 11, TOP + 4, IC_VAN, 2, C_DGREY);
-        hud_box(i, TOP, 39, 30, C_DGREY);
-        middle(i, TOP + 23, 39, C_DGREY, "ROLL OUT");
+        hud_box(i, TOP, AT_W(steps - 1, 5, 39), AT(30, 31), C_DGREY);
+        ui_loose(i + 4, TOP + 23, C_DGREY, "ROLL OUT");
     }
+#ifndef GW_C64
     for (i = 0; i < steps - 1; ++i) {        /* one step, then the next */
         gfx_rect(PANE_X + i * 42 + 39, TOP + 14, 3, 2, C_LBLUE);
     }
-    job_line(c, s, 67);
-    draw_rooms(c, s, 76, 48);
-    read_rows(m, 1 + (c->job.story != 0), PANE_X, 129, WIDE, 143);
+#endif
+    job_line(c, s, AT(67, ROW(5) + 1));
+    draw_rooms(c, s, AT(76, ROW(6)), AT(48, 40));
+    read_rows(m, 1 + (c->job.story != 0), PANE_X, AT(129, ROW(12) + 1), WIDE,
+              END - 7);
 }
 
 static void page_intel(const HubApp *app, const Menu *m)
@@ -1546,14 +1761,14 @@ static void page_intel(const HubApp *app, const Menu *m)
     int i, w = m->needs ? 104 : WIDE;
 
     job_line(c, s, TOP + 1);
-    draw_rooms(c, s, TOP + 9, 48);
-    read_rows(m, 0, PANE_X, TOP + 62, w, END - 6);
+    draw_rooms(c, s, TOP + AT(9, 16), AT(48, 40));
+    read_rows(m, 0, PANE_X, TOP + AT(62, 65), w, END - 6);
     for (i = 0; i < m->needs; ++i) {
         const Need *n = &m->need[i];
-        int y = TOP + 62 + i * 11;
+        int y = TOP + AT(62, 65) + i * AT(11, 8);
         int color = n->have == 1 ? C_LGREEN : n->have ? C_CYAN : C_ORANGE;
 
-        hud_icon(PANE_X + 108, y - 2, n->have == 1 ? IC_CHECK
+        ui_icon(PANE_X + AT(108, 104), y - AT(2, 1), n->have == 1 ? IC_CHECK
                  : n->have ? IC_DISH : IC_CROSS, 1, color);
         ui_tiny(PANE_X + 119, y, C_WHITE, "%s", n->what);
         ui_tiny(PANE_X + 157, y, C_LGREY, "%s", n->against);
@@ -1565,7 +1780,7 @@ static void page_intel(const HubApp *app, const Menu *m)
 static void page_pack(const Campaign *c)
 {
     if (c->job.data >= 2) {
-        hud_icon(PANE_X, TOP - 1, IC_STAR, 1, C_YELLOW);
+        ui_icon(PANE_X, AT(TOP - 1, TOP), IC_STAR, 1, C_YELLOW);
         ui_tiny(PANE_X + 11, TOP, C_YELLOW, "EXTRA USEFUL ON THIS JOB");
     } else {
         ui_tiny(PANE_X, TOP, C_LGREY, c->job.intel & INTEL_DONE
@@ -1591,9 +1806,9 @@ static void draw_split(const Campaign *c, const Offer *o, int y)
             (unsigned long)pay);
     for (i = 0; i < 4; ++i) {
         x = seg(x, y + 8, WIDE, part[i], 100, shade[i]);
-        gfx_rect(cx, y + 17, 5, 5, shade[i]);
+        gfx_rect(cx, y + 17, AT(5, 6), 5, shade[i]);
         ui_tiny(cx + 8, y + 17, C_LGREY, "%s %d%%", who[i], part[i]);
-        cx += 52;
+        cx += AT(52, i ? 56 : 48);
     }
 }
 
@@ -1602,17 +1817,17 @@ static void page_brief(const HubApp *app, const Menu *m)
     const Campaign *c = &app->c;
     const Offer *o = &app->offer;
     static MissionDef def;
-    int i, x, w, y = TOP, rows = 0;
+    int i, x, w, y = TOP, rows = 0, gap = 7;
 
     if (o->story) {                          /* a story is for reading */
         while (rows < m->n && m->row[rows].act == A_TEXT) {
             ++rows;
         }
-        if (rows * 8 <= END + 2 - TOP) {
-            int step = rows * 9 <= END + 2 - TOP ? 9 : 8;
+        if (rows * 8 <= END + GAP - TOP) {
+            int step = AT(rows * 9 <= END + 2 - TOP ? 9 : 8, 8);
 
             for (i = 0; i < rows; ++i) {
-                gfx_text(PANE_X, y + i * step, m->row[i].text, m->row[i].color);
+                ui_word(PANE_X, y + i * step, m->row[i].text, m->row[i].color);
             }
         } else {
             read_rows(m, 0, PANE_X, y, WIDE, END - 5);
@@ -1620,40 +1835,47 @@ static void page_brief(const HubApp *app, const Menu *m)
         return;
     }
     procgen_generate_mission(&def, o->corp, o->sec, o->seed);
-    hud_icon(PANE_X, y, def.objective_type == OBJ_DATA_SIPHON ? IC_DISK
+    ui_icon(PANE_X, y, def.objective_type == OBJ_DATA_SIPHON ? IC_DISK
              : def.objective_type == OBJ_SERVER_SABOTAGE ? IC_CONSOLE
              : def.objective_type == OBJ_ASSET_HEIST ? IC_VAULT : IC_RUNNER, 2,
              C_YELLOW);
-    gfx_text(PANE_X + 22, y, objective_name[def.objective_type], C_WHITE);
-    ui_tiny(PANE_X + 22, y + 11, C_CYAN, "%s, %s", corp_name[o->corp],
+    ui_word(PANE_X + AT(22, 24), y, objective_name[def.objective_type],
+            C_WHITE);
+    ui_tiny(PANE_X + AT(22, 24), y + AT(11, 9), C_CYAN, "%s, %s", corp_name[o->corp],
             district_name[def.district_id % CORP_COUNT]);
-    ui_tiny(PANE_X, y + 23, C_LGREY, "SECURITY %u", o->sec);
-    ui_pips(PANE_X + 54, y + 22, o->sec, 10, 15,
+    ui_tiny(PANE_X, y + AT(23, 25), C_LGREY, "SECURITY %u", o->sec);
+    ui_pips(PANE_X + AT(54, 48), y + AT(22, 25), o->sec, 10, AT(15, 16),
             o->sec >= 7 ? C_LRED : o->sec >= 4 ? C_YELLOW : C_LGREEN);
 
+#ifdef GW_C64
+    w = (27 - def.room_count) / def.room_count * 8;
+    gap = def.room_count > 1
+              ? (26 - def.room_count * (w / 8)) / (def.room_count - 1) * 8 : 0;
+#else
     w = (WIDE - (def.room_count - 1) * 7) / def.room_count;
+#endif
     for (i = 0; i < def.room_count; ++i) {
         int last = i + 1 == def.room_count;
 
-        x = PANE_X + i * (w + 7);
-        hud_box(x, y + 33, w, 40, last ? C_YELLOW : C_LGREY);
-        gfx_rect(x + 1, y + 34, w - 2, 8, C_DGREY);
-        ui_tiny(x + 3, y + 36, C_WHITE, last ? "THE VAULT" : "ROOM %d", i + 1);
-        hud_icon(x + (w - 16) / 2, y + (last ? 44 : 49),
+        x = PANE_X + i * (w + gap);
+        room_box(x, y + AT(33, 40), w, 40, gap, i, last);
+        ui_icon(x + (w - 16) / 2, y + (last ? AT(44, 48) : AT(49, 56)),
                  last ? IC_VAULT : IC_ASK, 2, last ? C_YELLOW : C_MGREY);
         if (last) {
             char buf[24];
 
             snprintf(buf, sizeof buf, GLYPH_YEN "%u", def.vault_bonus);
-            middle(x + 1, y + 63, w - 2, C_YELLOW, buf);
+            middle(x + 1, y + AT(63, 65), w - 2, C_YELLOW, buf);
+#ifndef GW_C64
         } else {
             gfx_rect(x + w - 1, y + 50, 9, 6, C_BLACK);
             gfx_rect(x + w + 1, y + 52, 5, 2, C_LGREEN);
+#endif
         }
     }
-    draw_split(c, o, y + 80);
+    draw_split(c, o, y + AT(80, 88));
     if (c->job.active && !same_job(c, o)) {
-        ui_tiny(PANE_X, y + 109, C_YELLOW, "FINISH OR DROP YOUR JOB FIRST.");
+        ui_tiny(PANE_X, y + AT(109, 113), C_YELLOW, "FINISH OR DROP YOUR JOB FIRST.");
     }
 }
 
@@ -1661,11 +1883,13 @@ static void page_brief(const HubApp *app, const Menu *m)
 static void stat(int x, int y, int icon, const char *what, int n, int max,
                  int w, int color)
 {
-    hud_icon(x, y - 1, icon, 1, C_LGREY);
+    ui_icon(x, y - 1, icon, 1, C_LGREY);
     ui_tiny(x + 11, y, C_LGREY, "%s", what);
-    hud_bar(x + 46, y, w - 62, 5, n, max, color);
+    ui_bar(x + AT(46, 48), y, w - AT(62, 65), n, max, color);
     ui_tiny(x + w - 12, y, C_WHITE, "%d", n);
 }
+
+#define STAT(n) (21 + (n) * AT(9, 8))
 
 static void page_merc(const HubApp *app)
 {
@@ -1676,30 +1900,33 @@ static void page_merc(const HubApp *app)
 
     portrait_draw(PANE_X, y, s->name, FACE_MERC, 2, s->hp ? C_LBLUE : C_RED,
                   chrome);
-    gfx_text(x, y, hub_specialty_name(campaign_specialty(s->name)), C_YELLOW);
+    ui_word(x, y, hub_specialty_name(campaign_specialty(s->name)), C_YELLOW);
     stars(PANE_X + WIDE - 41, y, s->level);
     ui_tiny(x, y + 11, C_LGREY, "XP %u", s->xp);
     ui_tiny(x + 40, y + 11, C_LGREY, "TAKES %u%% OF THE PAY",
             campaign_cut_pct(s->level));
+    y -= AT(0, 4);                           /* a row of cells for each */
     stat(x, y + 21, IC_KIT, "HEALTH", s->hp, max, 136,
          hud_health_color(s->hp, max));
-    stat(x, y + 30, IC_AIM, "ATTACK", campaign_attack(s->level), 10, 136,
+    stat(x, y + STAT(1), IC_AIM, "ATTACK", campaign_attack(s->level), 10, 136,
          C_CYAN);
-    stat(x, y + 39, IC_GUN, "DAMAGE", campaign_damage(s), 20, 136, C_CYAN);
-    stat(x, y + 48, IC_BOLT, "PIERCE", campaign_pierce(s), 10, 136, C_CYAN);
-    stat(x, y + 57, IC_ARMOR, "ARMOR", campaign_armor(s), 8, 136, C_CYAN);
-    stat(x, y + 66, IC_EYE, "SEARCH", campaign_search(s->name, s->level),
+    stat(x, y + STAT(2), IC_GUN, "DAMAGE", campaign_damage(s), 20, 136, C_CYAN);
+    stat(x, y + STAT(3), IC_BOLT, "PIERCE", campaign_pierce(s), 10, 136,
+         C_CYAN);
+    stat(x, y + STAT(4), IC_ARMOR, "ARMOR", campaign_armor(s), 8, 136, C_CYAN);
+    stat(x, y + STAT(5), IC_EYE, "SEARCH", campaign_search(s->name, s->level),
          CAM_SKILL_MAX, 136, C_LGREEN);
-    stat(x, y + 75, IC_LOCK, "LOCKS", campaign_locks(s->name, s->level),
+    stat(x, y + STAT(6), IC_LOCK, "LOCKS", campaign_locks(s->name, s->level),
          CAM_SKILL_MAX, 136, C_LGREEN);
+    y = TOP;
     for (i = 0; i < CYB_COUNT; ++i) {
         if (chrome & (1u << i)) {
-            ui_tiny(PANE_X, y + 71 + 7 * k++, C_CYAN, "%s",
+            ui_tiny(PANE_X, y + AT(71, 65) + LINE * k++, C_CYAN, "%s",
                     hub_cyber_name((uint8_t)i));
         }
     }
     if (s->level < CYB_SECOND) {
-        ui_tiny(PANE_X, y + 71 + 7 * k, C_MGREY, "CYBER AT LV %d",
+        ui_tiny(PANE_X, y + AT(71, 65) + LINE * k, C_MGREY, "CYBER AT LV %d",
                 s->level < CYB_FIRST ? CYB_FIRST : CYB_SECOND);
     }
 }
@@ -1710,13 +1937,14 @@ static void page_runner(const HubApp *app, const Menu *m)
     int x = PANE_X + 72, y = TOP;
 
     portrait_draw(PANE_X, y, c->netrunner.handle, FACE_RUNNER, 2, C_LBLUE, 0);
-    gfx_text(x, y, "NETRUNNER", C_YELLOW);
+    ui_word(x, y, "NETRUNNER", C_YELLOW);
     ui_tiny(x, y + 11, C_LGREY, "LEVEL %u", c->netrunner.level);
     ui_tiny(x + 40, y + 11, C_LGREY, "XP %u", c->netrunner.xp);
     ui_tiny(x + 74, y + 11, C_LGREY, "CRED %u", c->cred);
-    stat(x, y + 21, IC_BOLT, "REFLEX", c->netrunner.ref, 10, 136, C_CYAN);
-    stat(x, y + 30, IC_DECK, "CPU", campaign_deck_cpu(c), 6, 136, C_CYAN);
-    stat(x, y + 39, IC_CHIP, "RAM", campaign_ram(c), 64, 136, C_CYAN);
+    y -= AT(0, 4);
+    stat(x, y + STAT(0), IC_BOLT, "REFLEX", c->netrunner.ref, 10, 136, C_CYAN);
+    stat(x, y + STAT(1), IC_DECK, "CPU", campaign_deck_cpu(c), 6, 136, C_CYAN);
+    stat(x, y + STAT(2), IC_CHIP, "RAM", campaign_ram(c), 64, 136, C_CYAN);
     read_rows(m, FACE_ROWS, x, y + 50, 136, y + 82);
 }
 
@@ -1726,13 +1954,28 @@ static void page_driver(const HubApp *app)
     int x = PANE_X + 72, y = TOP;
 
     portrait_draw(PANE_X, y, d->name, FACE_DRIVER, 2, C_LBLUE, 0);
-    gfx_text(x, y, "THE DRIVER", C_YELLOW);
+    ui_word(x, y, "THE DRIVER", C_YELLOW);
     stars(PANE_X + WIDE - 41, y, d->level);
     ui_tiny(x, y + 11, C_LGREY, "XP %u", d->xp);
     ui_tiny(x + 40, y + 11, C_LGREY, "TAKES %u%% OF THE PAY",
             campaign_driver_cut(&app->c));
     ui_tiny(x, y + 23, C_CYAN, "WHAT YOU KNOW ABOUT THEM");
 }
+
+#ifdef GW_C64
+/* What moves on a page that has already been drawn. */
+void tiles_tick(const HubApp *app)
+{
+    gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);
+    if (app->screen == SCR_PHONE) {
+        deaddrop_draw(PANE_X, TOP, app->tick);
+    } else if (app->screen == SCR_GARAGE) {
+        garage_draw(PANE_X, TOP, app->c.vehicle.chassis, app->c.vehicle.mods,
+                    app->tick, 0);
+    }
+    gfx_noclip();
+}
+#endif
 
 /* What is on the page besides what can be picked. */
 static void draw_page(const HubApp *app, const Menu *m, const Row *r)
@@ -1787,12 +2030,13 @@ static int say_card(int y, int color, const char *s)
             break;
         }
         if (tag >= 0) {
-            gfx_rect(IN_X - 1, y - 1, ui_tiny_wide(s, n) + 1, 7, tag);
+            gfx_rect(AT(IN_X - 1, IN_X), AT(y - 1, (y + 2) & ~7),
+                     AT(ui_tiny_wide(s, n) + 1, 96), AT(7, 8), tag);
         }
         ui_tiny(IN_X, y, tag >= 0 ? C_WHITE : color, "%.*s", n, s);
         for (s += n; *s == ' '; ++s) {
         }
-        y += 7;
+        y += LINE;
     }
     return y;
 }
@@ -1814,7 +2058,7 @@ static void card_info(const Menu *m, int y)
             ++i;
             snprintf(all + n, sizeof all - n, " %s", m->info[i]);
         }
-        y = say_card(y, m->info_color[i], all) + 2;
+        y = say_card(y, m->info_color[i], all) + GAP;
     }
 }
 
@@ -1822,10 +2066,10 @@ static void card_info(const Menu *m, int y)
 static int card_name(int y, int color, const char *s)
 {
     if ((int)strlen(s) * 8 <= IN_W) {
-        gfx_text(IN_X, y, s, color);
-        return y + 11;
+        ui_word(IN_X, y, s, color);
+        return y + AT(11, 8);
     }
-    return ui_para(IN_X, y + 1, IN_W, 7, y + 8, color, s) + 3;
+    return ui_para(IN_X, y + 1, IN_W, LINE, y + 9, color, s) + AT(3, -1);
 }
 
 /* n of max as a bar, and as it will be. */
@@ -1835,11 +2079,17 @@ static int gauge(int y, const char *what, int now, int next, int max)
     int w = 40, low = next < now ? next : now, high = next < now ? now : next;
 
     ui_tiny(IN_X, y, C_LGREY, "%s", what);
+#ifdef GW_C64                                /* the difference a cell or more */
+    ui_part(IN_X + 40, y, w, w * (low > max ? max : low) / max,
+            w * (high > max ? max : high) / max, C_LGREY, color);
+#else
     gfx_rect(IN_X + 34, y, w, 5, C_BLACK);
     gfx_rect(IN_X + 34, y, w * (high > max ? max : high) / max, 5, color);
     gfx_rect(IN_X + 34, y, w * (low > max ? max : low) / max, 5, C_LGREY);
-    ui_tiny(IN_X + 78, y, color == C_LRED ? C_YELLOW : color, "%d", next);
-    return y + 9;
+#endif
+    ui_tiny(IN_X + AT(78, 82), y, color == C_LRED ? C_YELLOW : color, "%d",
+            next);
+    return y + AT(9, 8);
 }
 
 /* A piece of gear: what it does, against now if that is known, and for each of
@@ -1848,7 +2098,7 @@ static void card_gear(const HubApp *app, uint8_t gear, uint8_t now, int shop)
 {
     const Campaign *c = &app->c;
     int t = PG_GEAR_TIER(gear) - 1, u = now ? PG_GEAR_TIER(now) - 1 : t, i;
-    int y = card_name(CARD_Y + 4, C_YELLOW, hub_gear_name(gear));
+    int y = card_name(CARD_Y + AT(4, 0), C_YELLOW, hub_gear_name(gear));
     int kind = PG_GEAR_KIND(gear), mod = campaign_roll_mod(gear), spare = 0;
 
     ui_tiny(IN_X, y, C_WHITE, "TIER %d", t + 1);
@@ -1856,7 +2106,7 @@ static void card_gear(const HubApp *app, uint8_t gear, uint8_t now, int shop)
             cond_name[PG_GEAR_COND(gear)]);
     y += 8;
     ui_rule(y);
-    y += 4;
+    y += AT(4, 9);
     if (kind == GEAR_WEAPON) {
         y = gauge(y, "DAMAGE", gear_dmg[u], gear_dmg[t], 16);
         y = gauge(y, "PIERCE", gear_pierce[u], gear_pierce[t], 6);
@@ -1880,22 +2130,22 @@ static void card_gear(const HubApp *app, uint8_t gear, uint8_t now, int shop)
             spare += c->stash[i] && PG_GEAR_KIND(c->stash[i]) == kind;
         }
         if (app->screen == SCR_SELL) {
-            y += 2;
+            y += GAP;
             ui_tiny(IN_X, y, C_LGREY, "THEY PAY");
             ui_text(IN_X + 40, y - 1, C_YELLOW, GLYPH_YEN "%lu",
                     (unsigned long)hub_sell_price(gear));
             if (kind != GEAR_DECK) {         /* they fill the card       */
-                say_card(y + 11, C_LGREY, "HALF OF WHAT IT COSTS.");
+                say_card(y + AT(11, 8), C_LGREY, "HALF OF WHAT IT COSTS.");
             }
         } else if (app->screen != SCR_PICK) {
             char buf[COLS + 1];
 
             snprintf(buf, sizeof buf, "%d IN THE STASH TO SWAP IT FOR.",
                      spare);
-            say_card(y + 2, spare ? C_LGREEN : C_LGREY,
+            say_card(y + GAP, spare ? C_LGREEN : C_LGREY,
                      spare ? buf : "NOTHING IN THE STASH TO SWAP IT FOR.");
         } else {
-            say_card(y + 2, C_LGREY, "WHAT IS IN USE GOES TO THE STASH.");
+            say_card(y + GAP, C_LGREY, "WHAT IS IN USE GOES TO THE STASH.");
         }
         return;
     }
@@ -1903,9 +2153,10 @@ static void card_gear(const HubApp *app, uint8_t gear, uint8_t now, int shop)
         return;
     }
     for (i = 0; i < CAM_SQUAD_MAX && y <= CARD_END; ++i) {
-        SquadMember s = c->squad[i];
+        SquadMember s;
         int was, is;
 
+        s = c->squad[i];                     /* not above: cc65 can't */
         if (!s.level) {
             continue;
         }
@@ -1919,7 +2170,7 @@ static void card_gear(const HubApp *app, uint8_t gear, uint8_t now, int shop)
         ui_tiny(IN_X, y, C_WHITE, "%s", s.name);
         ui_tiny(IN_X + 50, y, is > was ? C_LGREEN : C_LGREY, "%d > %d", was,
                 is);
-        y += 7;
+        y += LINE;
     }
 }
 
@@ -1930,37 +2181,39 @@ static void card_job(const HubApp *app, const Offer *o)
     static MissionDef def;
     uint32_t pay = hub_pay(c, o->sec), keep;
     unsigned took = hub_fixer_cut(o->fixer);
-    int y = card_name(CARD_Y + 4, C_YELLOW, corp_name[o->corp]), color;
+    int y = card_name(CARD_Y + AT(4, 0), C_YELLOW, corp_name[o->corp]), color;
     char buf[COLS + 1];
 
     procgen_generate_mission(&def, o->corp, o->sec, o->seed);
-    ui_tiny(IN_X, y - 1, C_CYAN, "%s", o->story
+    ui_tiny(IN_X, AT(y - 1, y), C_CYAN, "%s", o->story
             ? story_mission(o->story, c->story_part)->title
             : objective_name[def.objective_type]);
-    y += 8;
+    y += AT(8, 9);
     ui_tiny(IN_X, y, C_LGREY, "SEC %u", o->sec);
     ui_pips(IN_X + 28, y, o->sec, 10, 6,
             o->sec >= 7 ? C_LRED : o->sec >= 4 ? C_YELLOW : C_LGREEN);
-    y += 10;
+    y += AT(10, 8);
     ui_rule(y);
     keep = pay - pay * took / 100 - pay * campaign_payroll_pct(c) / 100 -
            pay * campaign_driver_cut(c) / 100;
     if (campaign_driver_has(c, DRV_EXPENSES)) {
         keep = keep > DRV_EXPENSE ? keep - DRV_EXPENSE : 0;
     }
-    ui_tiny(IN_X, y + 4, C_LGREY, "YOU KEEP");
-    ui_text(IN_X, y + 11, C_YELLOW, GLYPH_YEN "%lu", (unsigned long)keep);
-    ui_tiny(IN_X + 58, y + 4, C_LGREY, "OF");
-    ui_tiny(IN_X + 58, y + 13, C_LGREY, GLYPH_YEN "%lu", (unsigned long)pay);
-    y += 23;
+    ui_tiny(IN_X, y + AT(4, 8), C_LGREY, "YOU KEEP");
+    ui_text(IN_X, y + AT(11, 15), C_YELLOW, GLYPH_YEN "%lu",
+            (unsigned long)keep);
+    ui_tiny(IN_X + 58, y + AT(4, 8), C_LGREY, "OF");
+    ui_tiny(IN_X + 58, y + AT(13, 16), C_LGREY, GLYPH_YEN "%lu",
+            (unsigned long)pay);
+    y += AT(23, 24);
     if (sysop_line(c, o, same_job(c, o) ? c->job.data : 0, buf, sizeof buf,
                    &color)) {
-        y = say_card(y, color, buf) + 2;
+        y = say_card(y, color, buf) + GAP;
     }
     if (same_job(c, o)) {
-        y = say_card(y, C_LGREEN, "THIS IS YOUR JOB.") + 2;
+        y = say_card(y, C_LGREEN, "THIS IS YOUR JOB.") + GAP;
     } else if (c->job.active) {
-        y = say_card(y, C_YELLOW, "YOU ALREADY HAVE A JOB.") + 2;
+        y = say_card(y, C_YELLOW, "YOU ALREADY HAVE A JOB.") + GAP;
     }
     if (!crew_count(c)) {
         say_card(y, C_LRED, "NO CREW! HIRE AT THE BAR.");
@@ -1978,36 +2231,37 @@ static void card_who(const HubApp *app, const Menu *m, const Row *r,
 {
     const Campaign *c = &app->c;
     const char *name = r->act == A_FIXER ? hub_fixer_name(r->arg) : w->name;
-    int y = CARD_Y + 4, i, spec = campaign_specialty(w->name);
+    int y = CARD_Y + AT(4, 0), i, spec = campaign_specialty(w->name);
     uint8_t chrome;
 
     face(app, w, IN_X, y, 1, C_LGREEN);
-    ui_name(SIDE_X, y + 1, SIDE_W, C_WHITE, name);
+    ui_name(SIDE_X, y + AT(1, 0), SIDE_W, C_WHITE, name);
     if (r->act == A_FIXER) {
-        ui_tiny(SIDE_X, y + 12, C_CYAN, "TAKES %u%%", hub_fixer_cut(r->arg));
-        ui_tiny(SIDE_X, y + 20, C_LGREY, "TRUST");
-        ui_pips(SIDE_X, y + 27, c->trust[r->arg],
+        ui_tiny(SIDE_X, y + AT(12, 9), C_CYAN, "TAKES %u%%",
+                hub_fixer_cut(r->arg));
+        ui_tiny(SIDE_X, y + AT(20, 17), C_LGREY, "TRUST");
+        ui_pips(SIDE_X, y + AT(27, 25), c->trust[r->arg],
                 campaign_fixer_needs(r->arg), 7, C_LGREEN);
     } else {
-        ui_tiny(SIDE_X, y + 12, C_CYAN, "%s",
+        ui_tiny(SIDE_X, y + AT(12, 9), C_CYAN, "%s",
                 w->kind == FACE_DRIVER ? "DRIVER"
                 : w->kind == FACE_RUNNER ? "NETRUNNER"
                 : hub_specialty_name((uint8_t)spec));
-        stars(SIDE_X, y + 20, w->level);
+        stars(SIDE_X, y + AT(20, 16), w->level);
         if (w->kind != FACE_RUNNER) {
-            ui_tiny(SIDE_X, y + 30, C_LGREY, "TAKES %u%%",
+            ui_tiny(SIDE_X, y + AT(30, 25), C_LGREY, "TAKES %u%%",
                     w->driver ? campaign_driver_rate(w->driver)
                               : campaign_cut_pct((uint8_t)w->level));
         }
     }
-    y += 37;
+    y += AT(37, 33);
     ui_rule(y);
-    y += 4;
+    y += AT(4, 8);
     if (w->kind != FACE_MERC || w->away || r->act == A_MERC) {
         card_info(m, y);
         return;
     }
-    y = say_card(y, C_WHITE, spec_what[spec]) + 2;
+    y = say_card(y, C_WHITE, spec_what[spec]) + GAP;
     ui_tiny(IN_X, y, C_LGREY, "HEALTH %u",
             campaign_max_hp((uint8_t)w->level));
     ui_tiny(IN_X + 50, y, C_LGREY, "ATTACK +%u",
@@ -2025,7 +2279,7 @@ static void card_who(const HubApp *app, const Menu *m, const Row *r,
     for (i = 0; i < CYB_COUNT && y <= CARD_END; ++i) {
         if (chrome & (1u << i)) {
             ui_tiny(IN_X, y, C_CYAN, "%s", hub_cyber_name((uint8_t)i));
-            y += 7;
+            y += LINE;
         }
     }
 }
@@ -2034,35 +2288,44 @@ static void card_who(const HubApp *app, const Menu *m, const Row *r,
 static void card_site(const Campaign *c)
 {
     const Site *s = survey(c);
-    int i, y = CARD_Y + 5;
-    struct { int icon, color, n; const char *what; } who[4] = {
-        { IC_GUARD, C_LRED, s->humans, "GUARD" },
-        { IC_BOT, C_CYAN, s->machines, "BOT" },
-        { IC_TURRET, C_ORANGE, s->turrets, "TURRET" },
-        { IC_ARMOR, C_LGREY, s->armor, "TOP ARMOR" }
+    int i, y = CARD_Y + AT(5, 1);
+    static const struct { uint8_t icon, color; char what[10]; } who[4] = {
+        { IC_GUARD, C_LRED, "GUARD" },
+        { IC_BOT, C_CYAN, "BOT" },
+        { IC_TURRET, C_ORANGE, "TURRET" },
+        { IC_ARMOR, C_LGREY, "TOP ARMOR" }
     };
+    int many[4], kinds = 4;
+
+    many[0] = s->humans;
+    many[1] = s->machines;
+    many[2] = s->turrets;
+    many[3] = s->armor;
 
     ui_tiny(IN_X, y, C_YELLOW, "WAITING FOR YOU");
     ui_rule(y + 8);
-    y += 13;
+    y += AT(13, 16);
     if (!(c->job.intel & INTEL_DONE)) {
-        y = say_card(y, C_LGREY, "NOBODY KNOWS YET.") + 2;
+        y = say_card(y, C_LGREY, "NOBODY KNOWS YET.") + GAP;
         say_card(y, C_WHITE, "PLANT THE BACKDOOR TO FIND OUT.");
         return;
     }
     if (c->job.data < 1) {                   /* only heads were counted */
-        who[1].what = who[2].what = who[3].what = 0;
+        kinds = 1;
     }
-    for (i = 0; i < 4; ++i, y += 18) {
-        if (!who[i].what) {
-            hud_icon(IN_X, y, IC_ASK, 2, C_LBLUE);
+#ifdef GW_C64
+    y = CARD_Y + 24;
+#endif
+    for (i = 0; i < 4; ++i, y += AT(18, 16)) {
+        if (i >= kinds) {
+            ui_icon(IN_X, y, IC_ASK, 2, C_LBLUE);
             ui_tiny(IN_X + 38, y + 5, C_LGREY, "NOT SEEN");
             continue;
         }
-        hud_icon(IN_X, y, who[i].icon, 2, who[i].n ? who[i].color : C_MGREY);
-        ui_text(IN_X + 22, y + 4, C_WHITE, "%d", who[i].n);
+        ui_icon(IN_X, y, who[i].icon, 2, many[i] ? who[i].color : C_MGREY);
+        ui_text(IN_X + 22, y + 4, C_WHITE, "%d", many[i]);
         ui_tiny(IN_X + 38, y + 5, C_LGREY, "%s%s", who[i].what,
-                i < 3 && who[i].n != 1 ? "S" : "");
+                i < 3 && many[i] != 1 ? "S" : "");
     }
 }
 
@@ -2112,9 +2375,9 @@ static void draw_card(const HubApp *app, const Menu *m, const Row *r)
         card_who(app, m, r, &w);
         return;
     }
-    hud_icon(IN_X, CARD_Y + 5, pic(app, r), 2,
-             is_red(r) ? C_LRED : C_YELLOW);
-    y = CARD_Y + 5;
+    y = CARD_Y + AT(5, 8);
+    ui_icon(IN_X, y, pic(app, r), 2,
+            is_red(r) ? AT(C_LRED, C_WHITE) : C_YELLOW);
     {
         const char *s = r->act == A_BUY_ITEM ? hub_item_name(r->arg)
                       : r->act == A_SOFTWARE ? HUB_STOCK[r->arg].name
@@ -2131,11 +2394,11 @@ static void draw_card(const HubApp *app, const Menu *m, const Row *r)
                       : r->act == A_DAEMON ? daemon_name[r->arg % 3]
                       : r->text;
 
-        ui_para(IN_X + 21, y + (ui_tiny_wide(s, COLS) > IN_W - 21 ? 2 : 6),
-                IN_W - 21, 7, y + 16, C_WHITE, s);
+        ui_para(IN_X + 21, y + AT(ui_tiny_wide(s, COLS) > IN_W - 21 ? 2 : 6, 1),
+                IN_W - 21, LINE, y + 16, C_WHITE, s);
     }
-    ui_rule(y + 21);
-    card_info(m, y + 26);
+    ui_rule(y + AT(21, 17));
+    card_info(m, y + AT(26, 25));
 }
 
 /* --- all of it ------------------------------------------------------------ */
@@ -2146,11 +2409,15 @@ static void draw_top(const HubApp *app, const Menu *m)
     int hot = c->trace >= 60;
 
     gfx_rect(0, 0, SCREEN_W, 16, C_BLUE);
-    gfx_text(0, 0, m->title, C_CYAN);
+    ui_word(0, 0, m->title, C_CYAN);
     ui_text(160, 0, C_WHITE, "DAY%u", c->day);
     ui_text(224, 0, hot ? C_LRED : C_YELLOW, "TRACE");
+#ifdef GW_C64
+    ui_bar(265, 1, 22, c->trace, 100, hot ? C_LRED : C_LGREEN);
+#else
     hud_bar(267, 1, 22, 6, c->trace, 100, hot ? C_LRED : C_LGREEN);
-    ui_text(292, 0, hot ? C_LRED : C_WHITE, "%u%%", c->trace);
+#endif
+    ui_text(AT(292, 288), 0, hot ? C_LRED : C_WHITE, "%u%%", c->trace);
     if (c->nuyen < 1000000u) {
         ui_text(0, 8, C_YELLOW, GLYPH_YEN "%lu", (unsigned long)c->nuyen);
     } else {
@@ -2158,16 +2425,16 @@ static void draw_top(const HubApp *app, const Menu *m)
                 (unsigned long)(c->nuyen / 1000u));
     }
     if (app->debug) {
-        gfx_text(64, 8, "F5 WIN  F6 CASH  F7 REP", C_ORANGE);
+        ui_word(64, 8, "F5 WIN  F6 CASH  F7 REP", C_ORANGE);
         return;
     }
     ui_text(64, 8, C_WHITE, "L%u", c->netrunner.level);
     ui_text(88, 8, C_LBLUE, "CR%u", c->cred);
-    hud_icon(136, 8, IC_BOMB, 1, C_LGREEN);
+    ui_icon(136, 8, IC_BOMB, 1, C_LGREEN);
     ui_text(145, 8, C_LGREEN, "%u", c->items[ITEM_FRAG]);
-    hud_icon(162, 8, IC_BOLT, 1, C_LGREEN);
+    ui_icon(162, 8, IC_BOLT, 1, C_LGREEN);
     ui_text(171, 8, C_LGREEN, "%u", c->items[ITEM_EMP]);
-    hud_icon(188, 8, IC_KIT, 1, C_LGREEN);
+    ui_icon(188, 8, IC_KIT, 1, C_LGREEN);
     ui_text(197, 8, C_LGREEN, "%u", c->items[ITEM_REPAIR_KIT]);
     ui_text(224, 8, C_WHITE, "STASH %d/%d", stash_count(c), CAM_STASH_MAX);
 }
@@ -2183,42 +2450,95 @@ static void draw_tabs(const HubApp *app)
     int i, open = tab_of(app->screen);
 
     for (i = 0; i < HUD_TABS; ++i) {
-        int x = PANE_X + i * TAB_W, on = app->panel == i + 1;
-        int ink = on ? C_BLACK : i == open ? C_WHITE : C_LGREY;
-        int w = ui_tiny_wide(word[i], 9) + 11, in = x + (TAB_W - 1 - w) / 2;
+        int x = AT_X(i, HUD_TABS, TAB_W), on = app->panel == i + 1;
+        int wide = AT_W(i, HUD_TABS, TAB_W - 1);
+        int ink = on ? C_BLACK : i == open ? AT(C_WHITE, C_BLACK)
+                                           : AT(C_LGREY, C_MGREY);
+        int w = ui_tiny_wide(word[i], 9) + 11, in = x + (wide - w) / 2;
 
-        gfx_rect(x, TABS_Y, TAB_W - 1, TABS_H,
+        gfx_rect(x, TABS_Y, wide, TABS_H,
                  on ? C_YELLOW : i == open ? C_LBLUE : C_BLACK);
         if (!on && i != open) {
-            hud_box(x, TABS_Y, TAB_W - 1, TABS_H, C_DGREY);
+            hud_box(x, TABS_Y, wide, TABS_H, AT(C_DGREY, C_MGREY));
         }
-        hud_icon(in, TABS_Y + 2, icon[i], 1, i == open && !on ? C_YELLOW : ink);
-        ui_tiny(in + 12, TABS_Y + 4, ink, "%s", word[i]);
+        hud_icon(in, TABS_Y + 2, icon[i], 1,
+                 i == open && !on ? AT(C_YELLOW, C_BLACK) : ink);
+        ui_loose(in + 12, TABS_Y + 4, ink, word[i]);
     }
+}
+
+/* The page and the tabs over it. When only the cursor has moved, no more is
+ * drawn than where it was and where it is. */
+static int pane(const HubApp *app, const Menu *m, int sel)
+{
+    static uint8_t was, was_tab;
+    int i, fresh = gfx_panel(PN_PANE);
+
+    if (fresh || app->panel != was_tab) {
+        draw_tabs(app);
+    }
+    gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);
+    if (fresh) {
+        draw_page(app, m, &m->row[sel]);
+    }
+    for (i = 0; i < m->n; ++i) {
+        if (tile[i].look && !tile[i].hidden &&
+            (fresh || i == sel || i == was)) {
+            draw_tile(app, &m->row[i], &tile[i], i == sel && !app->panel);
+        }
+    }
+    if (more && fresh) {
+        ui_tiny(MORE_X + 12, FOOT_Y + 5, C_YELLOW, "MORE BELOW");
+    }
+    gfx_noclip();
+    was = (uint8_t)sel;
+    was_tab = app->panel;
+    return fresh;
 }
 
 int tiles_draw(const HubApp *app, const Menu *m, int sel)
 {
     const Campaign *c = &app->c;
     int i, marked = HUD_NO_SLOT, screen = app->screen;
-    uint8_t hp[CAM_SQUAD_MAX];
+    uint8_t hp[CAM_SQUAD_MAX], sum[4];
 
     cut = 0;
-    draw_top(app, m);
-    draw_tabs(app);
-    gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);
-    draw_page(app, m, &m->row[sel]);
-    for (i = 0; i < m->n; ++i) {
-        if (tile[i].look && !tile[i].hidden) {
-            draw_tile(app, &m->row[i], &tile[i], i == sel && !app->panel);
-        }
-    }
-    if (more) {
-        ui_tiny(MORE_X + 12, FOOT_Y + 5, C_YELLOW, "MORE BELOW");
-    }
-    gfx_noclip();
+    gfx_mix(c, sizeof *c);
+    gfx_take(sum);
 
-    draw_card(app, m, &m->row[sel]);
+    gfx_mix(sum, sizeof sum);
+    gfx_mix(m->title, sizeof m->title);
+    gfx_mix(&app->debug, sizeof app->debug);
+    if (gfx_panel(PN_TOP)) {
+        draw_top(app, m);
+    }
+
+    gfx_mix(sum, sizeof sum);
+    gfx_mix(&app->screen, sizeof app->screen);
+    gfx_mix(&app->scroll, 2);                /* and confirm */
+    gfx_mix(&app->prepping,
+            offsetof(HubApp, tick) - offsetof(HubApp, prepping));
+    if (screen == SCR_GARAGE) {              /* the picture depends on it */
+        gfx_mix(&sel, sizeof sel);
+    }
+    if (pane(app, m, sel)) {
+        gfx_forget(PN_RAIL);                 /* its sprites are gone */
+#ifdef GW_C64
+        card_spr = 0;
+#endif
+    }
+
+    gfx_mix(app, offsetof(HubApp, tick));
+    if (gfx_panel(PN_RAIL)) {
+#ifdef GW_C64
+        uint8_t others = spr_on &= (uint8_t)~card_spr;
+
+        draw_card(app, m, &m->row[sel]);
+        card_spr = spr_on & (uint8_t)~others;
+#else
+        draw_card(app, m, &m->row[sel]);
+#endif
+    }
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         hp[i] = c->squad[i].level ? c->squad[i].hp : 0;
     }
@@ -2231,8 +2551,15 @@ int tiles_draw(const HubApp *app, const Menu *m, int sel)
     } else if (screen == SCR_DRIVER) {
         marked = UI_SLOT_DRV;
     }
-    ui_strip(c, hp, marked, 0);
-    ui_log(app->log[0], sizeof app->log[0], HUB_LOG);
+    gfx_mix(sum, sizeof sum);
+    gfx_mix(&marked, sizeof marked);
+    if (gfx_panel(PN_BOTTOM)) {
+        ui_strip(c, hp, marked, 0);
+    }
+    gfx_mix(app->log, sizeof app->log);
+    if (gfx_panel(PN_LOG)) {
+        ui_log(app->log[0], sizeof app->log[0], HUB_LOG);
+    }
     return cut;
 }
 

@@ -13,7 +13,7 @@
         .setcpu "6502"
         .smart  on
         .export __STARTUP__ : absolute = 1
-        .export farcall, farcall_s, cur_page
+        .export farcall, farcall_s, farcall_t, cur_page
         .export _ticks, _key_queue, _key_in, _keys_down, _stick_down
         .export _irq_start, _irq_stop, _reu_get, _reu_put, _reu_size_ok
         .export _is_pal, _turbo_on, _turbo_off, _show, _mute
@@ -154,6 +154,8 @@ RINGS = 8
 RING_LEN = 44
 rings:  .res RINGS * RING_LEN
 ring:   .res 1
+texts:  .res 256                ; what farcall_t copied, up to texts_at
+texts_at: .res 1
 
 ; --- the pager --------------------------------------------------------------
 
@@ -232,6 +234,100 @@ farcall_s:
         lda     #0
         sta     (to),y
         beq     back
+
+; The same for a function that is given strings, which could be on the caller's
+; page and gone with it. After the address: how many, and where each is on the
+; C stack, or 255 for the one in A and X. The copies last until it returns.
+farcall_t:
+        sta     fa
+        stx     fx
+        sty     fy
+        pla
+        sta     fp
+        pla
+        sta     fp+1
+        lda     texts_at
+        pha
+        lda     cur_page
+        pha
+        ldy     #4
+        lda     (fp),y
+        sta     tmp_n
+@each:  iny
+        tya
+        pha
+        lda     (fp),y
+        bmi     @last
+        tay
+        lda     (c_sp),y
+        sta     from
+        iny
+        lda     (c_sp),y
+        jsr     @copy
+        bcs     @next
+        sta     (c_sp),y
+        dey
+        lda     to
+        sta     (c_sp),y
+        bcc     @next
+@last:  lda     fa
+        sta     from
+        lda     fx
+        jsr     @copy
+        bcs     @next
+        sta     fx
+        lda     to
+        sta     fa
+@next:  pla
+        tay
+        dec     tmp_n
+        bne     @each
+        jsr     enter
+        sta     fa
+        stx     fx
+        pla
+        tax
+        pla
+        sta     texts_at
+        txa
+        pha
+        jmp     back
+; The string at from and A: carry set if it can stay, or its copy at to and A.
+@copy:  cmp     #$80
+        bcc     @stay
+        cmp     #$C0
+        bcs     @done
+        sta     from+1
+        tya
+        pha
+        ldx     texts_at
+        txa
+        clc
+        adc     #<texts
+        sta     to
+        lda     #0
+        adc     #>texts
+        sta     to+1
+        ldy     #0
+@byte:  lda     (from),y
+        sta     texts,x
+        beq     @end
+        iny
+        inx
+        bne     @byte
+        dex                     ; full: what is left of it is lost
+        lda     #0
+        sta     texts,x
+        dex
+@end:   inx
+        stx     texts_at
+        pla
+        tay
+        lda     to+1
+        clc
+@done:  rts
+@stay:  sec
+        rts
 
         .segment "RODATA"
 ring_lo:

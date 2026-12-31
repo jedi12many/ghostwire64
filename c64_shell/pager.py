@@ -13,9 +13,10 @@ to hold for that to work is checked here:
 
   * Variables never leave memory. Those that a function only needs while it
     runs share their place with those of functions it can never meet (overlay).
-  * A constant's address must not reach another page. The functions that take
-    strings and such are either copied into every page that calls them (CLONES)
-    or stay in memory (RESIDENT).
+  * A constant's address must not reach another page. The stub of a function
+    that takes strings copies them to memory first. Those that take more than
+    that, or a format, are either copied into every page that calls them
+    (CLONES) or stay in memory (RESIDENT).
   * Functions that return a string have it copied by their stub. One that
     leaves it in a struct has to copy it there itself.
 """
@@ -43,13 +44,14 @@ LAYOUT = "c64_shell/layout.txt"
 DUEL = OUT + "/duel.bin"         # the fight's art, after the pages in the REU
 # What draw64.c keeps behind it all, by 256 bytes; the last few of 1M are
 # where start.s tries out how large the REU is.
-KEPT, REU_END = 288, 4088
+KEPT, REU_END = 288 + 24 * 9 + 4, 4088
 
 SOURCES = """
 core/campaign.c core/duel.c core/field.c core/hub.c core/mission.c core/procgen.c
 core/risk.c core/story.c core/story_maps.c core/sysop.c core/talk.c
 bit_jumper/core/bit_jumper_core.c bit_jumper/core/sid_audio.c
-pc_shell/hub_ui.c pc_shell/mission_ui.c pc_shell/mission_draw.c
+pc_shell/hub_ui.c pc_shell/hub_tiles.c pc_shell/card.c
+pc_shell/mission_ui.c pc_shell/mission_card.c pc_shell/mission_draw.c
 pc_shell/duel_draw.c pc_shell/scene.c pc_shell/deaddrop.c pc_shell/garage.c pc_shell/hud.c
 pc_shell/portrait.c pc_shell/title.c bit_jumper/pc_shell/draw_pane.c
 c64_shell/main64.c c64_shell/disk64.c c64_shell/draw64.c
@@ -71,15 +73,19 @@ SCRATCH = {"_disk_buf__disk64", "_io_campaign__campaign",
            "_filed__hub_ui"}
 SCRATCH_AT, SCRATCH_SIZE = 0xC000, 0x1000
 # Variables that lie in another, larger one, as the two are never needed at once:
-# a run starts the dash from nothing, and no portrait is drawn during one. The
-# title has none either, and its rain starts afresh when you come back to it.
+# a run starts the dash from nothing, and portrait_draw() puts back what it
+# finds. The title's rain starts afresh when you come back to it.
 SHARE = {"_bj": "_art__portrait", "M0001__rain__title": "_art__portrait"}
+# And the Dead Drop's menu lies where the job's data goes: it is built afresh on
+# coming back, and the job starts from nothing.
+JOB = ("_menu__hub_ui", "_app__main64")
 RESIDENT = set("""
 _main
 _sid_audio_tick _sid_audio_sfx
 _add__hub_ui _info__hub_ui _say__hub_ui _line__hub_ui _set_title__hub_ui
 _say__mission_ui _row__mission_ui
 _text__mission_draw _textf__mission_draw _scr__mission_draw _scr__hud
+_ui_tiny _ui_text
 """.split())
 # Copied into each page that calls them.
 CLONES = set("""
@@ -93,17 +99,10 @@ _word__scene _money__mission_draw _level_up__mission_draw
 _crew_line__mission_draw _icon__mission_draw _face__mission_draw
 _portrait__mission_draw _tiny__mission_draw _hud_top _hud_tabs
 _text__duel_draw _middle__duel_draw _title__duel_draw
+_spr_new _spr_bits _mission_ui_spot _mission_ui_playing _mission_ui_leading
+_mission_duel_due
 """.split())
 CLONE_MAX = 60                  # anything this small is worth copying
-RETURN_STRINGS = set("""
-_hub_payload_name _hub_payload_what _hub_fixer_name _hub_trait_name
-_hub_cyber_name _hub_cyber_what
-_hub_gear_name _hub_item_name _hub_mod_name _hub_chassis_name
-_hub_specialty_name _hub_rom_name _mission_room_name_at _mission_room_name
-_planted__hub_ui _calls_for__hub_ui _driver_traits__hub_ui
-_mission_ui_speed_name _mission_ui_hack_name _mission_ui_rig_name
-_foe_called__mission_ui _seat_name__mission_ui _no_hack__mission_ui _fail_text__draw_pane
-""".split())
 # Looked at by hand: the constant fetched just before is not what is passed.
 CHECKED = {("_runner__portrait", "_body__portrait"),
            ("_runner__portrait", "_mouth__portrait"),
@@ -209,6 +208,19 @@ class Program:
         for n in {name} | self.wants(name):
             got |= {r for r in self.u[n].refs if r in self.paged_set}
         return got
+
+
+def job_at():
+    """How far into the program's one HubApp its MissionUi is, and its size."""
+    path = OUT + "/s/job_at"
+    with open(path + ".c", "w") as f:
+        f.write('#include <stddef.h>\n#include "hub_ui.h"\nconst unsigned v[] = '
+                '{ offsetof(HubApp, mission), sizeof(MissionUi) };\n')
+    run("cc65", "-t", "none", "-DGW_C64",
+        *[x for d in INCLUDES for x in ("-I", d)], "-o", path + ".s",
+        path + ".c")
+    return [int(x, 16) for x in re.findall(r"\.word\s+\$(\w+)",
+                                           open(path + ".s").read())]
 
 
 def overlay(prog):
@@ -326,8 +338,10 @@ def read_layout(prog):
 
 
 def check(prog, page_of):
-    """The rules at the top."""
-    bad, takes = 0, take_constants(prog)
+    """The rules at the top. {function: where its strings are on the C stack}
+    for those that need them copied."""
+    bad, takes, places = 0, take_constants(prog), string_places(prog)
+    copied = {}
     for n in prog.paged:
         used = {n} | prog.wants(n)
         for m in used:
@@ -346,6 +360,10 @@ def check(prog, page_of):
                     if const and r in prog.paged_set and r in takes and \
                             page_of[r] != page_of[n] and \
                             (m, r) not in CHECKED:
+                        if r in places:
+                            copied[r] = places[r]
+                            const = False
+                            continue
                         print("%s may pass a constant to %s" % (m, r))
                         bad += 1
                     const = False
@@ -355,8 +373,13 @@ def check(prog, page_of):
                              re.M):
             print("%s hands on a constant: %s" % (src, m.group(0).strip()))
             bad += 1
+        for m in re.finditer(r'^ +(?:case \w+: +|default: +)?\*\w+ = [^;]*?"',
+                             open(src).read(), re.M):
+            print("%s hands on a constant: %s" % (src, m.group(0).strip()))
+            bad += 1
     if bad:
         raise SystemExit("%d calls would break: see CLONES in pager.py" % bad)
+    return copied
 
 
 def string_fields():
@@ -384,6 +407,48 @@ def take_constants(prog):
     return got & prog.code
 
 
+def return_strings():
+    """The functions that return a string, by both of their names."""
+    got = set()
+    for src in SOURCES:
+        tag = os.path.basename(src)[:-2]
+        for name in re.findall(r"^(?:static )?const char \*(\w+)\([^;{]*?\)\n\{",
+                               open(src).read(), re.M):
+            got |= {"_" + name, "_%s__%s" % (name, tag)}
+    return got
+
+
+def string_places(prog):
+    """Where the functions that take strings, and no other constants, find
+    them: how far up the C stack, or 255 for A and X."""
+    got, returns = {}, return_strings()
+    for src in SOURCES:
+        tag = os.path.basename(src)[:-2]
+        text = open(src).read()
+        for m in re.finditer(r"^[a-z][\w *]*?\b(\w+)\(([^;{]*?)\)\n\{", text,
+                             re.M):
+            params = [" ".join(p.split()) for p in m.group(2).split(",")]
+            if "..." in params:
+                continue
+            at, places = 0, []
+            for i, p in enumerate(reversed(params)):
+                size = (2 if "*" in p or "[" in p else
+                        4 if re.search(r"\b(uint32_t|long)\b", p) else
+                        1 if re.search(r"\b(u?int8_t|char)\b", p) else 2)
+                if re.match(r"const char \*\w+$", p):
+                    places.append(at if i else 255)
+                at += size if i else 0
+            others = re.search(r"const (?!char \*\w+(?:,|$)|Campaign|Mission\b|"
+                               r"MissionUi|HubApp|UiState|Shell|BitJumper|"
+                               r"Tally|Row|uint8_t|Driver)[\w ]+\*",
+                               ", ".join(params))
+            if places and not others:
+                for n in ("_" + m.group(1), "_%s__%s" % (m.group(1), tag)):
+                    if n in prog.code and n not in returns:
+                        got[n] = places
+    return got
+
+
 def fonts():
     text = open("bit_jumper/pc_shell/gfx.c").read()
     rows = re.findall(r"\{ ((?:0x\w\w,){7}0x\w\w) \}", text)
@@ -396,7 +461,7 @@ def fonts():
 def write_program(prog, pages):
     u, objects = prog.u, []
     page_of = {n: i + 1 for i, (_, names) in enumerate(pages) for n in names}
-    check(prog, page_of)
+    copied = check(prog, page_of)
 
     def out(name, text):
         path = "%s/pages/%s" % (OUT, name)
@@ -423,12 +488,17 @@ def write_program(prog, pages):
                 text.append("\t.export %s := %s\n" % (label[n], n))
         out("page%d" % (i + 1), "".join(text))
 
-    text = ['\t.import farcall, farcall_s\n\t.segment "CODE"\n']
+    text = ['\t.import farcall, farcall_s, farcall_t\n\t.segment "CODE"\n']
+    returns = return_strings()
     for n in sorted(stubs):
         text.append("\t.export %s\n%s:\tjsr farcall%s\n\t.byte %d\n"
                     "\t.import %s\n\t.addr %s\n" %
-                    (n, n, "_s" if n in RETURN_STRINGS else "", page_of[n],
+                    (n, n, "_s" if n in returns else
+                     "_t" if n in copied else "", page_of[n],
                      label[n], label[n]))
+        if n in copied:
+            text.append("\t.byte %s\n" % ",".join(
+                str(x) for x in [len(copied[n])] + copied[n]))
     out("stubs", "".join(text))
 
     # The program: resident code with its constants, and all the variables.
@@ -447,7 +517,7 @@ def write_program(prog, pages):
             text.append(u[n].text())
     out("resident", "".join(text))
 
-    room = HIGH_END - HIGH - 850                # start.s and gfx64.s have some
+    room = HIGH_END - HIGH - 1110               # start.s and gfx64.s have some
     low, high, scratch, tape = [], [], [], []
     tape_room = TAPE_END - TAPE
     first = {r for n in INIT for r in u[n].refs}
@@ -456,7 +526,7 @@ def write_program(prog, pages):
           (sum(u[n].size for n in brief), most))
     for v in sorted(prog.vars, key=lambda v: (v.name not in first, -v.size,
                                               v.name)):
-        if v.name in SHARE or v.name in brief:
+        if v.name in SHARE or v.name in brief or v.name == JOB[0]:
             continue
         if v.name in SCRATCH:
             scratch.append(v)
@@ -484,6 +554,11 @@ def write_program(prog, pages):
         if size[name] > size[other]:
             raise SystemExit("%s does not fit in %s" % (name, other))
         text.append("\t.export %s\n%s = %s\n" % (name, name, other))
+    at, room = job_at()
+    if size[JOB[0]] > room:
+        raise SystemExit("%s: %d bytes do not fit in the job's %d" %
+                         (JOB[0], size[JOB[0]], room))
+    text.append("\t.export %s\n%s = %s + %d\n" % (JOB[0], JOB[0], JOB[1], at))
     ro = set().union(*(prog.wants(v.name) for v in low))
     text.append('\t.segment "RODATA"\n')
     text += [u[n].text() for n in sorted(ro - extra)]

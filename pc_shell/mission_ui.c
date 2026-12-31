@@ -152,7 +152,11 @@ static void goal(const MissionUi *u, uint8_t who, int *x, int *y)
 #ifdef MIS_ICONS
     /* Called off: out by the door they came in at, and out of sight. */
     if (who <= WHO_VIP && u->shown >= u->m.events && u->m.aborted) {
+#ifdef GW_C64
+        *x = -20;                            /* a sprite is wider */
+#else
         *x = -14;
+#endif
         *y = SCENE_ROW + 32;
         return;
     }

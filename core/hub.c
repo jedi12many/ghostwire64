@@ -500,7 +500,7 @@ uint8_t hub_call(Campaign *c, uint8_t i)
     return campaign_call(c, i) == CAM_NO_SEAT ? HUB_NO_ROOM : HUB_OK;
 }
 
-#ifndef __CC65__                             /* only the PC's menus ask */
+#if !defined(__CC65__) || defined(GW_C64)    /* no room in the tests */
 uint8_t hub_replace(Campaign *c, uint8_t seat, uint8_t who)
 {
     Recruit r;

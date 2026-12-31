@@ -7,6 +7,9 @@
 #include "campaign.h"
 #include "gfx.h"
 #include "hud.h"
+#ifdef GW_C64
+#include "shell64.h"
+#endif
 
 #define W PORTRAIT_SIZE
 /* The backdrop while the figure is drawn: none of the sixteen colours, so
@@ -937,6 +940,22 @@ void portrait_draw(int x, int y, const char *name, int kind, int scale,
     int back = kind == FACE_MERC ? wall[spec % SPEC_COUNT]
              : kind == FACE_DRIVER ? C_LBLUE : C_BLUE;
 
+#ifdef GW_C64
+    uint32_t key = (uint32_t)kind + 1;
+
+    if (scale == 1) {
+        const char *s;
+
+        for (s = name; *s; ++s) {
+            key = (key << 5) + key + (uint8_t)*s;
+        }
+        key = ((key << 5) + key + (uint8_t)chrome) << 1 | !spr_first;
+        if (face_recall(key, x + 1, y + 1)) {
+            return;
+        }
+    }
+    face_room(art[0], sizeof art, 0);
+#endif
     worn = *look_for(name);
     skin = skin_of[l->skin][0];
     shade = skin_of[l->skin][1];
@@ -988,4 +1007,10 @@ void portrait_draw(int x, int y, const char *name, int kind, int scale,
     hud_box(x, y, PORTRAIT_BOX(scale), PORTRAIT_BOX(scale), frame);
 #endif
     gfx_image(x + 1, y + 1, art[0], W, scale);
+#ifdef GW_C64
+    face_room(art[0], sizeof art, 1);
+    if (scale == 1) {
+        face_keep(key, x + 1, y + 1);
+    }
+#endif
 }

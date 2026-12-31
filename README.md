@@ -48,9 +48,7 @@ log, and along the foot are the crew with their health. A frame lit in yellow is
 where you are, a blue panel is something to read, and warnings are red or orange
 tags.
 
-On the C64 the same pages are lists: a row with an icon on black is something to
-pick, a blue panel is something to read, the panel at the bottom is about the row
-you are on, Left and Right change a setting, and the squad list is on the right.
+The C64 has the same pages, with shorter words where a tile is small.
 
 Each tab has its own things:
 
@@ -164,9 +162,8 @@ to it.
 2. **Read the intel, then kit up.** The report shows what the dash got you, who
    to bring. **The Cache** has all that can go along: what you have of it, the
    price, and Enter to buy one on the spot. From 50% of the dash, a star marks
-   what is extra useful on this job and the card says why. (On the C64 this is a
-   list of what would help, and you buy it under [M].) Hire and equip under [C],
-   then come back with [J] and pick **Roll out**.
+   what is extra useful on this job and the card says why. Hire and equip under
+   [C], then come back with [J] and pick **Roll out**.
 3. **Watch the job.** The crew fights on its own, one turn at a time, moving from
    cover to cover. Each room opens paused. Pick a target and upload a
    quick-hack to it, then run the clock. Or press O and give the orders
@@ -381,7 +378,6 @@ an open squad slot when somebody would come.
   bar, marked with a glass. Pick one and they swap. The better weapon and armor
   stay in the seat, and the others go to your stash. **Just let go** leaves the
   seat open instead. Whoever leaves is on your phone, to call back any time.
-  (The C64 has only **Let them go** so far.)
 * **Laid up.** A merc who goes down on a job goes home for a week. Every
   day counts, whether you spend it on a job or waiting, and **Wait for** under
   **Mercs you know** skips to the day the first of them is well.
@@ -422,9 +418,7 @@ The orders are a row of icons under the room, with the one you are on spelled ou
 beneath. The card at the top right is about whatever you are pointing at: a defender,
 the odds of a hack, or, with the crew in hand, who is up and what the order would
 do. Under it is the log, the latest line lit. You, the
-driver, the crew and their health are below the orders. (The C64 still has the list of
-orders, the squad on the right and the four tabs: there Left and Right are the
-target, and Up and Down the orders.)
+driver, the crew and their health are below the orders.
 
 **Pull them out** takes two presses. You keep nothing from the contract, but a
 crew member still standing needs no medic. The clock also holds while another
@@ -686,7 +680,7 @@ That leaves in `build/c64/`:
 
 | File | What it is |
 | :--- | :--- |
-| `ghostwire.crt` | Everything, as a cartridge: the quickest way in. It starts in a few seconds with the turbo, about ten without |
+| `ghostwire.crt` | Everything, as a cartridge: the quickest way in. It starts in a few seconds with the turbo, and in most of a minute without |
 | `ghostwire.d81` | Everything, on a 1581 disk image, and the disk that games are saved on. `LOAD"*",8,1` starts it too, but from a drive that takes 13 minutes |
 | `ghostwire.prg`, `ghostwire.reu` | The program and the REU's contents, for a machine that can load a REU image itself |
 | `ghostwire.cfg` | The settings a C64 Ultimate needs: the REU on, and the turbo under the game's control |

@@ -49,6 +49,7 @@ uint8_t *spr_new(uint8_t i, int x, int y, uint8_t ink);     /* turn it on   */
 void spr_rect(int x, int y, uint8_t w, uint8_t h, uint8_t ink, int from);
                                        /* a piece of one: see draw64.c      */
 void spr_off(void);                    /* all gone, and nothing is in them  */
+extern uint8_t spr_first;              /* a picture takes none before this  */
 
 /* gfx64.s */
 extern uint8_t gfx_sum[4];
@@ -67,6 +68,11 @@ extern const uint8_t chunk_count;      /* how many 16K the pages take up    */
  * own: 1 if they still are, 0 if the city has been back. */
 #define KEPT_AT    ((unsigned)chunk_count << 6)
 uint8_t gfx_borrow_city(void);
+/* A small face that has been worked out before, on the cells at x, y: 0 if it
+ * has not, so draw it and have it kept. An odd key is for one with sprites. */
+int face_recall(uint32_t key, int x, int y);
+void face_keep(uint32_t key, int x, int y);
+void face_room(uint8_t *art, unsigned len, uint8_t back);
 void gfx_recall_rows(int id, uint8_t from, uint8_t rows);
 extern const unsigned duel_page;       /* what duel_art.py made             */
 extern const unsigned dash_page;       /* and at the end of it, the dash's  */

@@ -72,7 +72,8 @@ c64-stock-run: $(C64)/ghoststock.crt
 # playing itself. Worth doing after a change that adds or moves much code.
 PROFILE  = -std=c99 -DGW_C64 -Icore -Ibit_jumper/core -Ipc_shell \
            -Ibit_jumper/pc_shell -Ic64_shell
-PLAYED   = $(wildcard core/*.c) pc_shell/hub_ui.c pc_shell/mission_ui.c \
+PLAYED   = $(wildcard core/*.c) pc_shell/hub_ui.c pc_shell/hub_tiles.c \
+           pc_shell/card.c pc_shell/mission_ui.c pc_shell/mission_card.c \
            pc_shell/mission_draw.c pc_shell/duel_draw.c pc_shell/scene.c \
            pc_shell/deaddrop.c \
            pc_shell/garage.c pc_shell/hud.c pc_shell/portrait.c pc_shell/title.c \

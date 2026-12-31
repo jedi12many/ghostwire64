@@ -46,7 +46,11 @@ void gfx_tile(int col, int row, int cols, int rows, const uint8_t *tile,
  * all every time, so there these say that everything needs drawing.
  */
 enum GfxLayout { LY_NONE, LY_TITLE, LY_PLAIN, LY_FRAME };
-enum GfxPanel { PN_SCREEN, PN_TOP, PN_RAIL, PN_BOTTOM, PN_PANE, PN_HEAD,
+enum GfxPanel { PN_SCREEN, PN_TOP,
+                PN_RAIL,             /* the card on the right               */
+                PN_LOG,              /* under it                            */
+                PN_BOTTOM,           /* the crew                            */
+                PN_PANE, PN_HEAD,
                 PN_ORDERS,
                 PN_FUEL, PN_BUS,     /* the dash's readouts */
                 PN_BARS, PN_STAGE, PN_FOOT,          /* the fight, all of it */

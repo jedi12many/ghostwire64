@@ -279,7 +279,7 @@ uint8_t campaign_hire(Campaign *c, const char *name, uint8_t level);
 /* Better kit than the starter goes to the stash, and they stay in the phone.
  * 0 if the kit would not fit. */
 uint8_t campaign_fire(Campaign *c, uint8_t seat);
-#ifndef __CC65__                             /* only the PC's menus ask */
+#if !defined(__CC65__) || defined(GW_C64)    /* no room in the tests */
 /* Somebody else for a seat, in one go: contact i from the phone or, past its
  * end, a stranger. The better weapon and armor stay in the seat, the others go
  * to the stash, and whoever had it goes into the phone. 0 if it cannot be done,

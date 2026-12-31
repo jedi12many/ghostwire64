@@ -2,8 +2,9 @@
 ; the program where LOAD would have, switches the cartridge off and starts it.
 ;
 ; The banks after this one are the program, from $0801, and then the REU's
-; contents. Magic Desk: $DE00 picks the bank at $8000, and its bit 7 switches
-; the cartridge off, after which the pages of code have that memory.
+; contents, packed 8K at a time (see pack() in mkcart.py). Magic Desk: $DE00
+; picks the bank at $8000, and its bit 7 switches the cartridge off, after which
+; the pages of code have that memory.
 
         .setcpu "6502"
 
@@ -13,6 +14,8 @@ BUFFER = $2000                  ; the DMA cannot be counted on to see the ROM
 LOADER = $C000                  ; clear of the buffer, the program and the ROM
 from = $FB
 to = $FD
+bank = $02
+page = $2A
 
         .org    $8000
         .addr   cold, cold
@@ -62,20 +65,89 @@ image:
         lda     #0
         sta     $DF09
         sta     $DF0A
-        ldy     #0
-pages:  tya
-        clc
-        adc     #1 + PRG_BANKS
+        sta     page
+        lda     #1 + PRG_BANKS
+        sta     bank
         sta     $DE00
-        ldx     #0
-:       .repeat 32, i
-        lda     $8000 + i * 256,x
-        sta     BUFFER + i * 256,x
-        .endrepeat
-        inx
-        beq     :+
-        jmp     :-
-:       lda     #0
+pages:  lda     #<BUFFER
+        sta     to
+        lda     #>BUFFER
+        sta     to+1
+token:  jsr     next
+        tax
+        bmi     @again
+        bne     @plain
+        jmp     unpacked
+@plain: jsr     next            ; X bytes as they are
+        ldy     #0
+        sta     (to),y
+        inc     to
+        bne     :+
+        inc     to+1
+:       dex
+        bne     @plain
+        beq     token
+@again: cmp     #192
+        bcs     @far
+        and     #63             ; near: from A + 1 back
+        adc     #2
+        tax
+        jsr     next
+        eor     #$FF
+        clc
+        adc     to
+        sta     from
+        lda     to+1
+        sbc     #0
+        sta     from+1
+        jmp     @copy
+@far:   and     #63
+        adc     #2              ; and the carry
+        tax
+        jsr     next
+        sta     from
+        jsr     next
+        sta     from+1
+        sec
+        lda     to
+        sbc     from
+        sta     from
+        lda     to+1
+        sbc     from+1
+        sta     from+1
+@copy:  ldy     #0
+:       lda     (from),y
+        sta     (to),y
+        iny
+        dex
+        bne     :-
+        tya
+        clc
+        adc     to
+        sta     to
+        bcc     token
+        inc     to+1
+        bne     token
+; The next byte of the cartridge, in A. X and Y are kept.
+next:   lda     $8000
+        inc     next+1
+        bne     :+
+        inc     next+2
+        pha
+        lda     next+2
+        cmp     #$A0
+        bne     @same
+        lda     #$80
+        sta     next+2
+        inc     bank
+        lda     bank
+        sta     $DE00
+@same:  pla
+:       rts
+
+unpacked:
+        ldy     page
+        lda     #0
         sta     $DF02
         sta     $DF04
         sta     $DF07
@@ -99,8 +171,9 @@ pages:  tya
         sta     $D07A
         sta     $DF01
         sta     $D07B
-        iny
-        cpy     #REU_BANKS
+        inc     page
+        lda     page
+        cmp     #REU_BANKS
         beq     @done
         jmp     pages
 @done:

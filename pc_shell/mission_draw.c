@@ -1292,6 +1292,12 @@ static void middle(int y, const char *s, int color)
              color);
 }
 
+#ifdef GW_C64                                /* on whole cells */
+#define VERDICT(pc, c64) (c64)
+#else
+#define VERDICT(pc, c64) (pc)
+#endif
+
 /* How the Sys-Op fight came out, across the room: for a moment after a win,
  * and for good when it has cost them the job. */
 static void verdict(const MissionUi *u)
@@ -1309,20 +1315,33 @@ static void verdict(const MissionUi *u)
     if (!lost && !(u->rooted && u->m.phase == MIS_COMBAT)) {
         return;
     }
+#ifdef GW_C64                                /* nobody stands in front of it */
+    for (i = 0; i < SPRITES; ++i) {
+        if (spr_y[i] > PANE_Y + 50 + 32 - 21 &&
+            spr_y[i] < PANE_Y + 50 + 32 + (lost ? 48 : 40)) {
+            spr_on &= (uint8_t)~(1 << i);
+        }
+    }
+#endif
     snprintf(beaten, sizeof beaten, "%s BEAT YOU %u-%u",
              DUEL_NAME[(u->m.sysop + DS_COUNT - 1u) % DS_COUNT],
              u->m.rounds_lost, u->m.rounds_won);
+#ifdef GW_C64
+    gfx_rect(PANE_X, PANE_Y + 32, BJ_PANE_W, lost ? 48 : 40, C_BLACK);
+    gfx_rect(PANE_X, PANE_Y + 34, BJ_PANE_W, 2, edge);
+#else
     gfx_rect(PANE_X, PANE_Y + 34, BJ_PANE_W, lost ? 46 : 34, C_BLACK);
     gfx_rect(PANE_X, PANE_Y + 34, BJ_PANE_W, 1, edge);
     gfx_rect(PANE_X, PANE_Y + (lost ? 79 : 67), BJ_PANE_W, 1, edge);
-    gfx_text_big(PANE_X + (lost ? 16 : 8), PANE_Y + 38,
+#endif
+    gfx_text_big(PANE_X + (lost ? 16 : 8), PANE_Y + VERDICT(38, 40),
                  lost ? "HACK FAILED" : "SYSTEM TAKEN", 2,
                  lost ? blood : lime, 2);
     if (lost) {
-        middle(57, beaten, C_WHITE);
-        middle(68, "THE CREW ABORTS THE JOB", C_YELLOW);
+        middle(VERDICT(57, 56), beaten, C_WHITE);
+        middle(VERDICT(68, 64), "THE CREW ABORTS THE JOB", C_YELLOW);
     } else {
-        middle(57, "NOW CLEAR THE ROOM", C_WHITE);
+        middle(VERDICT(57, 56), "NOW CLEAR THE ROOM", C_WHITE);
     }
 }
 #endif
@@ -1993,6 +2012,9 @@ static void mix_lead(const MissionUi *u)
 static void mix_pages(const MissionUi *u, const uint8_t sum[4])
 {
     gfx_mix(sum, 4);
+#ifdef MIS_ICONS
+    mix_lead(u);
+#endif
     gfx_mix(u, offsetof(MissionUi, sh));
     gfx_mix(&u->view, offsetof(MissionUi, frames) - offsetof(MissionUi, view));
     gfx_mix(u->foe_hp, offsetof(MissionUi, log) - offsetof(MissionUi, foe_hp));
@@ -2002,10 +2024,15 @@ static void mix_pages(const MissionUi *u, const uint8_t sum[4])
 static void draw_frame(const MissionUi *u, const Campaign *c,
                        const uint8_t sum[4])
 {
-#ifdef MIS_ICONS                             /* quick enough to do it all */
-    (void)sum;
-    mission_card_frame(u, c);
-    mission_card_draw(u, c);
+#ifdef MIS_ICONS
+    mission_card_frame(u, c, sum);
+    mix_pages(u, sum);
+    if (gfx_panel(PN_RAIL)) {
+        mission_card_draw(u, c);
+    }
+#ifdef GW_C64
+    mission_card_edge(u);
+#endif
 #else
     uint8_t flash = (uint8_t)(u->sh.ui.alert_ticks / 6 & 1);
 
@@ -2122,7 +2149,9 @@ void mission_ui_draw(MissionUi *u, const Campaign *c)
 
     gfx_layout(LY_FRAME);
     gfx_mix(c, sizeof *c);
+#ifndef MIS_ICONS
     mix_lead(u);
+#endif
     gfx_take(sum);
     if (u->view == MV_HACK || u->view == MV_DUEL) {
         draw_frame(u, c, sum);

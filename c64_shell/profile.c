@@ -182,6 +182,16 @@ static QUIET void key(int k)
     frames(12);
 }
 
+/* On to the next of what there is to pick. */
+static QUIET void next_pick(void)
+{
+    int list = app.screen == SCR_MISSION ? app.mission.view != MV_MENU
+             : app.screen == SCR_TITLE || app.screen == SCR_CREATE ||
+               app.screen == SCR_OPTIONS || app.screen == SCR_TRAIN;
+
+    key(list ? UI_DOWN : UI_RIGHT);
+}
+
 static QUIET int choose(const char *text)
 {
     int i;
@@ -196,7 +206,7 @@ static QUIET int choose(const char *text)
             key(UI_OK);
             return 1;
         }
-        key(UI_DOWN);
+        next_pick();
     }
     fprintf(stderr, "no row %s on screen %d\n", text, app.screen);
     return 0;
@@ -319,7 +329,7 @@ static QUIET void lead(void)
     frames(30);
     if (!u->pick && !u->deck) {
         for (i = 0; i < n % 5; ++i) {
-            key(UI_DOWN);
+            key(UI_RIGHT);
         }
     }
     key(UI_OK);
@@ -334,7 +344,7 @@ static QUIET void lead(void)
         key(UI_OK);
     } else if (u->deck) {
         key(UI_BACK);
-        key(UI_UP);
+        key(UI_LEFT);
     }
     if (n % 4 == 3) {
         key(UI_RIGHT);
@@ -396,19 +406,19 @@ static QUIET void job(int plan)
     choose("SLICK-RICK");
     for (i = 0; i < 4; ++i) {
         key(UI_OK);
-        key(UI_DOWN);
+        key(UI_RIGHT);
     }
     type('p');
     choose(fixer[plan % 2]);
     for (i = 0; i < plan % 3; ++i) {
-        key(UI_DOWN);
+        key(UI_RIGHT);
     }
     key(UI_OK);
     choose("TAKE THE JOB");
     choose("PLANT");
     dash();
-    for (i = 0; i < 6 && app.screen != SCR_PREP; ++i) {
-        key(UI_OK);
+    for (i = 0; i < 8 && app.screen != SCR_PREP; ++i) {
+        key(i < 2 ? UI_OK : UI_BACK);        /* by way of the intel */
     }
     app.c.job.intel |= INTEL_DONE;
     choose("ROLL OUT");

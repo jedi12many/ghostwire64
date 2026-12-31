@@ -511,7 +511,7 @@ uint8_t campaign_fire(Campaign *c, uint8_t seat)
     return 1;
 }
 
-#ifndef __CC65__                             /* only the PC's menus ask */
+#if !defined(__CC65__) || defined(GW_C64)    /* no room in the tests */
 /* What the rolls and the damage make of it, near enough. */
 static int8_t gear_rank(uint8_t gear)
 {

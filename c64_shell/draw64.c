@@ -75,6 +75,8 @@ uint8_t spr_room[SPRITES * 64];
 static uint8_t SPR_ENABLE, SPR_BEHIND;
 #endif
 
+uint8_t spr_first;
+
 uint8_t *spr_bits(uint8_t i)
 {
     return i < 3 ? SPR_LOW + i * 64 : SPR_HIGH + (i - 3) * 64;
@@ -144,7 +146,8 @@ static void patch(int x, int y, uint8_t *art, uint8_t side, uint8_t scale)
     uint8_t *p, *to;
 
     for (n = scale == 2 ? SPRITES : 4; n; --n) {
-        for (slot = 0; slot < SPRITES && spr_on & (1 << slot); ++slot) {
+        for (slot = spr_first; slot < SPRITES && spr_on & (1 << slot);
+             ++slot) {
         }
         if (slot == SPRITES) {
             return;
@@ -193,6 +196,7 @@ static void patch(int x, int y, uint8_t *art, uint8_t side, uint8_t scale)
             spr_big |= (uint8_t)(1 << slot);
         }
         memset(to, 0, 63);
+        to[63] = (uint8_t)(c << 4 | k);      /* for face_keep() */
         p = art + top * side + left;
         for (j = 0; j < 21 && top + j < side; ++j, p += side - 24) {
             for (i = 0; i < 24; ++i, ++p) {
@@ -286,8 +290,9 @@ typedef struct {
 static const Area area[PN_COUNT] = {
     { 0, 0, 40, 25 },                        /* the screen                  */
     { 0, 0, 40, 2 },                         /* the top                     */
-    { 27, 2, 13, 19 },                       /* the rail                    */
-    { 0, 21, 40, 4 },                        /* the bottom                  */
+    { 27, 2, 13, 14 },                       /* the card                    */
+    { 27, 16, 13, 9 },                       /* the log                     */
+    { 0, 21, 27, 4 },                        /* the crew                    */
     { 1, 2, 26, 19 },                        /* the pane, or                */
     { 1, 2, 26, 1 },                         /*   the cam's heading         */
     { 1, 15, 26, 6 },                        /*   and its orders, or        */
@@ -299,20 +304,22 @@ static const Area area[PN_COUNT] = {
     { 0, 0, 0, 0 }
 };
 /* The pane has four uses, and what is drawn for one is gone for the others. */
-static const uint8_t use[PN_COUNT] = { 0, 0, 0, 0, 1, 2, 2, 3, 3, 4, 4, 4, 0 };
+static const uint8_t use[PN_COUNT] = {
+    0, 0, 0, 0, 0, 1, 2, 2, 3, 3, 4, 4, 4, 0
+};
 static uint8_t shown[PN_COUNT][4];
 
 /* Kept in the REU after the pages of code, a row of cells at a time: one or
  * two times 256 bytes of bits and another of colours. */
 static const Area kept_area[KEEP_COUNT] = {
     { 0, 0, 40, 25 }, { 0, 0, 40, 25 },      /* the title, twice            */
-    { 1, 3, 26, 7 },                         /* the bar                     */
+    { 1, 4, 26, 7 },                         /* the bar                     */
     { 1, 3, 26, 12 }, { 1, 3, 26, 12 },      /* a room's floor              */
     { 1, 3, 26, 12 }, { 1, 3, 26, 12 },      /* and with what is on it      */
     { 1, 5, 26, 14 }                         /* where the fight is          */
 };
 static const uint16_t kept_page[KEEP_COUNT] = {
-    0, 75, 150, 164, 188, 212, 236, 260      /* 288 in all: see pager.py    */
+    0, 75, 150, 164, 188, 212, 236, 260      /* 288 in all, then the faces  */
 };
 static uint8_t kept[KEEP_COUNT];
 
@@ -427,6 +434,109 @@ void gfx_keep(int id)
 {
     kept[id] = 1;
     block(id, 0);
+}
+
+/* Small faces, once they have been worked out: four rows of cells, a sum of
+ * whose they are, and up to four sprites on a page of their own. */
+#define FACES      24                        /* see KEPT in pager.py        */
+#define FACE_PAGES 9
+#define FACES_AT   288
+#define NO_SPRITE  255
+
+static uint32_t face_key[FACES];
+static uint8_t face_next, face_on;
+
+static uint8_t free_sprite(void)
+{
+    uint8_t slot = 0;
+
+    while (slot < SPRITES && spr_on & (1 << slot)) {
+        ++slot;
+    }
+    return slot;
+}
+
+static void face_block(uint8_t i, int x, int y, uint8_t way)
+{
+    blk_col = (uint8_t)(x >> 3);
+    blk_row = (uint8_t)(y >> 3);
+    blk_cols = blk_rows = 4;
+    blk_page = KEPT_AT + FACES_AT + i * FACE_PAGES;
+    gfx_block(way);
+    blk_page = KEPT_AT + FACES_AT + i * FACE_PAGES + 8;
+}
+
+int face_recall(uint32_t key, int x, int y)
+{
+    uint8_t i, n, slot, c, k, *bits;
+
+    for (i = 0; i < FACES && face_key[i] != key; ++i) {
+    }
+    face_on = spr_on;
+    if (i == FACES) {
+        return 0;
+    }
+    face_block(i, x, y, 1);
+    for (n = 0; (uint8_t)key & 1 && n < 4; ++n) {
+        slot = free_sprite();
+        if (slot == SPRITES) {
+            break;
+        }
+        bits = spr_bits(slot);
+        reu_at = (uint8_t)(n << 6);
+        reu_get(bits, blk_page, 64);
+        reu_at = 0;
+        c = bits[63];
+        if (c == NO_SPRITE) {
+            break;
+        }
+        k = c & 15;
+        spr_new(slot, (x & ~7) + k % 3 * 4, (y & ~7) + k / 3 * 5,
+                (uint8_t)(c >> 4));
+    }
+    return 1;
+}
+
+void face_keep(uint32_t key, int x, int y)
+{
+    uint8_t i = face_next, n = 0, slot;
+
+    face_next = (uint8_t)(i + 1 < FACES ? i + 1 : 0);
+    face_block(i, x, y, 0);
+    face_key[i] = key;
+    if (!((uint8_t)key & 1)) {
+        return;
+    }
+    for (slot = 0; slot < SPRITES && n < 4; ++slot) {
+        if (spr_on & ~face_on & (1 << slot)) {
+            reu_at = (uint8_t)(n++ << 6);
+            reu_put(spr_bits(slot), blk_page, 64);
+        }
+    }
+    if (n < 4) {                             /* and that was all of them */
+        slot = free_sprite();
+        if (slot == SPRITES) {
+            face_key[i] = 0;
+        } else {
+            spr_bits(slot)[63] = NO_SPRITE;
+            reu_at = (uint8_t)(n << 6);
+            reu_put(spr_bits(slot), blk_page, 64);
+        }
+    }
+    reu_at = 0;
+}
+
+/* The dash and the title's rain live in what a face is drawn in: see SHARE in
+ * pager.py. So they are put by while one is, and put back. */
+void face_room(uint8_t *art, unsigned len, uint8_t back)
+{
+    unsigned page = KEPT_AT + FACES_AT + FACES * FACE_PAGES;
+
+    if (back) {
+        reu_get(art, page, len);
+    } else {
+        reu_put(art, page, len);
+    }
 }
 
 uint8_t gfx_borrow_city(void)

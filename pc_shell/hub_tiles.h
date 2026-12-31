@@ -1,9 +1,8 @@
 /*
- * The pages of the Dead Drop as data, and how they look where there is a mouse
- * and no C64. hub_ui.c lays a page out as rows: what there is to read, and what
- * there is to pick. On the C64 that is the list it shows. Everywhere else
- * hub_tiles.c gives each pick a picture and a place of its own, with a card on
- * the right about the one under the cursor.
+ * The pages of the Dead Drop as data, and how they look. hub_ui.c lays a page
+ * out as rows: what there is to read, and what there is to pick. hub_tiles.c
+ * gives each pick a picture and a place of its own, with a card on the right
+ * about the one under the cursor. With MIS_LIST the rows are shown as they are.
  */
 #ifndef HUB_TILES_H
 #define HUB_TILES_H
@@ -16,7 +15,11 @@
 #define FACE_ROWS  9         /* rows beside a full-size face                */
 #ifdef MIS_ICONS
 #define HUB_OWN              /* hub_tiles.c wants it as well                */
+#ifdef GW_C64
+#define INFO_COLS  92         /* so that Menu fits in a MissionUi: pager.py  */
+#else
 #define INFO_COLS  120
+#endif
 #define MAX_NEEDS  12
 #else
 #define HUB_OWN    static
@@ -64,7 +67,7 @@ typedef struct {
 /* Something that would help on the job: 0 is not to hand, 1 is, 2 is a call
  * away. */
 typedef struct {
-    const char *what, *against;
+    char what[13], against[8];
     uint8_t have;
 } Need;
 #endif
@@ -143,6 +146,10 @@ int tiles_hidden(const Menu *m);
 int tiles_muddled(const Menu *m);
 /* The whole screen. 1 if there were words that did not fit. */
 int tiles_draw(const HubApp *app, const Menu *m, int sel);
+#ifdef GW_C64
+/* What moves on it, when nothing else has changed. */
+void tiles_tick(const HubApp *app);
+#endif
 
 #endif
 #endif

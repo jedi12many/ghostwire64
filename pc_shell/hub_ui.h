@@ -40,7 +40,11 @@ enum { TITLE_PC = 0, TITLE_C64, TITLE_STYLES };
 
 #define UI_LOG_COLS 40
 #ifdef MIS_ICONS
-#define HUB_LOG 12           /* lines of log kept                           */
+#ifdef GW_C64
+#define HUB_LOG 6            /* lines of log kept                           */
+#else
+#define HUB_LOG 12
+#endif
 #else
 #define HUB_LOG 3
 #endif
@@ -67,9 +71,7 @@ typedef struct {
     uint8_t seat;            /* SCR_MERC and SCR_PICK                       */
     uint8_t fixer;           /* SCR_FIXER and SCR_BRIEF                     */
     uint8_t deck_from;       /* SCR_LOADOUT and a deck pick go back there   */
-#ifndef GW_C64
     uint8_t gear_from;       /* and SCR_GEAR there, if it was the cache     */
-#endif
 
     /* character creation */
     char handle[CAM_NAME_LEN];
@@ -114,11 +116,9 @@ typedef struct {
     uint8_t quit;
 } HubApp;
 
-#ifndef GW_C64
 /* What the corps and the kinds of job are called. */
 const char *hub_ui_corp(uint8_t corp);
 const char *hub_ui_objective(uint8_t kind);
-#endif
 
 void hub_ui_init(HubApp *app, const char *save_path, uint16_t new_seed);
 /* The next window size, remembered. */

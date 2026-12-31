@@ -20,9 +20,9 @@
 #include "ui_keys.h"
 
 /* The orders as a row of icons under the room, with a card beside it about
- * whoever or whatever they are about. The C64 still has the list, and so does
- * a build with MIS_LIST, to try that on the PC. */
-#if !defined(GW_C64) && !defined(MIS_LIST)
+ * whoever or whatever they are about. A build with MIS_LIST has the list there
+ * was before that. */
+#ifndef MIS_LIST
 #define MIS_ICONS
 #endif
 
@@ -73,7 +73,11 @@ enum MissionPick { PICK_NONE = 0, PICK_SHOT, PICK_MOVE, PICK_FRAG, PICK_EMP,
 #define SLOT_TARGET   6      /* the dossier's page for what is targeted     */
 
 #ifdef MIS_ICONS
-#define MU_LOG        12     /* on the right, under the card                */
+#ifdef GW_C64
+#define MU_LOG        6      /* on the right, under the card                */
+#else
+#define MU_LOG        12
+#endif
 #else
 #define MU_LOG        3
 #endif
@@ -81,12 +85,18 @@ enum MissionPick { PICK_NONE = 0, PICK_SHOT, PICK_MOVE, PICK_FRAG, PICK_EMP,
 #define MU_CMDS       12
 #define MU_ROWS       5      /* commands on screen at once                  */
 #define MU_KEYS       7      /* or as icons                                 */
+#ifdef GW_C64                /* whole cells                                 */
+#define MU_KEYS_Y     104
+#define MU_KEYS_TALL  32
+#define MU_HINT_Y     136
+#else
 #define MU_KEYS_Y     106    /* those are here in the pane...               */
 #define MU_KEYS_TALL  30
+#define MU_HINT_Y     141    /* ...and what the one picked does, in words   */
+#endif
 #define MU_STRIP_Y    168    /* you and the driver, then the crew two by two */
 #define MU_STRIP_TALL 16
 #define MU_STRIP_STEP 72
-#define MU_HINT_Y     141    /* ...and what the one picked does, in words   */
 #define MU_FX         48
 #define MU_SPEEDS     4
 /* The pages of the after-action ledger. The finds and the level ups are only

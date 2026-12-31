@@ -25,10 +25,8 @@ enum HudIcon {
     IC_GLASS, IC_CREW, IC_CLOCK, IC_DISK, IC_BACK, IC_GUN, IC_ARMOR,
     IC_BOMB, IC_KIT, IC_BOLT, IC_STAR, IC_CHECK, IC_CROSS, IC_NOTE,
     IC_CASH, IC_DISH,
-#ifndef GW_C64                   /* the orders as icons */
     IC_MOVE, IC_ASK, IC_LOOP, IC_DOTS, IC_PLAY, IC_PAUSE, IC_SKIP, IC_MAP,
     IC_EYE, IC_LOCK, IC_FLIP, IC_AIM, IC_DRUM, IC_CLOUD,
-#endif
     IC_COUNT
 };
 

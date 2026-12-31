@@ -54,7 +54,6 @@ HUB_OWN const char *district_name[CORP_COUNT] = {
 HUB_OWN const char *objective_name[OBJ_COUNT] = {
     "DATA SIPHON", "SERVER SABOTAGE", "ASSET HEIST", "VIP EXTRACT"
 };
-#ifndef GW_C64
 const char *hub_ui_corp(uint8_t corp)
 {
     return corp_name[corp % CORP_COUNT];
@@ -64,7 +63,6 @@ const char *hub_ui_objective(uint8_t kind)
 {
     return objective_name[kind % OBJ_COUNT];
 }
-#endif
 
 static const char *difficulty_name[DIFF_COUNT] = {
     "EASY", "NORMAL", "HARD", "CYBERPSYCHOSIS"
@@ -1010,8 +1008,8 @@ static void advise(const char *what, const char *against, int have)
     if (menu.needs < MAX_NEEDS) {
         Need *n = &menu.need[menu.needs++];
 
-        n->what = what;
-        n->against = against;
+        snprintf(n->what, sizeof n->what, "%s", what);
+        snprintf(n->against, sizeof n->against, "%s", against);
         n->have = (uint8_t)have;
     }
 #else
@@ -4011,7 +4009,11 @@ void hub_ui_draw(HubApp *app)
         title_draw(app, app->cursor[SCR_TITLE], fresh);
         return;
     }
+#ifdef MIS_ICONS                             /* each part sees to itself */
+    fresh = gfx_panel(framed(app->screen) ? PN_ROWS : PN_SCREEN);
+#else
     fresh = gfx_panel(framed(app->screen) ? PN_PANE : PN_SCREEN);
+#endif
     if (fresh) {
         build(app);
         sel = app->cursor[app->screen];
@@ -4023,6 +4025,11 @@ void hub_ui_draw(HubApp *app)
 #ifdef MIS_ICONS
         tiles_draw(app, &menu, sel);
     }
+#ifdef GW_C64
+    if (framed(app->screen)) {
+        tiles_tick(app);
+    }
+#endif
 #else
         draw_frame(app);
         gfx_clip(PANE_X, PANE_Y, BJ_PANE_W, BJ_PANE_H);

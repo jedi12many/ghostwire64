@@ -550,8 +550,13 @@ cell:   ldy     col
         cmp     shift2          ; a plain cell takes any second colour
         beq     @take
         lda     _gfx_polite
-        bne     @plain
-        jsr     survey          ; is one of the two colours gone?
+        beq     @force
+        bpl     @plain
+        and     #15             ; in the colour of what is there, if it is on
+        cmp     shift2          ; this background
+        beq     @set
+        rts
+@force: jsr     survey          ; is one of the two colours gone?
 @take:  lda     ink
         asl     a
         asl     a
