@@ -119,6 +119,7 @@ enum Cyberware {
  * over is for the pockets, two of them. A Heavy manages one more. None of it is
  * on the C64 yet. */
 #ifndef __CC65__
+#define CAM_SCENES               /* cutscenes, and what comes of them       */
 #define CAM_POCKETS        2
 #define CAM_CARRY          5
 #define CAM_CARRY_HEAVY    6
@@ -263,7 +264,22 @@ typedef struct {
     uint8_t payloads;            /* bit n: PAY_n is owned                   */
     Contact contacts[CAM_CONTACTS];
     Driver drivers[CAM_DRIVERS]; /* level 0 = no entry                      */
+#ifdef CAM_SCENES
+    uint8_t scenes;              /* bit f: met fixer f; 3 + f: trusted      */
+    uint8_t vows;                /* two bits a fixer: VOW_*                 */
+#endif
 } Campaign;
+
+#ifdef CAM_SCENES
+/* What you did when a fixer's secret came out, after their story. */
+enum { VOW_NONE = 0, VOW_LET_GO, VOW_PAID };
+#define CAM_VOW(c, f)     (uint8_t)((c)->vows >> (2 * (f)) & 3u)
+#define CAM_VEX_PAYS      3000   /* nuyen, if you made him                  */
+#define CAM_VEX_FAVOR     5      /* percent off his cut, if you let it go   */
+uint8_t campaign_favor(const Campaign *c, uint8_t fixer);
+#else
+#define campaign_favor(c, f) 0
+#endif
 
 /* --- new game ------------------------------------------------------------ */
 /* skill_flag is one of BJ_SKILL_*, the netrunner's starting edge. */

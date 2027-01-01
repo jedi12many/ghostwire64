@@ -15,4 +15,10 @@
 void garage_draw(int x, int y, uint8_t chassis, uint8_t mods, unsigned clock,
                  int fresh);
 
+#include "campaign.h"
+#ifdef CAM_SCENES
+/* Just the car, 112 by 48 and blown up scale times, wherever it is parked. */
+void garage_car(int x, int y, uint8_t chassis, int scale);
+#endif
+
 #endif

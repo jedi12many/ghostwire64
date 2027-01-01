@@ -4643,7 +4643,7 @@ void mission_settle(const Mission *m, Campaign *c, Tally *out)
         out->pay = hub_pay(c, c->job.sec) / 4;
     }
     if (out->won || out->hot) {
-        out->fixer_pct = hub_fixer_cut(c->job.fixer);
+        out->fixer_pct = hub_cut(c, c->job.fixer);
         out->crew_pct = campaign_payroll_pct(c);
         out->driver_pct = campaign_driver_cut(c);
         out->fixer = out->pay * out->fixer_pct / 100u;

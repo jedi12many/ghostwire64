@@ -59,6 +59,9 @@ enum {
 #ifdef CAM_POCKETS
     , A_UNPOCKET             /* empty the pocket                            */
 #endif
+#ifdef CAM_SCENES
+    , A_REEL                 /* arg: REEL_*                                 */
+#endif
 };
 
 typedef struct {

@@ -757,10 +757,46 @@ static Look fixer_zera = {
     "", HEAD_OVAL, SKIN_DEEP, HAIR_BALD, HC_BLACK, EYE_PLAIN, MOUTH_LIPS, 0
 };
 
+#ifdef CAM_SCENES
+/* And somebody none of them will work for, as cut_art.c has him. */
+static Look boss_sato = {
+    "", HEAD_SLIM, SKIN_TAN, HAIR_SLICK, HC_WHITE, EYE_NARROW, MOUTH_FLAT, 0
+};
+
+static void sato(void)
+{
+    const Look *l = &boss_sato;
+
+    body(l, C_DGREY, C_MGREY, 0);
+    box(13, 26, 6, 6, C_WHITE);
+    box(15, 27, 2, 5, C_RED);
+    put(9, 29, C_YELLOW);
+    face(l, C_LGREY, C_ORANGE, C_BROWN);
+    mouth(l, C_LGREY, C_ORANGE, C_BROWN);
+    box(18, 10, 4, 12, C_MGREY);             /* the half he had replaced */
+    box(17, 17, 2, 5, C_MGREY);
+    box(21, 10, 1, 12, C_DGREY);
+    box(17, 10, 1, 7, C_DGREY);
+    box(18, 13, 3, 3, C_BLACK);
+    put(19, 14, C_LRED);
+    box(10, 5, 12, 5, C_LGREY);
+    box(9, 7, 2, 6, C_LGREY);
+    box(21, 7, 2, 6, C_MGREY);
+    box(12, 4, 8, 1, C_WHITE);
+    box(11, 6, 8, 1, C_WHITE);
+}
+#endif
+
 static void fixer_figure(int which)
 {
     int x, y;
 
+#ifdef CAM_SCENES
+    if (which == 3) {
+        sato();
+        return;
+    }
+#endif
     if (which == 0) {
         const Look *l = &fixer_vex;
 
@@ -829,6 +865,11 @@ static void fixer_figure(int which)
 
 static void fixer_extras(int which)
 {
+#ifdef CAM_SCENES
+    if (which == 3) {
+        return;
+    }
+#endif
     /* The waveform where a face should be: heights from the middle row. */
     static const signed char wave[13] = {
         0, 0, -2, 1, -4, 4, -1, 2, -3, 1, 0, 0, 0
@@ -968,9 +1009,12 @@ void portrait_draw(int x, int y, const char *name, int kind, int scale,
     memset(art, SKY, sizeof art);
 
     if (kind == FACE_FIXER) {
-        static const uint8_t room[3] = { C_BLACK, C_BLUE, C_BLACK };
+        static const uint8_t room[4] = { C_BLACK, C_BLUE, C_BLACK, C_RED };
         int which = !strcmp(name, "VEX") ? 0 : !strcmp(name, "ZERA") ? 1 : 2;
 
+#ifdef CAM_SCENES
+        which = !strcmp(name, "SATO") ? 3 : which;
+#endif
         fixer_figure(which);
         outline(room[which]);
         fixer_extras(which);

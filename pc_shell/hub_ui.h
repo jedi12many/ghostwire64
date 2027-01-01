@@ -9,6 +9,7 @@
 
 #include "hub.h"
 #include "mission_ui.h"
+#include "cutscene.h"
 #include "ui_keys.h"
 
 enum UiScreen {
@@ -34,6 +35,10 @@ enum UiScreen {
     SCR_PROGS,               /* and any program to go on it                */
 #ifdef MIS_ICONS
     SCR_REPLACE,             /* who could have a merc's seat instead        */
+#endif
+#ifdef CAM_SCENES
+    SCR_REELS,               /* the scenes you have seen                    */
+    SCR_SCENE,               /* and one of them, playing                    */
 #endif
     SCR_COUNT
 };
@@ -79,6 +84,9 @@ typedef struct {
     uint8_t fixer;           /* SCR_FIXER and SCR_BRIEF                     */
     uint8_t deck_from;       /* SCR_LOADOUT and a deck pick go back there   */
     uint8_t gear_from;       /* and SCR_GEAR there, if it was the cache     */
+#ifdef CAM_SCENES
+    uint8_t scene_to;        /* the screen that comes after SCR_SCENE       */
+#endif
 
     /* character creation */
     char handle[CAM_NAME_LEN];
@@ -115,6 +123,9 @@ typedef struct {
     uint8_t deaf;            /* ticks left of ignoring OK, after a bout     */
 
     MissionUi mission;       /* SCR_MISSION                                 */
+#ifdef CAM_SCENES
+    Cutscene scene;          /* SCR_SCENE                                   */
+#endif
     uint8_t pad_held;        /* BJ_IN_*, set by the platform every frame,   */
     uint8_t pad_tapped;      /* for the minigame; the tick takes the taps   */
 

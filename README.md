@@ -59,7 +59,7 @@ Each tab has its own things:
 | **[J] Job** | The job you hold: the backdoor, the intel, roll out, drop it. With no job, it is the phone, with a fixer who has one picked out |
 | **[M] Shop** | Shadow-Market, Sparky's Garage, Patch's Stall |
 | **[C] Crew** | You, the crew, the deck, the driver, and Slick-Rick's to hire |
-| **[P] Phone** | The fixers, the mercs and drivers you know, wait a day, quit |
+| **[P] Phone** | The fixers, the mercs and drivers you know, the scenes you have seen, wait a day, quit |
 
 The phone is where the game starts you and brings you back after a job.
 
@@ -495,6 +495,34 @@ Hire someone else and the old one goes into your phone.
 | Pads expenses | Bills you 150 after every job |
 | Nods off | Their head start is gone |
 | Lead foot | Their trace cover is gone |
+
+### Scenes
+
+The story stops now and then for a scene: a picture over most of the screen and
+what is said typed out under it. Enter, a click or the joystick's button shows
+the whole line and then goes on to the next; Esc skips to the end. So far there
+are four:
+
+| Scene | When |
+| :--- | :--- |
+| The Wire | A new game starts |
+| Booth Four | You ring Vex for the first time |
+| Two Glasses | You ring him once he trusts you, and his story opens |
+| The Route | You are home from Pier Zero Burn, the end of his story |
+
+The last one ends in a choice, and Esc does not get you out of it. **Let it go**
+and Vex takes 10% instead of 15% from then on. **Make him pay** and you get
+3000 nuyen now, and he is short with you on the phone for good. The choice
+is in the save. **Scenes** on the phone plays any of them again, the way it
+went.
+
+A saved game from before there were scenes picks them up where it is: if Vex's
+story is over, he has something to tell you when you next ring.
+
+The scripts are in `core/reels.c`, the player is `pc_shell/cutscene.c`, and the
+pictures are painted by `pc_shell/cut_art.c`, in the C64's sixteen colours. They
+are on Windows and in the browser, not on the C64 yet; a game saved there forgets
+which ones you have seen and what you chose.
 
 ### Your phone
 

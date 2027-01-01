@@ -362,3 +362,31 @@ void garage_draw(int x, int y, uint8_t chassis, uint8_t mods, unsigned clock,
     box(48, 34, 5, 2, C_YELLOW);
     box(50, 33, 1, 4, C_YELLOW);
 }
+
+#ifdef CAM_SCENES
+static void car_part(const Slab *s, int x, int y, int scale)
+{
+    int i, a, b, h;
+
+    for (; s->w; ++s) {
+        h = s->h * scale;
+        for (i = 0; i < h; ++i) {
+            a = h > scale ? s->left * scale * i / (h - 1) : 0;
+            b = h > scale ? s->right * scale * i / (h - 1) : 0;
+            gfx_rect(x + s->x * scale + a, y + s->y * scale + i,
+                     s->w * scale - a + b, 1, s->ink);
+        }
+    }
+}
+
+void garage_car(int x, int y, uint8_t chassis, int scale)
+{
+    const Look *l = &look[(chassis - 1) & 3];
+    int i;
+
+    car_part(l->slab, x, y, scale);
+    for (i = 0; i < l->wheels; ++i) {
+        car_part(WHEEL, x + l->wheel[i] * scale, y + 32 * scale, scale);
+    }
+}
+#endif

@@ -12,6 +12,9 @@
 #include "hub_ui.h"
 #include "portrait.h"
 #include "savefile.h"
+#ifdef MIS_ICONS
+#include "card.h"
+#endif
 
 /* One each for the parts, which can run side by side. */
 static char SAVE[40] = "build/test_hub.sav";
@@ -418,6 +421,25 @@ static int choose_quietly(const char *text)
     return 0;
 }
 
+/* Out of a scene that has come up, by letting him off if it asks. */
+static int keep_scenes;              /* this test wants to see them */
+
+static void skip_scene(void)
+{
+    int i;
+
+    for (i = 0; i < 9 && app.screen == SCR_SCENE; ++i) {
+        int k;
+
+        for (k = 0; k < CUT_GUARD; ++k) {
+            hub_ui_tick(&app);
+        }
+        key(app.scene.asking ? UI_OK : UI_BACK);
+    }
+    CHECK(app.screen != SCR_SCENE);
+    app.deaf = 0;
+}
+
 /* Move down to the row containing text and press OK. */
 static int choose(const char *text)
 {
@@ -426,6 +448,9 @@ static int choose(const char *text)
     for (i = 0; i < 40; ++i) {
         if (strstr(hub_ui_selected(&app), text)) {
             key(UI_OK);
+            if (!keep_scenes) {
+                skip_scene();
+            }
             return 1;
         }
         next_pick();
@@ -612,6 +637,10 @@ static void test_screens(void)
     CHECK(app.screen == SCR_PHONE && strcmp(app.log[HUB_LOG - 2],
                                             app.log[HUB_LOG - 1]));
     key(UI_OK);
+#ifdef CAM_SCENES
+    CHECK(app.screen == SCR_SCENE && app.scene.reel == REEL_VEX_MEET);
+    skip_scene();
+#endif
     CHECK(app.screen == SCR_FIXER);
     key(UI_BACK);
 
@@ -718,6 +747,7 @@ static void test_screens(void)
     CHECK(choose("JACK IN"));
     CHECK(app.screen == SCR_CREATE);
     key(UI_OK);
+    skip_scene();
     CHECK(app.screen == SCR_PHONE && !strcmp(app.c.netrunner.handle, "ZERO"));
 }
 
@@ -2545,6 +2575,260 @@ static void test_best_win(void)
     remove(SAVE_CFG);
 }
 
+#ifdef CAM_SCENES
+/* The scripts fit under their pictures whoever you are, and everybody in them
+ * says it in letters there are. */
+static void test_reels(void)
+{
+    static const char widest[] = "WWWWWWWWWW";
+    char line[REEL_LINES][REEL_COLS + 1];
+    static Campaign c, d;
+    static uint8_t buf[CAM_SAVE_MAX];
+    uint8_t shown[SHOT_COUNT];
+    const char *s;
+    int i, j, k, b;
+    uint16_t n;
+
+    memset(shown, 0, sizeof shown);
+    for (i = 0; i < REEL_COUNT; ++i) {
+        const Reel *r = &REELS[i];
+
+        CHECK(strlen(r->title) <= 14 && r->beats);
+        CHECK(!r->pick[0] == !r->then[0] && !r->pick[1] == !r->then[1]);
+        for (b = 0; b < 3; ++b) {
+            const Beat *beat = b ? r->then[b - 1] : r->beat;
+            int beats = b ? r->thens[b - 1] : r->beats;
+
+            for (j = 0; j < beats; ++j) {
+                k = cut_lines(&beat[j], widest, line);
+                CHECK(k > 0);
+                CHECK(beat[j].shot < SHOT_COUNT && beat[j].voice < SAY_COUNT);
+                shown[beat[j].shot] = 1;
+                for (s = beat[j].text; *s; ++s) {
+                    CHECK(*s >= ' ' && *s <= '_');
+                }
+            }
+            if (b && r->pick[b - 1]) {
+                CHECK(strlen(r->pick[b - 1]) <= 16);
+                CHECK(ui_tiny_wide(r->means[b - 1], 99) <= 140);
+            }
+        }
+    }
+    for (i = 0; i < SHOT_COUNT; ++i) {
+        CHECK(shown[i]);
+    }
+
+    /* When they come. */
+    fresh(&c);
+    CHECK(reel_on_call(&c, FIXER_VEX) == REEL_VEX_MEET);
+    CHECK(reel_on_call(&c, 1) == REEL_NONE && reel_on_call(&c, 2) == REEL_NONE);
+    CHECK(reel_known(&c, REEL_OPENING) && !reel_known(&c, REEL_VEX_MEET));
+    reel_seen(&c, REEL_VEX_MEET);
+    CHECK(reel_on_call(&c, FIXER_VEX) == REEL_NONE);
+    CHECK(reel_known(&c, REEL_VEX_MEET) && !reel_known(&c, REEL_VEX_TRUST));
+    c.trust[FIXER_VEX] = campaign_fixer_needs(FIXER_VEX);
+    CHECK(reel_on_call(&c, FIXER_VEX) == REEL_VEX_TRUST);
+    c.story_part = 1;                        /* not half way through it */
+    CHECK(reel_on_call(&c, FIXER_VEX) == REEL_NONE);
+    c.story_part = 0;
+    reel_seen(&c, REEL_VEX_TRUST);
+    CHECK(reel_on_call(&c, FIXER_VEX) == REEL_NONE);
+    reel_choose(&c, REEL_VEX_TRUTH, VOW_LET_GO);     /* not before he says */
+    CHECK(!c.vows && hub_cut(&c, FIXER_VEX) == 15);
+
+    /* A game from before there were any: nobody introduces himself twice, and
+     * a story that is over still has its ending. */
+    fresh(&c);
+    c.job.active = 1;
+    c.job.fixer = FIXER_VEX;
+    CHECK(reel_on_call(&c, FIXER_VEX) == REEL_NONE);
+    fresh(&c);
+    c.trust[FIXER_VEX] = 1;
+    CHECK(reel_on_call(&c, FIXER_VEX) == REEL_NONE);
+    c.story_done = 3;
+    CHECK(reel_on_call(&c, FIXER_VEX) == REEL_VEX_TRUTH);
+    CHECK(reel_on_arc(&c, 1) == REEL_VEX_TRUTH && reel_on_arc(&c, 2) ==
+          REEL_NONE);
+
+    /* What comes of each choice, and that it is kept. */
+    for (i = VOW_LET_GO; i <= VOW_PAID; ++i) {
+        uint32_t had;
+
+        fresh(&c);
+        c.story_done = 1;
+        had = c.nuyen;
+        reel_choose(&c, REEL_VEX_TRUTH, (uint8_t)i);
+        reel_choose(&c, REEL_VEX_TRUTH, (uint8_t)(3 - i));       /* too late */
+        CHECK(reel_chosen(&c, REEL_VEX_TRUTH) == i);
+        CHECK(hub_cut(&c, FIXER_VEX) == (i == VOW_LET_GO ? 10 : 15));
+        CHECK(hub_cut(&c, 1) == hub_fixer_cut(1) &&
+              hub_cut(&c, 2) == hub_fixer_cut(2));
+        CHECK(c.nuyen == had + (i == VOW_PAID ? CAM_VEX_PAYS : 0u));
+        CHECK(reel_on_call(&c, FIXER_VEX) == REEL_NONE &&
+              reel_on_arc(&c, 1) == REEL_NONE);
+        for (j = 0; j < TALK_WAYS; ++j) {
+            const char *const *t = reel_talk(&c, FIXER_VEX, (uint16_t)j);
+
+            CHECK(t && strlen(t[0]) <= 26 && strlen(t[1]) <= 26);
+        }
+        CHECK(!reel_talk(&c, 1, 0));
+        reel_seen(&c, REEL_VEX_TRUTH);
+        n = campaign_save(&c, buf, sizeof buf);
+        CHECK(n && campaign_load(&d, buf, n) == CAM_LOAD_OK);
+        CHECK(d.vows == c.vows && d.scenes == c.scenes && c.scenes);
+    }
+    c.story_done = 0;                        /* he has not told you yet */
+    n = campaign_save(&c, buf, sizeof buf);
+    CHECK(campaign_load(&d, buf, n) == CAM_LOAD_DAMAGED);
+    c.story_done = 1;
+    c.vows = 3;
+    n = campaign_save(&c, buf, sizeof buf);
+    CHECK(campaign_load(&d, buf, n) == CAM_LOAD_DAMAGED);
+}
+
+static void wait_ticks(int n)
+{
+    while (n-- > 0) {
+        hub_ui_tick(&app);
+    }
+}
+
+/* Through a scene as somebody would read it, as far as its end or a choice.
+ * Returns how many beats went by. */
+static int read_scene(void)
+{
+    int n = 0;
+
+    while (app.screen == SCR_SCENE && !app.scene.asking && n < 20) {
+        uint8_t beat = app.scene.beat;
+
+        CHECK(frame_differs_after(8));           /* it comes up, and types  */
+        key(UI_OK);                              /* all of it at once       */
+        CHECK(app.screen == SCR_SCENE && app.scene.beat == beat);
+        CHECK(frame_differs_after(61));          /* and something moves     */
+        key(UI_OK);
+        ++n;
+    }
+    return n;
+}
+
+static void test_scenes(void)
+{
+    static uint8_t was[SCREEN_H][SCREEN_W];
+    uint32_t had;
+    int i;
+
+    keep_scenes = 1;
+    remove(SAVE);
+    hub_ui_init(&app, SAVE, 21);
+    CHECK(choose("NEW GAME"));
+    CHECK(choose("JACK IN"));
+    CHECK(app.screen == SCR_SCENE && app.scene.reel == REEL_OPENING);
+    CHECK(app.has_save);                         /* quitting here is safe   */
+    press('j');                                  /* there are no tabs here  */
+    key(UI_LEFT);
+    key(UI_DEBUG_CASH);
+    CHECK(app.screen == SCR_SCENE && !app.scene.beat);
+    CHECK(read_scene() == REELS[REEL_OPENING].beats);
+    CHECK(app.screen == SCR_PHONE);
+
+    /* He introduces himself once, and it is skipped with one key. */
+    wait_ticks(20);
+    CHECK(choose("VEX"));
+    CHECK(app.screen == SCR_SCENE && app.scene.reel == REEL_VEX_MEET);
+    key(UI_BACK);
+    CHECK(app.screen == SCR_FIXER && saved_matches());
+    key(UI_BACK);
+    wait_ticks(20);
+    CHECK(choose("VEX") && app.screen == SCR_FIXER);
+    key(UI_BACK);
+
+    app.c.trust[FIXER_VEX] = campaign_fixer_needs(FIXER_VEX);
+    wait_ticks(20);
+    CHECK(choose("VEX"));
+    CHECK(app.screen == SCR_SCENE && app.scene.reel == REEL_VEX_TRUST);
+    CHECK(read_scene() == REELS[REEL_VEX_TRUST].beats);
+    CHECK(app.screen == SCR_FIXER);
+
+    /* His story over: home from the job, and he has something to say. No key
+     * gets out of answering, and a press too soon does not count. */
+    app.c.netrunner.level = CAM_LEVEL_MAX;
+    app.c.story_active = 1;
+    app.c.story_part = 2;
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        campaign_hire(&app.c, "KESTREL", 5);
+    }
+    wait_ticks(20);
+    CHECK(choose("3/3 "));
+    CHECK(choose("TAKE THE JOB"));
+    go_in();
+    app.mission.m.phase = MIS_WON;
+    for (i = 0; i < 9 && app.mission.view != MV_TALLY; ++i) {
+        frames(400);
+        if (choose_quietly("DEBRIEF")) {
+            key(UI_OK);
+        }
+    }
+    CHECK(app.mission.tally.act_done == 1 && app.c.story_done == 1);
+    for (i = 0; i < 9 && app.screen == SCR_MISSION; ++i) {
+        frames(60);
+        key(UI_OK);
+    }
+    CHECK(app.screen == SCR_SCENE && app.scene.reel == REEL_VEX_TRUTH);
+    key(UI_BACK);
+    CHECK(app.screen == SCR_SCENE && app.scene.asking);
+    had = app.c.nuyen;
+    key(UI_OK);
+    key(UI_BACK);
+    wait_ticks(CUT_GUARD);
+    key(UI_BACK);
+    CHECK(app.scene.asking && !app.c.vows);
+    memcpy(was, gfx_fb, sizeof was);
+    CHECK(!strcmp(hub_ui_selected(&app), "LET IT GO"));
+    hub_ui_click(&app, 160, 20);                 /* not on either */
+    CHECK(app.scene.asking);
+    hub_ui_hover(&app, 250, 170);
+    CHECK(!strcmp(hub_ui_selected(&app), "MAKE HIM PAY"));
+    hub_ui_draw(&app);
+    CHECK(memcmp(was, gfx_fb, sizeof was));
+    hub_ui_click(&app, 250, 170);
+    CHECK(CAM_VOW(&app.c, FIXER_VEX) == VOW_PAID &&
+          app.c.nuyen == had + CAM_VEX_PAYS && saved_matches());
+    CHECK(app.screen == SCR_SCENE && app.scene.branch == 2);
+    CHECK(read_scene() == REELS[REEL_VEX_TRUTH].thens[1]);
+    CHECK(app.screen == SCR_PHONE);
+
+    /* All four can be seen again, as they went, and that changes nothing. */
+    wait_ticks(20);
+    CHECK(choose("SCENES") && app.screen == SCR_REELS);
+    for (i = 0; i < REEL_COUNT; ++i) {
+        CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+        wait_ticks(20);
+        CHECK(choose(REELS[i].title));
+        CHECK(app.screen == SCR_SCENE && app.scene.reel == i);
+        CHECK(read_scene() == REELS[i].beats +
+                              (REELS[i].pick[0] ? REELS[i].thens[1] : 0));
+        CHECK(app.screen == SCR_REELS);
+    }
+    CHECK(app.c.nuyen == had + CAM_VEX_PAYS);
+    key(UI_BACK);
+    CHECK(app.screen == SCR_PHONE);
+
+    /* Gone before he was answered: he asks when you ring. */
+    app.c.vows = 0;
+    wait_ticks(20);
+    app.cursor[SCR_PHONE] = 0;
+    CHECK(choose("VEX"));
+    CHECK(app.screen == SCR_SCENE && app.scene.reel == REEL_VEX_TRUTH);
+    keep_scenes = 0;
+    skip_scene();
+    CHECK(app.screen == SCR_FIXER && hub_cut(&app.c, FIXER_VEX) == 10);
+    CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
+    remove(SAVE);
+    remove(SAVE_CFG);
+}
+#endif
+
 /* Late in the game a driver has two perks and up to two flaws. The bar has
  * room for whoever turns up, and names both perks on the row. */
 static void test_bar_drivers(void)
@@ -3718,6 +4002,9 @@ int main(int argc, char **argv)
         test_bar_drivers,
         test_recovery,
         test_best_win,
+#ifdef CAM_SCENES
+        test_reels, test_scenes,
+#endif
         test_cyber_pages,
         test_options,
         test_pad,

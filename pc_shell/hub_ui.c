@@ -317,7 +317,7 @@ HUB_OWN int same_job(const Campaign *c, const Offer *o)
 static void money_info(const Campaign *c, const Offer *o)
 {
     uint32_t pay = hub_pay(c, o->sec);
-    unsigned fixer = hub_fixer_cut(o->fixer);
+    unsigned fixer = hub_cut(c, o->fixer);
     unsigned crew = campaign_payroll_pct(c);
     unsigned driver = campaign_driver_cut(c);
     uint32_t bill = campaign_driver_has(c, DRV_EXPENSES) ? DRV_EXPENSE : 0;
@@ -746,6 +746,9 @@ static void build_phone(HubApp *app, int selected)
     }
     add(A_GO, SCR_CALLS, C_WHITE, "MERCS YOU KNOW %u", campaign_contacts(c));
     add(A_GO, SCR_WHEELS, C_WHITE, "DRIVERS YOU KNOW %u", campaign_drivers(c));
+#ifdef CAM_SCENES
+    add(A_GO, SCR_REELS, C_WHITE, "SCENES");
+#endif
     add(A_SLEEP, 0, C_WHITE, "WAIT A DAY");
     add(A_TITLE, 0, C_LBLUE, "SAVE AND QUIT");
 
@@ -754,6 +757,12 @@ static void build_phone(HubApp *app, int selected)
         info(C_WHITE, "%s", fixer_what[f]);
     }
 #ifdef MIS_ICONS
+#ifdef CAM_SCENES
+    if (menu.row[selected].act == A_GO &&
+        menu.row[selected].arg == SCR_REELS) {
+        info(C_WHITE, "WATCH WHAT YOU HAVE SEEN AGAIN.");
+    } else
+#endif
     if (menu.row[selected].act == A_GO) {
         info(C_WHITE, menu.row[selected].arg == SCR_CALLS
              ? "ANYONE WHO HAS WORKED FOR YOU." : "WHO HAS DRIVEN FOR YOU.");
@@ -773,6 +782,30 @@ static void build_phone(HubApp *app, int selected)
 /* The job being looked at, by whichever of the next two pages is up. */
 static MissionDef plan;
 
+#ifdef CAM_SCENES
+static void build_reels(HubApp *app, int selected)
+{
+    int i;
+
+    set_title("SCENES");
+    for (i = 0; i < REEL_COUNT; ++i) {
+        if (reel_known(&app->c, (uint8_t)i)) {
+            add(A_REEL, i, C_WHITE, "%s", REELS[i].title);
+        }
+    }
+    BACK();
+    if (menu.row[selected].act == A_REEL) {
+        const Reel *r = &REELS[menu.row[selected].arg];
+        uint8_t was = reel_chosen(&app->c, menu.row[selected].arg);
+
+        info(C_WHITE, "%s", r->about);
+        if (was) {
+            info(C_YELLOW, "YOU CHOSE: %s.", r->pick[was - 1]);
+        }
+    }
+}
+#endif
+
 static void build_fixer(HubApp *app, int selected)
 {
     const Campaign *c = &app->c;
@@ -785,9 +818,15 @@ static void build_fixer(HubApp *app, int selected)
     Offer o;
     int i;
 
+#ifdef CAM_SCENES
+    if (reel_talk(c, f, c->day)) {
+        talk = reel_talk(c, f, c->day);
+    }
+#endif
+
     set_title(hub_fixer_name(f));
     /* Beside the face: the terms, and where you stand. */
-    TEXT(C_MGREY, "     TAKES %u%% OF THE PAY.", hub_fixer_cut(f));
+    TEXT(C_MGREY, "     TAKES %u%% OF THE PAY.", hub_cut(c, f));
     TEXT(C_MGREY, "     %s", fixer_what[f]);
     if (!answers) {
         TEXT(C_LRED, "     ANSWERS AT LEVEL %u.", campaign_fixer_level(f));
@@ -2448,6 +2487,9 @@ static void build(HubApp *app)
 #ifdef MIS_ICONS
         case SCR_REPLACE:  build_replace(app, sel); break;
 #endif
+#ifdef CAM_SCENES
+        case SCR_REELS:    build_reels(app, sel); break;
+#endif
         default:           build_pick(app); break;
         }
         if (sel >= menu.n) {
@@ -2643,6 +2685,9 @@ static int framed(int screen)
 {
     return screen != SCR_TITLE && screen != SCR_CREATE &&
            screen != SCR_OPTIONS && screen != SCR_MISSION
+#ifdef CAM_SCENES
+           && screen != SCR_SCENE
+#endif
 #ifndef MIS_ICONS
            && !training_page(screen)
 #endif
@@ -2704,6 +2749,9 @@ static void back(HubApp *app)
 #endif
         { SCR_PAYLOAD, SCR_PREP },
         { SCR_CALLS, SCR_PHONE }, { SCR_WHEELS, SCR_PHONE },
+#ifdef CAM_SCENES
+        { SCR_REELS, SCR_PHONE },
+#endif
         { SCR_MISSION, SCR_MISSION }
     };
     uint8_t i;
@@ -2734,6 +2782,48 @@ static void back(HubApp *app)
         }
     }
 }
+
+#ifdef CAM_SCENES
+/* --- scenes --------------------------------------------------------------- */
+
+/* Play one, if there is one, and then come back to this screen. */
+static void play(HubApp *app, uint8_t reel)
+{
+    if (reel == REEL_NONE) {
+        return;
+    }
+    cut_start(&app->scene, reel, app->c.netrunner.handle,
+              reel_chosen(&app->c, reel));
+    app->scene_to = app->screen;
+    app->screen = SCR_SCENE;
+    app->panel = 0;
+}
+
+/* After a key or a click: what you chose, and then whether it is over. */
+static void after_scene(HubApp *app, uint8_t pick)
+{
+    Campaign *c = &app->c;
+
+    if (pick) {                      /* kept at once: there is no going back */
+        reel_choose(c, app->scene.reel, pick);
+        if (pick == VOW_PAID) {
+            say(app, "VEX PAID YOU " YEN "%u.", CAM_VEX_PAYS);
+        } else {
+            say(app, "VEX TAKES %u%% FROM NOW ON.", hub_cut(c, FIXER_VEX));
+        }
+        reel_seen(c, app->scene.reel);
+        save(app);
+    }
+    if (app->scene.done) {
+        app->screen = app->scene_to;
+        app->deaf = 12;                      /* that press was for the scene */
+        if (app->screen != SCR_REELS) {
+            reel_seen(c, app->scene.reel);
+            save(app);
+        }
+    }
+}
+#endif
 
 /* --- training ------------------------------------------------------------- */
 
@@ -2835,6 +2925,9 @@ static void start_game(HubApp *app)
     say(app, TAB("[C] HIRE A CREW. THEN RING A FIXER.",
                  "HIRE A CREW, THEN RING A FIXER."));
     save(app);
+#ifdef CAM_SCENES
+    play(app, REEL_OPENING);
+#endif
 }
 
 static void load_game(HubApp *app)
@@ -3015,6 +3108,12 @@ static void activate(HubApp *app, const Row *r)
     case A_FIXER:
         app->fixer = r->arg;
         go(app, SCR_FIXER);
+#ifdef CAM_SCENES
+        play(app, reel_on_call(c, app->fixer));
+        break;
+    case A_REEL:
+        play(app, r->arg);
+#endif
         break;
     case A_OFFER:
         if (row_offer(c, r->arg, &app->offer)) {
@@ -3307,6 +3406,9 @@ HUB_OWN int tab_of(int screen)
         return 2;
     case SCR_PHONE: case SCR_FIXER: case SCR_BRIEF: case SCR_CALLS:
     case SCR_WHEELS:
+#ifdef CAM_SCENES
+    case SCR_REELS:
+#endif
         return 3;
     default:
         return -1;
@@ -3407,7 +3509,7 @@ static void debug_win(HubApp *app)
         return;
     }
     pay = hub_pay(c, c->job.sec);
-    share = pay - pay * hub_fixer_cut(c->job.fixer) / 100 -
+    share = pay - pay * hub_cut(c, c->job.fixer) / 100 -
             pay * campaign_payroll_pct(c) / 100;
     c->nuyen += share;
     campaign_contract_won(c, c->job.sec);
@@ -3491,6 +3593,11 @@ static void after_mission(HubApp *app, uint8_t view_before)
         app->screen = SCR_PHONE;
         app->cursor[SCR_PHONE] = 0;
         app->scroll = 0;
+#ifdef CAM_SCENES
+        if (t->act_done) {
+            play(app, reel_on_arc(&app->c, t->act_done));
+        }
+#endif
     }
 }
 
@@ -3564,6 +3671,15 @@ void hub_ui_key(HubApp *app, int key, char ch)
         after_mission(app, before);
         return;
     }
+#ifdef CAM_SCENES
+    if (app->screen == SCR_SCENE) {
+        if (key == UI_CHAR && ch == ' ') {
+            key = UI_OK;
+        }
+        after_scene(app, cut_key(&app->scene, key));
+        return;
+    }
+#endif
 
     if (app->deaf && key == UI_OK) {
         return;
@@ -3723,6 +3839,12 @@ void hub_ui_hover(HubApp *app, int x, int y)
 {
     int i;
 
+#ifdef CAM_SCENES
+    if (app->screen == SCR_SCENE) {
+        cut_hover(&app->scene, x, y);
+        return;
+    }
+#endif
 #ifdef MIS_ICONS                 /* the card is about what is under it */
     if (framed(app->screen)) {
         build(app);
@@ -3761,6 +3883,11 @@ void hub_ui_tick(HubApp *app)
             after_mission(app, before);
         }
     }
+#ifdef CAM_SCENES
+    if (app->screen == SCR_SCENE) {
+        cut_tick(&app->scene);
+    }
+#endif
     app->pad_tapped = 0;
 }
 
@@ -3888,6 +4015,12 @@ void hub_ui_click(HubApp *app, int x, int y)
         after_mission(app, before);
         return;
     }
+#ifdef CAM_SCENES
+    if (app->screen == SCR_SCENE) {
+        after_scene(app, cut_click(&app->scene, x, y));
+        return;
+    }
+#endif
     app->panel = 0;
 #ifdef MIS_ICONS
     if (framed(app->screen)) {
@@ -3934,6 +4067,11 @@ void hub_ui_click(HubApp *app, int x, int y)
 
 uint8_t hub_ui_clipped(HubApp *app)
 {
+#ifdef CAM_SCENES
+    if (app->screen == SCR_SCENE) {
+        return 0;
+    }
+#endif
     build(app);
 #ifdef MIS_ICONS                             /* found out by drawing it */
     if (framed(app->screen)) {
@@ -3962,6 +4100,11 @@ uint8_t hub_ui_mixed(HubApp *app)
 {
     int i;
 
+#ifdef CAM_SCENES
+    if (app->screen == SCR_SCENE) {
+        return 0;
+    }
+#endif
     build(app);
 #ifdef MIS_ICONS
     if (framed(app->screen)) {
@@ -3978,6 +4121,11 @@ uint8_t hub_ui_mixed(HubApp *app)
 
 uint8_t hub_ui_all_visible(HubApp *app)
 {
+#ifdef CAM_SCENES
+    if (app->screen == SCR_SCENE) {
+        return 1;
+    }
+#endif
     build(app);
 #ifdef MIS_ICONS
     if (framed(app->screen)) {
@@ -3993,6 +4141,13 @@ const char *hub_ui_selected(HubApp *app)
     if (app->screen == SCR_MISSION) {
         return mission_ui_selected(&app->mission, &app->c);
     }
+#ifdef CAM_SCENES
+    if (app->screen == SCR_SCENE) {
+        const char *pick = REELS[app->scene.reel].pick[app->scene.at];
+
+        return app->scene.asking ? pick : "";
+    }
+#endif
     build(app);
     return menu.row[app->cursor[app->screen]].text;
 }
@@ -4040,6 +4195,9 @@ static int place_icon(int screen)
     case SCR_RUNNER:   return IC_DECK;
 #ifdef MIS_ICONS
     case SCR_REPLACE:  return IC_LOOP;
+#endif
+#ifdef CAM_SCENES
+    case SCR_REELS:    return IC_PLAY;
 #endif
     default:           return IC_CONSOLE;
     }
@@ -4100,6 +4258,9 @@ HUB_OWN int row_icon(const HubApp *app, const Row *r)
     case A_AUTORUN:   return r->arg ? IC_PLAY : IC_RUNNER;
     case A_PROGRAM:   return IC_BOLT;
     case A_TRACK:     return IC_NOTE;
+#ifdef CAM_SCENES
+    case A_REEL:      return IC_PLAY;
+#endif
     case A_RECRUIT:
     case A_MERC:      return IC_RUNNER;
     default:          return IC_DECK;
@@ -4393,6 +4554,13 @@ void hub_ui_draw(HubApp *app)
         mission_ui_draw(&app->mission, &app->c);
         return;
     }
+#ifdef CAM_SCENES
+    if (app->screen == SCR_SCENE) {
+        gfx_layout(LY_NONE);
+        cut_draw(&app->scene, app->tick);
+        return;
+    }
+#endif
     gfx_layout(app->screen == SCR_TITLE ? LY_TITLE
                : framed(app->screen) ? LY_FRAME : LY_PLAIN);
     /* All that a menu can show, which is everything but the clock. */

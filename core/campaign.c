@@ -1099,6 +1099,13 @@ uint8_t campaign_story_unlocked(const Campaign *c)
     return (uint8_t)(arc + 1);
 }
 
+#ifdef CAM_SCENES
+uint8_t campaign_favor(const Campaign *c, uint8_t fixer)
+{
+    return !fixer && CAM_VOW(c, fixer) == VOW_LET_GO ? CAM_VEX_FAVOR : 0;
+}
+#endif
+
 uint8_t campaign_story_begin(Campaign *c)
 {
     if (!campaign_story_unlocked(c)) {
@@ -1148,7 +1155,7 @@ static uint8_t io_loading;
 static uint8_t io_version;             /* of the save being read or made  */
 static Campaign io_campaign;           /* a save is built or checked here */
 static uint8_t io_wheel;               /* the driver, before version 5    */
-static uint8_t io_mishap;              /* and their trouble; unused       */
+static uint8_t io_mishap;              /* and their trouble               */
 
 static void io_u8(uint8_t *v)
 {
@@ -1237,8 +1244,22 @@ static void walk(Campaign *c)
 
     io_u8(&c->vehicle.chassis);
     io_u8(&c->vehicle.mods);
+#ifdef CAM_SCENES
+    /* Since then the two were spare, and zero. A C64 that loads and saves a
+     * game still leaves them so, and the scenes come round again. */
+    if (!io_loading) {
+        io_wheel = c->scenes;
+        io_mishap = c->vows;
+    }
+#endif
     io_u8(&io_wheel);
     io_u8(&io_mishap);
+#ifdef CAM_SCENES
+    if (io_loading && io_version >= 5) {
+        c->scenes = io_wheel;
+        c->vows = io_mishap;
+    }
+#endif
 
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         m = &c->squad[i];
@@ -1445,6 +1466,16 @@ static uint8_t sane(const Campaign *c)
                            c->job.sec > 10))) {
         return 0;
     }
+#ifdef CAM_SCENES
+    if (c->scenes >= 1u << 2 * CAM_BROKERS || c->vows >= 1u << 2 * CAM_BROKERS) {
+        return 0;
+    }
+    for (i = 0; i < CAM_BROKERS; ++i) {      /* nobody confesses early */
+        if (CAM_VOW(c, i) > VOW_PAID || (CAM_VOW(c, i) && c->story_done <= i)) {
+            return 0;
+        }
+    }
+#endif
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         m = &c->squad[i];
         if (m->level > CAM_LEVEL_MAX || !terminated(m->name)) {

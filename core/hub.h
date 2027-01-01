@@ -38,6 +38,8 @@ typedef struct {
 
 const char *hub_fixer_name(uint8_t fixer);
 uint8_t hub_fixer_cut(uint8_t fixer);           /* percent                  */
+/* And what they take from you, in particular. */
+#define hub_cut(c, f) ((uint8_t)(hub_fixer_cut(f) - campaign_favor(c, f)))
 /* Districts open (1..4): one to start, one more after the first story
  * mission, after Vex's story and after Mama Zera's. */
 uint8_t hub_districts(const Campaign *c);

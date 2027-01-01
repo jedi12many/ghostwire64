@@ -248,6 +248,17 @@ void tiles_lay(HubApp *app, const Menu *m)
             put(i, L_FIXER, AT_X(i, 3, 70), TOP + DEADDROP_TALL + GAP,
                 AT_W(i, 3, 68), AT(45, 47));
         }
+#ifdef CAM_SCENES
+        {                                    /* as wide as their words need */
+            static const uint8_t wide[5] = { 35, 40, 35, 46, 48 };
+            int x = PANE_X;
+
+            for (i = HUB_FIXERS, j = 0; i < m->n && j < 5; ++i, ++j) {
+                put(i, L_BIG, x, 136, wide[j], 31);
+                x += wide[j] + 1;
+            }
+        }
+#endif
         row_of_rest(m, L_BIG, 136, 31);
         break;
     case SCR_FIXER:
@@ -346,6 +357,11 @@ void tiles_lay(HubApp *app, const Menu *m)
     case SCR_CALLS:
         grid(app, m, L_PERSON, TOP, 4, PERSON_H, A_CALL, 0, 0);
         break;
+#ifdef CAM_SCENES
+    case SCR_REELS:
+        grid(app, m, L_BIG, TOP, 2, 38, A_REEL, 0, 0);
+        break;
+#endif
     case SCR_REPLACE:
         grid(app, m, L_PERSON, TOP, 4, PERSON_H, A_STEP_IN, 0, 0);
         break;
@@ -838,6 +854,9 @@ static const char *place_name(const HubApp *app, int screen)
     case SCR_CALLS:   return "MERCS";
     case SCR_REPLACE: return "REPLACE";
     case SCR_WHEELS:  return "DRIVERS";
+#ifdef CAM_SCENES
+    case SCR_REELS:   return "SCENES";
+#endif
     case SCR_DRIVER:  return app->c.driver.name;
     case SCR_RUNNER:  return app->c.netrunner.handle;
     case SCR_RICK:    return app->screen == SCR_DRIVER ? "ANOTHER" : "HIRE";
@@ -872,6 +891,9 @@ static const char *word_for(const HubApp *app, const Row *r)
     case A_ROLL:       return "ROLL OUT";
     case A_DECK:       return "DECK";
     case A_TRACK:      return r->text;
+#ifdef CAM_SCENES
+    case A_REEL:       return r->text;
+#endif
 #ifdef CAM_POCKETS
     case A_CATEGORY:   return r->arg == GEAR_POCKET ? "POCKETS" : "GUNS";
 #else
@@ -2080,7 +2102,7 @@ static void draw_split(const Campaign *c, const Offer *o, int y)
     static const char *const who[4] = { "YOU", "FIXER", "CREW", "DRIVER" };
     static const uint8_t shade[4] = { C_YELLOW, C_ORANGE, C_LGREEN, C_LBLUE };
 
-    part[1] = hub_fixer_cut(o->fixer);
+    part[1] = hub_cut(c, o->fixer);
     part[2] = campaign_payroll_pct(c);
     part[3] = campaign_driver_cut(c);
     part[0] = 100 - part[1] - part[2] - part[3];
@@ -2556,7 +2578,7 @@ static void card_job(const HubApp *app, const Offer *o)
     const Campaign *c = &app->c;
     static MissionDef def;
     uint32_t pay = hub_pay(c, o->sec), keep;
-    unsigned took = hub_fixer_cut(o->fixer);
+    unsigned took = hub_cut(c, o->fixer);
     int y = card_name(CARD_Y + AT(4, 0), C_YELLOW, corp_name[o->corp]), color;
     char buf[COLS + 1];
 
@@ -2614,7 +2636,7 @@ static void card_who(const HubApp *app, const Menu *m, const Row *r,
     ui_name(SIDE_X, y + AT(1, 0), SIDE_W, C_WHITE, name);
     if (r->act == A_FIXER) {
         ui_tiny(SIDE_X, y + AT(12, 9), C_CYAN, "TAKES %u%%",
-                hub_fixer_cut(r->arg));
+                hub_cut(c, r->arg));
         ui_tiny(SIDE_X, y + AT(20, 17), C_LGREY, "TRUST");
         ui_pips(SIDE_X, y + AT(27, 25), c->trust[r->arg],
                 campaign_fixer_needs(r->arg), 7, C_LGREEN);
