@@ -33,7 +33,7 @@ main { max-width: 44rem; margin: 0 auto; padding: 2.5rem 1.25rem 4rem; }
 h1 { color: #fff; font-size: 1.5rem; margin: 0 0 .5rem; }
 h2 { color: var(--cyan); font-size: 1.05rem; margin: 2rem 0 .5rem; }
 p { margin: .5rem 0; }
-ol { padding-left: 1.5rem; margin: .5rem 0; }
+ol, ul { padding-left: 1.5rem; margin: .5rem 0; }
 li { margin: .35rem 0; }
 table { border-collapse: collapse; width: 100%; }
 td { padding: .35rem 1rem .35rem 0; border-bottom: 1px solid #25253a; vertical-align: top; }
@@ -80,18 +80,32 @@ td:first-child { white-space: nowrap; color: var(--yellow); }
     <li>Press <kbd>P</kbd>, ring <b>Vex</b>, and take a job. <b>SEC</b> is how well guarded it is: start with 1 or 2. Orange jobs are risky for your crew, red ones too hard.</li>
     <li>Plant the backdoor. This is <b>Backdoor Dash</b>: hold up to jump and thrust, and stay out of the pits. The further you get, the more you learn about the job.</li>
     <li>Read the intel, then <b>Roll out</b>. Each room starts paused. Pick a target, then run the clock and watch. Or press <kbd>O</kbd> to give the crew their orders yourself, turn by turn: move, shoot, throw.</li>
-    <li>Harder jobs can have a <b>Sys-Op</b> in the last room, and you fight them yourself, best of three. Win and the crew still has to clear the room. Lose and the job is over. The job page gives you the odds: a better deck helps.</li>
+    <li>Spend the pay under <b>Shop</b>, hand out the gear under <b>Crew</b>, and ring for the next job.</li>
   </ol>
 
   <p>To try <b>Backdoor Dash</b> or a fight with a Sys-Op first, pick <b>Training</b> on the title screen. Nothing there counts.</p>
 
+  <h2>Sys-Ops</h2>
+  <p>Some of the harder jobs have a <b>Sys-Op</b> in the last room. You are both there as ghosts: guns can't touch you, but you can hurt each other.</p>
+  <ul>
+    <li>The clock stops for your ghost's turn. Do one thing with it: hack something in the room, or attack the Sys-Op.</li>
+    <li>Take their signal to nothing and the system is yours. The crew still has to clear the room.</li>
+    <li>Lose yours and you are locked out for the rest of the room, more guards come in, and the job pays half. The crew fights on, and can still win it.</li>
+    <li>A <b>duel</b> is one round of a fight you play yourself. You never have to: a Sys-Op takes any duel you ask for, and turning down theirs costs a little signal.</li>
+    <li>They sit in an armored <b>pod</b>. Shots that get through it hurt their signal too.</li>
+    <li>Each has a trick of their own: gas, drones, shields or lights. The backdoor can tell you which, and the shop stars what helps.</li>
+  </ul>
+
+  <h2>What the crew carries</h2>
+  <p>Each merc carries 5, a Heavy 6. Armor weighs its own number, and what is left is room for up to two pieces of <b>pocket gear</b>, such as a mask against gas. Heavy armor or special gear: you choose. Now and then a beaten Sys-Op or a safe has a <b>prototype</b>, which does two jobs for the weight of one.</p>
+
   <h2>Controls</h2>
   <table>
-    <tr><td>Arrows or W A S D</td><td>Move, change a setting; in the dash: jump, slam, slip, dash; in a fight: move, jump, crouch, and hold away to guard</td></tr>
+    <tr><td>Arrows or W A S D</td><td>Move, change a setting; in the dash: jump, slam, slip, dash; in a duel: move, jump, crouch, and hold away to guard</td></tr>
     <tr><td>Enter</td><td>Pick</td></tr>
     <tr><td>Esc</td><td>Back</td></tr>
-    <tr><td>Space or F</td><td>Fire, in the dash; punch, in a fight</td></tr>
-    <tr><td>R</td><td>In a fight: let AUTORUN.SH do it, or take over again</td></tr>
+    <tr><td>Space or F</td><td>Fire, in the dash; punch, in a duel</td></tr>
+    <tr><td>R</td><td>In a duel: let AUTORUN.SH do it, or take over again</td></tr>
     <tr><td>O</td><td>On a job: run the crew yourself, or put them back on auto</td></tr>
     <tr><td>Tab, or J M C P</td><td>Job, Shop, Crew and Phone</td></tr>
     <tr><td>F9 and F10</td><td>Quieter and louder; the volume is under Options too</td></tr>
