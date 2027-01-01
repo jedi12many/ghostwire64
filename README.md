@@ -44,7 +44,9 @@ on a map of the city, gear as what it looks like, a job as its rooms in a row. L
 and Right go through them one by one, Up and Down to what is above or below, and Up
 from the top row goes on to the tabs. The card on the right is about whatever you
 are on: what it is, what it does, and what would change for whom. Under it is the
-log, and along the foot are the crew with their health. A frame lit in yellow is
+log, and along the foot are the crew with their health. The top line has who your
+**job** is against, or NONE, and by it what you carry: frags, EMPs, repair kits and
+the crate, which is how much is in your stash (red when it is full). A frame lit in yellow is
 where you are, a blue panel is something to read, and warnings are red or orange
 tags.
 
@@ -54,7 +56,7 @@ Each tab has its own things:
 
 | Tab | What is on it |
 | :--- | :--- |
-| **[J] Job** | The job you hold: the backdoor, the intel, roll out, drop it |
+| **[J] Job** | The job you hold: the backdoor, the intel, roll out, drop it. With no job, it is the phone, with a fixer who has one picked out |
 | **[M] Shop** | Shadow-Market, Sparky's Garage, Patch's Stall |
 | **[C] Crew** | You, the crew, the deck, the driver, and Slick-Rick's to hire |
 | **[P] Phone** | The fixers, the mercs and drivers you know, wait a day, quit |

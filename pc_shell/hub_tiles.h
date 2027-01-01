@@ -111,7 +111,7 @@ typedef struct {
 
 /* --- from hub_ui.c -------------------------------------------------------- */
 
-extern const char *corp_name[], *fixer_face[], *district_name[];
+extern const char *corp_name[], *short_corp[], *fixer_face[], *district_name[];
 extern const char *objective_name[], *cond_name[], *item_what[], *spec_what[];
 extern const int gear_ram[], gear_prog[], gear_dmg[], gear_pierce[];
 int cond_color(uint8_t gear);

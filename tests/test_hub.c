@@ -585,11 +585,16 @@ static void test_screens(void)
     hub_ui_draw(&app);
     key(UI_BACK);
     CHECK(app.screen == SCR_PHONE);
-    press('j');                                  /* no job to show yet */
-    CHECK(app.screen == SCR_PREP && !choose_quietly("PLANT"));
-    CHECK(strstr(hub_ui_selected(&app), "BACK"));
+    press('m');
+    press('j');                                  /* no job to show: ring Vex */
+    CHECK(app.screen == SCR_PHONE && strstr(hub_ui_selected(&app), "VEX"));
+    CHECK(!strcmp(app.log[HUB_LOG - 1], "NO JOB. CALL A FIXER."));
+    press('j');                                  /* and it is said once */
+    CHECK(app.screen == SCR_PHONE && strcmp(app.log[HUB_LOG - 2],
+                                            app.log[HUB_LOG - 1]));
     key(UI_OK);
-    CHECK(app.screen == SCR_PHONE);
+    CHECK(app.screen == SCR_FIXER);
+    key(UI_BACK);
 
     press('c');
     CHECK(choose("SLICK-RICK"));
@@ -634,7 +639,11 @@ static void test_screens(void)
     CHECK(app.c.cred >= 20 && app.c.trust[0] == 3 &&
           app.c.netrunner.level >= 2);
 
-    /* Story: Vex's shows up, is taken and advances. */
+    /* Story: Vex's shows up, is taken and advances. With no job on, the JOB
+     * tab is the way to whoever has one, and a story comes first. */
+    press('c');
+    press('j');
+    CHECK(app.screen == SCR_PHONE && strstr(hub_ui_selected(&app), "*STORY"));
     CHECK(choose("*STORY"));
     CHECK(app.screen == SCR_FIXER);
     CHECK(choose("1/3 "));
@@ -1914,14 +1923,23 @@ static void test_pad(void)
     CHECK(choose("JACK IN"));
     CHECK(app.screen == SCR_PHONE && !strcmp(app.c.netrunner.handle, "SECTOR7"));
 
-    key(UI_NEXT_TAB);
-    CHECK(app.screen == SCR_PREP);
-    key(UI_NEXT_TAB);
-    CHECK(app.screen == SCR_SHOPS);
-    key(UI_NEXT_TAB);
-    CHECK(app.screen == SCR_CREW);
-    key(UI_NEXT_TAB);
-    CHECK(app.screen == SCR_PHONE);
+    for (i = 0; i < 2; ++i) {                 /* no job, so no tab for it */
+        app.c.job.active = (uint8_t)i;
+        key(UI_NEXT_TAB);
+        if (i) {
+            CHECK(app.screen == SCR_PREP);
+            key(UI_NEXT_TAB);
+        }
+        CHECK(app.screen == SCR_SHOPS);
+        key(UI_PREV_TAB);
+        CHECK(app.screen == (i ? SCR_PREP : SCR_PHONE));
+        key(UI_NEXT_TAB);
+        key(UI_NEXT_TAB);
+        CHECK(app.screen == SCR_CREW);
+        key(UI_NEXT_TAB);
+        CHECK(app.screen == SCR_PHONE);
+    }
+    app.c.job.active = 0;
     key(UI_PREV_TAB);
     CHECK(app.screen == SCR_CREW);
     CHECK(choose("BACK"));
@@ -2761,9 +2779,12 @@ static void test_frame(void)
     {
         static const int to[4] = { SCR_PREP, SCR_SHOPS, SCR_CREW, SCR_PHONE };
 
-        for (i = 0; i < 4; ++i) {
-            hub_ui_click(&app, PANE_X + 26 + i * 52, PANE_Y + 6);
-            CHECK(app.screen == to[i]);
+        for (kind = 0; kind < 2; ++kind) {   /* without a job, and with one */
+            app.c.job.active = (uint8_t)kind;
+            for (i = 0; i < 4; ++i) {
+                hub_ui_click(&app, PANE_X + 26 + i * 52, PANE_Y + 6);
+                CHECK(app.screen == (i || kind ? to[i] : SCR_PHONE));
+            }
         }
     }
     hub_ui_key(&app, UI_CHAR, 'j');

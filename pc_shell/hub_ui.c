@@ -37,8 +37,8 @@ HUB_OWN const char *cond_name[3] = { "MINT", "FAIR", "JUNK" };
 HUB_OWN const char *corp_name[CORP_COUNT] = {
     "KUROGANE", "AETHER-SYNTH", "VANGUARD", "OMNI-BANK"
 };
-/* For a fixer's columns. */
-static const char *short_corp[CORP_COUNT] = {
+/* For a fixer's columns, and the top of the screen. */
+HUB_OWN const char *short_corp[CORP_COUNT] = {
     "KUROGANE", "AETHER", "VANGUARD", "OMNIBANK"
 };
 static const char *fixer_what[HUB_FIXERS] = {
@@ -943,14 +943,7 @@ static void build_prep(HubApp *app)
     char buf[COLS + 1];
     int color;
 
-    set_title(c->job.active ? "MISSION PREP" : "NO JOB");
-    if (!c->job.active) {
-        TEXT(C_MGREY, "NOTHING ON THE BOOKS.");
-        TEXT(C_MGREY, "RING A FIXER: [P] PHONE.");
-        BLANK();
-        BACK();
-        return;
-    }
+    set_title("MISSION PREP");
     TEXT(C_WHITE, "%s  SEC %u", corp_name[c->job.corp], c->job.sec);
     if (c->job.story) {
         TEXT(C_YELLOW, "%s",
@@ -3106,11 +3099,31 @@ HUB_OWN int tab_of(int screen)
     }
 }
 
+/* There is no job to show: the phone, and somebody on it who has one. */
+static void find_job(HubApp *app)
+{
+    static const char hint[] = "NO JOB. CALL A FIXER.";
+    int f, story, who = -1;
+
+    go(app, SCR_PHONE);
+    for (f = 0; f < HUB_FIXERS; ++f) {
+        if (fixer_jobs(&app->c, f, &story) && (who < 0 || story)) {
+            who = f;
+        }
+    }
+    app->cursor[SCR_PHONE] = (uint8_t)(who < 0 ? 0 : who);
+    if (strcmp(app->log[HUB_LOG - 1], hint)) {
+        say(app, "%s", hint);
+    }
+}
+
 static void open_tab(HubApp *app, int tab)
 {
     app->panel = 0;
     if (training_page(app->screen)) {
         go(app, SCR_TRAIN + tab);
+    } else if (tab_screen[tab] == SCR_PREP && !app->c.job.active) {
+        find_job(app);
     } else if (tab_screen[tab] == SCR_PHONE) {
         back_to(app, SCR_PHONE);         /* where you left it */
     } else {
@@ -3408,7 +3421,12 @@ void hub_ui_key(HubApp *app, int key, char ch)
 
             step = tab_count(app->screen);
             tab = tab < 0 ? step - 1 : tab;
-            open_tab(app, (tab + (key == UI_PREV_TAB ? step - 1 : 1)) % step);
+            sel = key == UI_PREV_TAB ? step - 1 : 1;
+            tab = (tab + sel) % step;
+            if (!tab && step == HUD_TABS && !app->c.job.active) {
+                tab = (tab + sel) % step;    /* that one is the phone too */
+            }
+            open_tab(app, tab);
         }
         break;
     case UI_OK:

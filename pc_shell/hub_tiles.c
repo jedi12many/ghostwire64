@@ -1844,16 +1844,6 @@ static void page_prep(const HubApp *app, const Menu *m)
     const Site *s;
     int i;
 
-    if (!c->job.active) {
-#ifdef GW_C64
-        hud_portrait(PANE_X + 88, 62, IC_JOBS, C_DGREY);
-#else
-        hud_icon(PANE_X + 88, 64, IC_JOBS, 4, C_DGREY);
-#endif
-        ui_word(PANE_X + 24, 104, "NOTHING ON THE BOOKS", C_LGREY);
-        middle(PANE_X, 118, WIDE, C_CYAN, "RING A FIXER ON YOUR PHONE");
-        return;
-    }
     s = survey(c);
     if (c->job.intel & INTEL_DONE) {         /* the first step, behind you */
         hud_box(PANE_X, TOP, 39, AT(30, 31), AT(C_GREEN, C_LGREEN));
@@ -2558,7 +2548,7 @@ static void draw_card(const HubApp *app, const Menu *m, const Row *r)
 static void draw_top(const HubApp *app, const Menu *m)
 {
     const Campaign *c = &app->c;
-    int hot = c->trace >= 60;
+    int hot = c->trace >= 60, spares;
 
     gfx_rect(0, 0, SCREEN_W, 16, C_BLUE);
     ui_word(0, 0, m->title, C_CYAN);
@@ -2590,13 +2580,19 @@ static void draw_top(const HubApp *app, const Menu *m)
     }
     ui_text(64, 8, C_WHITE, "L%u", c->netrunner.level);
     ui_text(88, 8, C_LBLUE, "CR%u", c->cred);
-    ui_icon(136, 8, IC_BOMB, 1, C_LGREEN);
-    ui_text(145, 8, C_LGREEN, "%u", c->items[ITEM_FRAG]);
-    ui_icon(162, 8, IC_BOLT, 1, C_LGREEN);
-    ui_text(171, 8, C_LGREEN, "%u", c->items[ITEM_EMP]);
-    ui_icon(188, 8, IC_KIT, 1, C_LGREEN);
-    ui_text(197, 8, C_LGREEN, "%u", c->items[ITEM_REPAIR_KIT]);
-    ui_text(224, 8, C_WHITE, "STASH %d/%d", stash_count(c), CAM_STASH_MAX);
+    ui_icon(AT(132, 128), 8, IC_BOMB, 1, C_LGREEN);
+    ui_text(AT(141, 136), 8, C_LGREEN, "%u", c->items[ITEM_FRAG]);
+    ui_icon(AT(153, 152), 8, IC_BOLT, 1, C_LGREEN);
+    ui_text(AT(162, 160), 8, C_LGREEN, "%u", c->items[ITEM_EMP]);
+    ui_icon(AT(174, 176), 8, IC_KIT, 1, C_LGREEN);
+    ui_text(AT(183, 184), 8, C_LGREEN, "%u", c->items[ITEM_REPAIR_KIT]);
+    spares = stash_count(c);
+    hot = spares == CAM_STASH_MAX;
+    ui_icon(AT(195, 192), 8, IC_CRATE, 1, hot ? C_LRED : C_LGREY);
+    ui_text(AT(204, 200), 8, hot ? C_LRED : C_WHITE, "%d", spares);
+    ui_word(224, 8, "JOB", C_YELLOW);
+    ui_word(256, 8, c->job.active ? short_corp[c->job.corp] : "NONE",
+            c->job.active ? C_WHITE : C_LGREY);
 }
 
 static void draw_tabs(const HubApp *app)
