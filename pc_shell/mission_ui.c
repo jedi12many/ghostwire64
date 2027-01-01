@@ -675,7 +675,8 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         u->x[WHO_FOE + e->b] = BJ_PANE_W - 6;
         u->y[WHO_FOE + e->b] = (int16_t)SCENE_CELL_Y(e->v);
         u->pace[WHO_FOE + e->b] = 2;
-        say(u, "BACKUP: %s", u->names[e->b]);
+        say(u, e->a ? "THE SYS-OP LETS IN: %s" : "BACKUP: %s",
+            u->names[e->b]);
         break;
     case EV_MOVE:
         u->at[e->a] = e->v;
@@ -741,6 +742,7 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
             say(u, "NOW THE CREW HAS TO CLEAR THE ROOM.");
         }
 #ifdef MIS_GHOSTS
+        say(u, "+%u MU OF THEIR RAM.", e->v);
         u->signal[GHOST_OP] = 0;
         effect(u, FX_POP, WHO_GHOST + GHOST_OP, WHO_GHOST + GHOST_OP, C_WHITE);
 #endif

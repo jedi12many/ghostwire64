@@ -162,7 +162,7 @@ enum MisEventType {
     EV_HACK_FAIL,        /* the same                                        */
     EV_HACK_LOST,        /* a = a target that went down first, v = action   */
     EV_TURNCOAT,         /* the turret hits foe b for v                     */
-    EV_WAVE,             /* reinforcement in slot b                         */
+    EV_WAVE,             /* reinforcement in slot b; a = 1: by the Sys-Op   */
     EV_SWEEP,
     EV_ROOTED,           /* the Sys-Op is beaten                            */
     EV_LOCKED_OUT,       /* or won, and the crew has to pull out            */
@@ -202,7 +202,7 @@ enum MisEventType {
     EV_TAMPER,           /* and sets off the thing in cell b              */
     EV_DARE,             /* and wants a duel                              */
     EV_REFUSE,           /* which you will not have, for v                */
-    EV_DAZZLE            /* and with you gone, blinds seat a for a turn   */
+    EV_DAZZLE            /* and blinds seat a for a turn                  */
 };
 
 enum Ghost { GHOST_YOU = 0, GHOST_OP, GHOST_COUNT };
@@ -295,11 +295,13 @@ typedef struct {
     uint8_t signal[GHOST_COUNT];     /* what is left of them                */
     uint8_t signal_max[GHOST_COUNT];
     uint8_t held[GHOST_COUNT];       /* turns they can do nothing           */
+    uint8_t open_to[GHOST_COUNT];    /* snared: the next jolt does double   */
     uint8_t drift;       /* cells yours can still go this turn              */
     uint8_t spent;       /* and which of its two things it has done, DID_*  */
     uint8_t dare;        /* enum Dare                                       */
     uint8_t op_wait;     /* turns until they may ask for a duel             */
     uint8_t op_tired;    /* they helped the guards last turn                */
+    uint8_t op_calls;    /* guards they can still let in                    */
 #endif
     uint8_t boss_phase;
     uint8_t surge;       /* the vats are still feeding this room            */
@@ -376,17 +378,18 @@ void mission_next_room(Mission *m, Campaign *c);
  * ghost. A turn, each drifts and does two things at most: one in the world, for
  * its own side of the fight (a quick-hack of yours, or a trick of theirs), and
  * one in the net, to the other ghost. Yours both come out of the same RAM.
- * Beat them and the world is yours alone: hack all you like, and nobody undoes
- * it. Nothing left of yours, and the hack has failed. */
+ * Beat them and the world is yours alone: hack all you like, with some of their
+ * RAM, and nobody undoes it or lets more guards in. Nothing left of yours, and the hack has failed. */
 #define DID_WORLD       1
 #define DID_NET         2
 #define MIS_DRIFT       4    /* cells a turn, for either                    */
 #define MIS_REACH       3    /* of a jolt or a snare                        */
 #define MIS_NEAR        1    /* beside: for the rest. A hack that takes     */
                              /* more than a turn is one sooner from there   */
-#define MIS_JOLT        4    /* plus the deck's CPU                         */
-#define MIS_SHOVE       2
+#define MIS_JOLT        7    /* plus the deck's CPU                         */
+#define MIS_SHOVE       3
 #define MIS_SHOVE_FAR   4    /* cells                                       */
+#define MIS_ROOT_MU     10   /* RAM back for beating them                   */
 #define MIS_REFUSE_PCT  10   /* of all your signal, for turning them down   */
 #define MIS_DARE_WAIT   3    /* turns after a duel, or a refusal            */
 

@@ -287,29 +287,31 @@ turn each ghost drifts up to four spaces and can do two things:
 
 * **One in the world.** For you, a quick-hack. From beside its target a slow hack
   lands a turn sooner. The Sys-Op cuts a hack of yours, gets a turret or a guard
-  going again, or sets off something that blows up beside the crew.
+  going again, sets off something that blows up beside the crew, or blinds one of
+  them for a turn. Clear the room while they still have the system, and they let
+  another guard in, twice at most.
 * **One in the net**, against the other ghost:
 
 | Attack | RAM | Reach | Does |
 | :--- | :--- | :--- | :--- |
-| Jolt | 4 | 3 spaces | Damage by the deck's CPU, half of it beside their console |
-| Snare | 6 | 3 spaces | They lose their next turn |
-| Shove | 3 | Beside them | A little damage, and throws them four spaces |
+| Jolt | 4 | 3 spaces | 7 and the deck's CPU, half of it beside their console |
+| Snare | 6 | 3 spaces | They lose their next turn, and the next jolt does double |
+| Shove | 3 | Beside them | 3, and throws them four spaces |
 | Duel | None | Beside them | One round of the fight below: the loser drops half of a full signal |
 
 Yours both come out of the same RAM, at half the price in a mapped room. The
 Sys-Op has the same four. They never turn a duel down. You can turn down theirs
 for a tenth of your signal, and then they leave it for a while.
 
-Take their signal to nothing and the system is yours: hack as often as you like
-and nobody undoes it, but the crew still has to clear the room. A better deck in
+Take their signal to nothing and the system is yours, with 10 MU of their RAM:
+hack as often as you like, nobody undoes it and nobody else comes in, but the
+crew still has to clear the room. A better deck in
 better condition has more signal, and each mark of data from the backdoor takes
 5% off theirs.
 
 Lose yours and you are locked out for the rest of the room, which hurts: no
 hacks and no payload, two more guards come in, and the Sys-Op has the place to
-themself, every turn, and blinds one of the crew when there is nothing better to
-do. The job pays half and the vault stays shut. The crew fights on, and can still
+themself, every turn. The job pays half and the vault stays shut. The crew fights on, and can still
 win it.
 
 The Sys-Op is one more target: go to them with up and down (or click them) and
@@ -610,12 +612,20 @@ how often the fight goes to each of the twelve places and how hard each one is.
 side.
 
 On NORMAL, a crew of four
-geared to the job's security level wins 94 to 100 times in 100, which is
-easier than the design's 75 to 85. With gear a tier behind, it wins far less
-often from SEC 3 up. The bot fights Sys-Ops itself, about as well as somebody who
+geared to the job's security level wins 99 or 100 times in 100, which is
+easier than the design's 75 to 85. With gear a tier behind, it wins 82 to 99 times
+from SEC 3 up. The bot fights Sys-Ops itself, about as well as somebody who
 has got the hang of it: between `AUTORUN.SH` V2 and V3. Part 7 is the jobs with a
 Sys-Op in them. The crew wins 99 in 100 of those at matched gear, and the ghost is
-locked out in 2 to 17 of them, on the way to less money. Holding matched gear to the design's figure made HARD and
+locked out in 6 to 19 of them, on the way to less money.
+
+The numbers on the ghosts aim for three things. Beating the Sys-Op takes about as
+long as clearing the room, 4 to 7 turns, so it is worth doing. Each way of doing it
+has its point: duels are the quickest and the riskiest, a snare before each jolt is
+the slowest and safest, and jolts alone are in between. And leaving the Sys-Op alone
+is the worst of them: that locks the ghost out of three rooms in four, and the job
+pays in 61 of 100. With gear a tier behind, or on HARD, they win a good deal more.
+`test_mission` checks the first of these and the risk. Holding matched gear to the design's figure made HARD and
 above nearly unwinnable, so this is a middle setting. The knobs are at the top of
 `core/mission.c`. The warning on jobs too hard for a
 crew (`core/risk.c`) comes from a table of the bot's results, and `test_mission`
@@ -633,13 +643,12 @@ better deck is to be had it leaves jobs with bad odds against the Sys-Op. It nev
 | Difficulty | Finished | Jobs won | Days to finish | Story missions it loses most |
 | :--- | :--- | :--- | :--- | :--- |
 | Easy | 100% | 99% | 27 | None |
-| Normal | 100% | 98% | 30 | Iron Manifest 7% |
-| Hard | 100% | 91% | 34 | Iron Manifest 51%, Doctor Thorne's Lab 7%, Pier Zero Burn 6% |
-| Cyberpsychosis | 100% | 72% | 63 | Iron Manifest 89%, Pier Zero Burn 26%, the finale 15% |
+| Normal | 100% | 97% | 30 | Iron Manifest 11% |
+| Hard | 100% | 91% | 34 | Iron Manifest 49%, Doctor Thorne's Lab 13%, Pier Zero Burn 7%, the finale 7% |
+| Cyberpsychosis | 100% | 74% | 59 | Iron Manifest 87%, Pier Zero Burn 30%, the finale 24% |
 
-Leaving every fight to `AUTORUN.SH` works too. On Normal, V1 finishes in 38 days,
-V2 in 33 and V3 in 30. On Cyberpsychosis V1 needs about 200, and one campaign in
-twenty runs past 600.
+Leaving every duel to `AUTORUN.SH` works too. On Normal, V1 and V2 finish in 31
+days and V3 in 30. On Cyberpsychosis they take 64, 61 and 57.
 
 The bot's dash reaches the core one time in seven and gets past halfway most of
 the others; a real player's numbers will differ. The campaign is easier than the
@@ -649,7 +658,7 @@ below your own level took that back (59 days). A week laid up, where it was two
 jobs, made it 67 for a crew that never waits; one that always does wins more
 of its jobs and takes far longer. The crew's cyberware and easier console retries
 brought it down to 47, and the Sys-Op fight, which could lose you the job at first, put it
-at 63. Going broke costs nothing beyond what you have:
+at 63. It is 59 with the ghosts as they are. Going broke costs nothing beyond what you have:
 the medics take it and you can still work.
 
 Some rooms in the story sites have fewer guards or turrets than the fixer bible

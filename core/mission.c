@@ -77,12 +77,17 @@ static const uint8_t hack_turns[DO_COUNT] = { 0, 2, 1, 1, 0, 0, 0, 0, 0 };
 #define BOSS_EXTRA_HP  36      /* the Apex War-Mech over a common Oni      */
 
 /* The ghosts. Yours is as strong as the deck; theirs goes by the level, less
- * a twentieth for each mark of data from the dash. */
-#define SIGNAL_BASE    24
-#define SIGNAL_TIER     4      /* yours, for each tier                     */
-#define SIGNAL_WEAR     4      /* off it for fair, twice for junk          */
+ * a twentieth for each mark of data from the dash. Four or so good jolts beat
+ * one on the level, because the crew has the room clear in about as many
+ * turns: much longer, and there is nothing left to win the system for. */
+#define SIGNAL_YOU     20
+#define SIGNAL_TIER     3      /* yours, for each tier                     */
+#define SIGNAL_WEAR     3      /* off it for fair, twice for junk          */
+#define SIGNAL_OP      16
 #define SIGNAL_SEC      2      /* theirs, for each level                   */
-#define OP_JOLT         2      /* plus a third of the level                */
+#define OP_JOLT         5      /* plus a third of the level                */
+#define OP_CALLS        2      /* guards they let in while the place is    */
+                               /* theirs, each time it has been cleared    */
 #define OP_TRICK        2      /* cells: how near a guard they must be     */
 #define OP_DARES        3      /* one turn in so many, if they are near    */
 #define OP_FIRST        2      /* turns before they will                   */
@@ -541,14 +546,15 @@ static uint8_t hack_sec(const Mission *m);
 /* The Sys-Op's ghost, at the console. */
 static void raise_op(Mission *m, const Campaign *c)
 {
-    uint8_t all = (uint8_t)(SIGNAL_BASE + SIGNAL_SEC * hack_sec(m));
+    uint8_t all = (uint8_t)(SIGNAL_OP + SIGNAL_SEC * hack_sec(m));
 
     m->haunt[GHOST_OP] = MIS_CONSOLE_CELL;
     m->signal_max[GHOST_OP] = all;
     m->signal[GHOST_OP] = (uint8_t)(all - all * c->job.data / 20);
-    m->held[GHOST_OP] = 0;
+    m->held[GHOST_OP] = m->open_to[GHOST_OP] = 0;
     m->op_wait = OP_FIRST;
     m->op_tired = 0;
+    m->op_calls = OP_CALLS;
     m->dare = DARE_NONE;
 }
 
@@ -556,9 +562,9 @@ static void raise_you(Mission *m, const Campaign *c)
 {
     m->haunt[GHOST_YOU] = GHOST_CELL;
     m->signal[GHOST_YOU] = m->signal_max[GHOST_YOU] =
-        (uint8_t)(SIGNAL_BASE + SIGNAL_TIER * campaign_deck_tier(c) -
+        (uint8_t)(SIGNAL_YOU + SIGNAL_TIER * campaign_deck_tier(c) -
                   SIGNAL_WEAR * PG_GEAR_COND(c->deck.gear));
-    m->held[GHOST_YOU] = 0;
+    m->held[GHOST_YOU] = m->open_to[GHOST_YOU] = 0;
     m->drift = MIS_DRIFT;
     m->spent = 0;
 }
@@ -2273,17 +2279,37 @@ static void land(Mission *m, Campaign *c, Upload *u)
 /* The Sys-Op is out of the system. The crew may still have the room to clear. */
 static void op_gone(Mission *m)
 {
-    say(m, EV_ROOTED, 0, 0, 0);
+    say(m, EV_ROOTED, 0, 0, MIS_ROOT_MU);
+    give_ram(m, MIS_ROOT_MU);            /* what they were using */
     m->sysop = 0;
     m->surge = 0;                        /* the feed is cut */
     m->dare = DARE_NONE;
     m->held[GHOST_YOU] = 0;
 }
 
+/* The Sys-Op has the doors: one more of whoever has the room, bar the boss. */
+static void let_in(Mission *m, Campaign *c)
+{
+    uint8_t i, arch = MIS_NONE, n = m->events;
+
+    for (i = 0; i < MIS_FOES; ++i) {
+        if (m->foe[i].max_hp &&
+            CORP_ENEMY_TABLE[m->foe[i].archetype].tier != PG_BOSS_TIER) {
+            arch = m->foe[i].archetype;
+        }
+    }
+    if (arch != MIS_NONE) {
+        reinforce(m, c, arch);
+        if (m->events > n) {
+            m->event[n].a = 1;
+        }
+    }
+}
+
 /* Yours is, and that is a heavy loss: see mission_locked_out(). */
 static void you_gone(Mission *m, Campaign *c)
 {
-    uint8_t i, arch = MIS_NONE;
+    uint8_t i;
 
     add_trace(c, campaign_scale_trace(c, c->deck.safe_trace
                                              ? BJ_TRACE_SAFE
@@ -2292,15 +2318,8 @@ static void you_gone(Mission *m, Campaign *c)
     m->dare = DARE_NONE;
     m->op_tired = 0;
     say(m, EV_LOCKED_OUT, 0, 0, 0);
-    /* more of whoever has the room, bar the boss */
-    for (i = 0; i < MIS_FOES; ++i) {
-        if (m->foe[i].max_hp &&
-            CORP_ENEMY_TABLE[m->foe[i].archetype].tier != PG_BOSS_TIER) {
-            arch = m->foe[i].archetype;
-        }
-    }
-    for (i = 0; i < MIS_ALARM && arch != MIS_NONE; ++i) {
-        reinforce(m, c, arch);
+    for (i = 0; i < MIS_ALARM; ++i) {
+        let_in(m, c);
     }
 }
 
@@ -2352,7 +2371,8 @@ uint8_t mission_strike_dmg(const Mission *m, const Campaign *c,
 
     switch (action) {
     case DO_JOLT:
-        dmg = (uint8_t)(MIS_JOLT + campaign_deck_cpu(c));
+        dmg = (uint8_t)((MIS_JOLT + campaign_deck_cpu(c)) <<
+                        m->open_to[GHOST_OP]);
         return field_dist(m->haunt[GHOST_OP], MIS_CONSOLE_CELL) <= MIS_NEAR
                    ? (uint8_t)((dmg + 1) / 2) : dmg;
     case DO_SHOVE:
@@ -2376,6 +2396,7 @@ static void strike(Mission *m, Campaign *c, uint8_t action)
         say(m, EV_DRIFT, GHOST_YOU, 0, m->haunt[GHOST_YOU]);
     }
     say(m, EV_GHOST, GHOST_YOU, action, dmg);
+    m->open_to[GHOST_OP] = action == DO_SNARE;
     if (action == DO_SNARE) {
         m->held[GHOST_OP] = 1;
     } else if (action == DO_SHOVE) {
@@ -2509,7 +2530,7 @@ static uint8_t op_trick(Mission *m, Campaign *c)
     return 1;
 }
 
-/* With nobody in their way they turn on the crew: one of them can't see to
+/* With nothing of yours to undo they turn on the crew: one of them can't see to
  * aim next turn. Never the same one twice running, or the last of them would
  * not get a shot in again. */
 static void op_dazzle(Mission *m, const Campaign *c)
@@ -2540,10 +2561,12 @@ static void op_strike(Mission *m, Campaign *c)
         dmg = MIS_SHOVE;
     } else {
         act = DO_JOLT;
-        dmg = (uint8_t)(OP_JOLT + hack_sec(m) / 3);
+        dmg = (uint8_t)((OP_JOLT + hack_sec(m) / 3) <<
+                        m->open_to[GHOST_YOU]);
     }
     op_drift(m, m->haunt[GHOST_YOU], act == DO_SHOVE ? MIS_NEAR : MIS_REACH);
     say(m, EV_GHOST, GHOST_OP, act, dmg);
+    m->open_to[GHOST_YOU] = act == DO_SNARE;
     if (act == DO_SNARE) {
         m->held[GHOST_YOU] = 1;
     } else if (act == DO_SHOVE) {
@@ -2572,6 +2595,7 @@ static void op_turn(Mission *m, Campaign *c)
         --m->held[GHOST_OP];
         return;
     }
+    m->open_to[GHOST_OP] = 0;            /* free of it again */
     op_left = MIS_DRIFT;
     if (mission_locked_out(m)) {         /* the place is theirs, every turn */
         if (!alone && !op_trick(m, c)) {
@@ -2580,7 +2604,17 @@ static void op_turn(Mission *m, Campaign *c)
         return;
     }
     /* In the world: not two turns running, as if they had to save up too. */
-    m->op_tired = !m->op_tired && !alone && op_trick(m, c);
+    if (m->op_tired) {
+        m->op_tired = 0;
+    } else if (!alone && op_trick(m, c)) {
+        m->op_tired = 1;
+    } else if (m->op_calls && !foe_count(m)) {
+        --m->op_calls;
+        let_in(m, c);
+        m->op_tired = 1;
+    } else if (!alone) {
+        op_dazzle(m, c);
+    }
 
     /* And in the net. */
     if (!m->op_wait && op_near(m, m->haunt[GHOST_YOU], MIS_NEAR) &&

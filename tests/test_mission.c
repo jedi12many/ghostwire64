@@ -346,6 +346,24 @@ static void order(Mission *m, Campaign *c, uint8_t seat, uint8_t what,
     }
 }
 
+static int badly(const Campaign *c, uint8_t seat)
+{
+    return c->squad[seat].hp * 3 <= campaign_max_hp(c->squad[seat].level);
+}
+
+/* Whether somebody else is in a state to finish it while this one hides. */
+static int fitter(const Campaign *c, uint8_t seat)
+{
+    uint8_t i;
+
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        if (i != seat && c->squad[i].level && !badly(c, i)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 static void lead_turn(Mission *m, Campaign *c, uint8_t act)
 {
     uint8_t s, to;
@@ -374,8 +392,9 @@ static void lead_turn(Mission *m, Campaign *c, uint8_t act)
             ? mission_best_throw(m, c, s, ORD_EMP) : MIS_NONE;
         if (to != MIS_NONE) {
             order(m, c, s, ORD_EMP, to);
-        } else if ((c->squad[s].hp * 3 <= campaign_max_hp(c->squad[s].level) &&
-                    mission_crew_standing(c) > 1) ||      /* or for good */
+        } else if (!fitter(c, s) && mission_best_shot(m, c, s) == MIS_NONE) {
+            order(m, c, s, ORD_DECIDE, 0);   /* not down there for good */
+        } else if ((badly(c, s) && fitter(c, s)) ||
                    mission_best_shot(m, c, s) == MIS_NONE) {
             order(m, c, s, ORD_KEEP_DOWN, 0);
         } else {
@@ -1025,7 +1044,7 @@ static void haunted(Mission *m, Campaign *c)
 static void test_ghosts(void)
 {
     static Campaign c, c2;
-    static Mission m, k;
+    static Mission m, k, k2;
     int i, t, seen_undo = 0, seen_dare = 0;
     uint8_t was, dmg;
 
@@ -1101,10 +1120,26 @@ static void test_ghosts(void)
     mission_turn(&m, &c, DO_SHOVE);
     CHECK(m.haunt[GHOST_OP] == FIELD_CELL(7 + MIS_SHOVE_FAR, 4));
 
+    /* And a snared one takes the next jolt twice as hard, for that turn. */
+    m.haunt[GHOST_OP] = FIELD_CELL(6, 4);
+    m.haunt[GHOST_YOU] = FIELD_CELL(5, 4);
+    m.signal[GHOST_OP] = 200;
+    m.ram = 90;
+    CHECK(mission_strike_dmg(&m, &c, DO_JOLT) == dmg);
+    mission_turn(&m, &c, DO_SNARE);
+    CHECK(mission_strike_dmg(&m, &c, DO_JOLT) == 2 * dmg);
+    k2 = m;
+    mission_turn(&m, &c, DO_JOLT);
+    CHECK(m.signal[GHOST_OP] == 200 - 2 * dmg && !m.open_to[GHOST_OP]);
+    m = k2;
+    mission_turn(&m, &c, DO_WATCH);                /* they are free again */
+    CHECK(!m.open_to[GHOST_OP]);
+
     /* They always take you up on a duel. Two lost and they are out, and the
      * crew still has the room to clear. */
     m = k;
     m.haunt[GHOST_YOU] = FIELD_CELL(6, 2);
+    m.ram = 3;
     CHECK(mission_dare(&m, &c) && mission_duel_due(&m) && !mission_dared(&m));
     CHECK(!mission_can(&m, &c, DO_WATCH) && !mission_haunt(&m, 0));
     CHECK(mission_can(&m, &c, DO_ABORT));
@@ -1115,6 +1150,7 @@ static void test_ghosts(void)
     CHECK(m.rounds_won == 1);
     bout(&m, &c, 1, 900);
     CHECK(!m.sysop && m.phase == MIS_COMBAT && mission_can(&m, &c, DO_WATCH));
+    CHECK(m.ram == 3 + MIS_ROOT_MU);               /* some of theirs */
     memset(m.foe, 0, sizeof m.foe);
     m.turret_hp = 0;
     mission_turn(&m, &c, DO_WATCH);
@@ -1132,6 +1168,25 @@ static void test_ghosts(void)
     m.haunt[GHOST_YOU] = m.haunt[GHOST_OP];
     mission_turn(&m, &c, DO_JOLT);
     CHECK(m.phase == MIS_WON && !m.sysop && told(&m, EV_ROOTED));
+
+    /* While they have the system they let guards in, when there are none: two,
+     * and not in consecutive turns. */
+    m = k;
+    m.turret_hp = 0;
+    for (i = t = 0; i < 12; ++i) {
+        int s, waves;
+
+        for (s = 0; s < MIS_FOES; ++s) {
+            m.foe[s].hp = 0;
+        }
+        m.signal[GHOST_YOU] = 200;
+        m.op_wait = 200;
+        mission_turn(&m, &c, DO_WATCH);
+        waves = told(&m, EV_WAVE);
+        CHECK(waves <= 1 && (!waves || m.op_tired));
+        t += waves;
+    }
+    CHECK(t == 2 && m.sysop && m.phase == MIS_COMBAT);
 
     /* Two duels lost: locked out, and the crew fights on without you. */
     m = k;
@@ -1937,6 +1992,45 @@ static void print_led(int only)
     }
     lead = ALONE;
 }
+
+#ifdef MIS_GHOSTS
+/* What the numbers on the ghosts are for: with a deck to match, beating one
+ * takes about as long as the room does, and losing is a risk and not a habit,
+ * with jolts or with duels. */
+static void test_ghost_odds(void)
+{
+    static Campaign c;
+    static Mission m;
+    uint8_t sec, kind;
+
+    for (kind = SHY; kind <= DUELLIST; ++kind) {
+        long turns = 0, rooms = 0, lost = 0;
+
+        manner = kind;
+        for (sec = MIS_SYSOP_SEC; sec <= 10; ++sec) {
+            uint16_t seed = 5;
+            int i;
+
+            memset(&spook, 0, sizeof spook);
+            for (i = 0; i < 300; ++i, seed += 31) {
+                while (!mission_sysop(2, sec, seed, 0, 0)) {
+                    seed += 7;
+                }
+                crew(&c, on_level(sec), on_level(sec), 1,
+                     (uint16_t)(i * 7 + 1));
+                take(&c, 2, sec, seed);
+                run(&m, &c, 1);
+            }
+            turns += spook.turns;
+            rooms += spook.rooms;
+            lost += spook.lost;
+        }
+        CHECK(rooms && turns < rooms * 7);
+        CHECK(lost * 100 > rooms * 4 && lost * 100 < rooms * 30);
+    }
+    manner = MIXED;
+}
+#endif
 
 /* Jobs with a Sys-Op in them, on level, and how it goes with them. */
 static void print_sysops(void)
@@ -3307,6 +3401,9 @@ int main(int argc, char **argv)
     test_rigs();
     test_leading();
     test_risk();
+#ifdef MIS_GHOSTS
+    test_ghost_odds();
+#endif
 
     /* Every kind of job runs to an end. */
     for (i = 0; i < 4000; ++i) {

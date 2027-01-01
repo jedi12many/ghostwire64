@@ -517,8 +517,8 @@ static void card_op(const MissionUi *u)
                : DUEL_NAME[(u->m.sysop - 1u) % DS_COUNT]);
     switch (cmd) {
     case DO_SNARE:
-        body_note(IC_LOCK, C_YELLOW, "SNARE", "FROM 3 SPACES. THEY",
-                  "LOSE THEIR NEXT TURN.", 0);
+        body_note(IC_LOCK, C_YELLOW, "SNARE", "THEY LOSE A TURN. THE",
+                  "NEXT JOLT DOES DOUBLE.", 0);
         break;
     case DO_SHOVE:
         body_note(IC_SKIP, C_WHITE, "SHOVE", "FROM BESIDE THEM. HURTS",
@@ -534,8 +534,10 @@ static void card_op(const MissionUi *u)
                   "THEY LET YOU BE A WHILE", 0);
         break;
     default:
-        body_note(IC_BOLT, C_CYAN, "JOLT", "FROM 3 SPACES. IT DOES",
-                  "HALF BY THEIR CONSOLE.", 0);
+        body_note(IC_BOLT, C_CYAN, "JOLT", u->m.open_to[GHOST_OP]
+                  ? "THEY ARE SNARED, SO IT" : "FROM 3 SPACES. IT DOES",
+                  u->m.open_to[GHOST_OP] ? "DOES DOUBLE THIS TURN."
+                                         : "HALF BY THEIR CONSOLE.", 0);
         break;
     }
     ui_tiny(IN_X, BODY_Y + 45, C_LGREY, "YOU");
