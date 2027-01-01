@@ -1618,6 +1618,13 @@ static void draw_cam(const MissionUi *u, const Campaign *c, uint8_t place)
         return;
     }
 #endif
+#ifdef MIS_GHOSTS
+    if (m->phase == MIS_COMBAT && u->paused && u->ask == ASK_WAITING) {
+        gfx_rect(PANE_X + 32, PANE_Y + ROOM_Y, 144, 8, C_BLACK);
+        text(4, ROOM_Y, "YOUR GHOST'S TURN", C_CYAN);
+        return;
+    }
+#endif
     if (m->phase == MIS_COMBAT && u->paused && (u->sh.clock / 30 & 1) == 0) {
         gfx_rect(PANE_X + 40, PANE_Y + ROOM_Y, 48, 8, C_BLACK);
         text(5, ROOM_Y, "PAUSED", C_YELLOW);

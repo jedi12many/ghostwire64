@@ -316,8 +316,12 @@ win it.
 
 The Sys-Op is one more target: go to them with up and down (or click them) and
 the icons are the four attacks. With the crew in hand they are under GHOST, along
-with moving your ghost yourself, and happen at once. On the clock they happen as
-the next turn starts.
+with moving your ghost yourself, and happen at once.
+
+On the clock your ghost does nothing by itself, so the clock stops for its turn
+whenever there is an attack it could make. Pick one, or PASS, and it runs on. You
+can upload a hack first. Choose an attack before the turn comes round and it goes
+ahead without stopping.
 
 The C64 has the same ghosts by the same rules. There yours is cyan, the
 Sys-Op is purple, and whoever is snared turns yellow.

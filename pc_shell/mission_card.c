@@ -258,7 +258,14 @@ static const char *key_look(const MissionUi *u, uint8_t cmd, int *icon)
     case CMD_BACK:    *icon = IC_BACK;     return "BACK";
     case CMD_SKIP:    *icon = IC_SKIP;     return "SKIP";
     case CMD_SPEED:   *icon = IC_CLOCK;    return "SPEED";
-    case CMD_RUN:     *icon = u->paused ? IC_PLAY : IC_PAUSE;
+    case CMD_RUN:
+#ifdef MIS_GHOSTS
+                      if (u->paused && u->ask == ASK_WAITING) {
+                          *icon = IC_SKIP;
+                          return "PASS";
+                      }
+#endif
+                      *icon = u->paused ? IC_PLAY : IC_PAUSE;
                       return u->paused ? "RUN" : "PAUSE";
     case CMD_NEXT:    *icon = IC_MOVE;     return "GO ON";
     case CMD_CRACK:   *icon = IC_VAULT;    return "SAFE";

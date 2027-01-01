@@ -1534,6 +1534,11 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
                 goto listed;
             }
 #endif
+#ifdef MIS_GHOSTS
+            if (u->paused && u->ask == ASK_WAITING) {
+                row(u, CMD_RUN, 0, "NO ATTACK THIS TURN");
+            } else
+#endif
             row(u, CMD_RUN, 0, u->paused ? "RUN THE CLOCK" : "PAUSE");
             row(u, CMD_SPEED, 0, "SPEED %s", speed_name[u->speed]);
 #ifdef MIS_ORDERS
@@ -1642,6 +1647,7 @@ static void open_room(MissionUi *u, const Campaign *c)
     if (u->m.sysop) {                        /* that comes first in there */
         u->target = MIS_TGT_OP;
     }
+    u->ask = ASK_OVER;
 #endif
     u->chosen = NO_CHOICE;
     u->tab = UI_MODE_CAM;
@@ -2290,6 +2296,9 @@ static void set_lead(MissionUi *u, Campaign *c, uint8_t on)
         end_crew_turn(u, c);
     }
     u->lead = on;
+#ifdef MIS_GHOSTS
+    u->ask = u->m.turn ? ASK_NOT_YET : ASK_OVER;
+#endif
     u->paused = on || !u->m.turn;           /* a new room waits, as ever */
     u->frames = 0;
     if (u->m.phase == MIS_COMBAT) {
@@ -2683,6 +2692,9 @@ static void ghost_act(MissionUi *u, Campaign *c, uint8_t cmd)
                    : "THE SYS-OP IS TOO FAR OFF FOR THAT.");
         return;
     }
+    if (u->ask == ASK_WAITING && !mission_ui_leading(u)) {
+        u->paused = 0;                       /* that is what it waited for */
+    }
     if (cmd == DO_DUEL && now) {
         mission_dare(&u->m, c);
         open_duel(u, c);
@@ -2697,7 +2709,8 @@ static void ghost_act(MissionUi *u, Campaign *c, uint8_t cmd)
     }
     u->order = u->order == cmd ? DO_WATCH : cmd;
     if (u->order) {
-        say(u, "YOUR GHOST GOES FOR THEM NEXT TURN.");
+        say(u, u->ask == ASK_WAITING ? "YOUR GHOST GOES FOR THEM."
+                                     : "YOUR GHOST GOES FOR THEM NEXT TURN.");
     }
 }
 
@@ -3535,6 +3548,43 @@ static void tell_paced(MissionUi *u, const Campaign *c, int gap)
     tell_next(u, c);
 }
 
+#ifdef MIS_GHOSTS
+/* Before a turn starts: if your ghost could go for theirs and nobody has said
+ * anything, the clock stops to ask. 1 if it has. */
+static uint8_t ask_ghost(MissionUi *u, const Campaign *c)
+{
+    uint8_t a;
+
+    if (u->ask != ASK_NOT_YET) {
+        return 0;
+    }
+    for (a = DO_JOLT; a <= DO_DUEL && !mission_can(&u->m, c, a); ++a) {
+    }
+    if (a > DO_DUEL) {
+        return 0;
+    }
+    u->ask = ASK_WAITING;
+    u->ask_from = u->target;
+    u->paused = 1;
+    u->target = MIS_TGT_OP;
+    u->chosen = a;                           /* on one that can be done */
+    u->confirm = 0;
+#ifdef MIS_ICONS
+    u->more = 0;
+#endif
+    return 1;
+}
+
+/* Answered: back to whoever was in the sights. */
+static void asked_ghost(MissionUi *u)
+{
+    if (u->ask == ASK_WAITING && u->target == MIS_TGT_OP) {
+        aim(u, u->ask_from);
+    }
+    u->ask = ASK_NOT_YET;
+}
+#endif
+
 static void play_turn(MissionUi *u, Campaign *c)
 {
     if (u->shown < u->m.events) {
@@ -3559,7 +3609,7 @@ static void play_turn(MissionUi *u, Campaign *c)
 
         u->order = DO_WATCH;
 #ifdef MIS_GHOSTS
-        if (mission_duel_due(&u->m)) {
+        if (mission_duel_due(&u->m) || (!order && ask_ghost(u, c))) {
             return;
         }
         if (order == DO_DUEL) {
@@ -3567,6 +3617,7 @@ static void play_turn(MissionUi *u, Campaign *c)
             open_duel(u, c);
             return;
         }
+        asked_ghost(u);
 #endif
         take_turn(u, c, order);
     }

@@ -161,6 +161,10 @@ typedef struct {
 
     /* the clock */
     uint8_t paused;
+#ifdef MIS_GHOSTS
+    uint8_t ask;         /* enum MissionAsk: the clock waits for your ghost */
+    uint8_t ask_from;    /* the target to go back to after that             */
+#endif
     uint8_t speed;       /* 0..MU_SPEEDS-1                                  */
     uint8_t order;       /* queued for the next turn; DO_WATCH = nothing    */
     uint8_t panel;       /* the cursor is on this view, from 1, not the list */
@@ -223,6 +227,15 @@ typedef struct {
     uint8_t rooted;      /* frames left of telling that the Sys-Op is beaten */
 #endif
 } MissionUi;
+
+#ifdef MIS_GHOSTS
+/* Whether this turn has stopped for your ghost. */
+enum MissionAsk {
+    ASK_NOT_YET = 0,
+    ASK_WAITING,         /* and it goes on as soon as the player has chosen */
+    ASK_OVER             /* a new room waits anyway: once is enough         */
+};
+#endif
 
 /* Start the job on the books. */
 void mission_ui_begin(MissionUi *u, Campaign *c);

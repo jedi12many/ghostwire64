@@ -780,6 +780,26 @@ static void answered(void)
 #endif
 }
 
+/* Start the clock if it stands still, whatever it is waiting for. */
+static void run_clock(void)
+{
+#ifdef MIS_GHOSTS
+    static int often;
+    const MissionUi *u = &app.mission;
+
+    if (u->paused && u->ask == ASK_WAITING) {
+        CHECK(u->target == MIS_TGT_OP);
+        CHECK(choose(++often % 3 && mission_can(&u->m, &app.c, DO_JOLT)
+                     ? "JOLT" : "NO ATTACK"));
+        CHECK(!app.mission.paused);
+        return;
+    }
+#endif
+    if (app.mission.paused) {
+        CHECK(choose("RUN THE CLOCK"));
+    }
+}
+
 /* Sit in the van until the job is over, then settle and come home. */
 static void sit_it_out(void)
 {
@@ -804,9 +824,7 @@ static void sit_it_out(void)
             answered();
             frames(100);
         } else if (app.mission.m.phase == MIS_COMBAT) {
-            if (app.mission.paused) {
-                CHECK(choose("RUN THE CLOCK"));
-            }
+            run_clock();
             frames(400);
         } else {
             CHECK(choose("DEBRIEF"));
@@ -1375,8 +1393,50 @@ static void test_sysop(void)
     frames(260);
     CHECK(u->m.signal[GHOST_OP] < was && u->order == DO_WATCH);
 
+    /* The clock stops for your ghost's turn, for as long as it takes, and goes
+     * on with the attack, back at who was in the sights before. */
+    in_hand(1);
+    in_hand(0);
+    nobody_falls();
+    u->m.foe[0].hp = u->m.foe[0].max_hp = u->foe_hp[0] = 250;
+    u->target = 0;
+    u->m.held[GHOST_OP] = 3;
+    u->m.held[GHOST_YOU] = u->m.spent = 0;
+    u->m.haunt[GHOST_YOU] = FIELD_CELL(5, 2);
+    u->m.haunt[GHOST_OP] = FIELD_CELL(7, 2);
+    u->m.ram = 60;
+    u->paused = 0;
+    told();
+    frames(300);
+    CHECK(u->paused && u->ask == ASK_WAITING && u->target == MIS_TGT_OP);
+    was = u->m.total_turns;
+    frames(900);
+    CHECK(u->m.total_turns == was);
+    hub_ui_draw(&app);
+    CHECK(!hub_ui_clipped(&app));
+    CHECK(choose_quietly("JOLT") && !u->dim[u->cursor]);
+    was = u->m.signal[GHOST_OP];
+    CHECK(choose("JOLT") && !u->paused);
+    frames(3);
+    CHECK(u->m.signal[GHOST_OP] < was && u->order == DO_WATCH);
+    CHECK(u->target == 0 && u->ask == ASK_NOT_YET);
+    /* Or without one; and it does not ask when there is nothing to be done. */
+    u->m.held[GHOST_OP] = 3;
+    nobody_falls();
+    frames(300);
+    CHECK(u->paused && u->ask == ASK_WAITING);
+    was = u->m.total_turns;
+    CHECK(choose("NO ATTACK") && !u->paused);
+    frames(3);
+    CHECK(u->m.total_turns == was + 1 && u->ask == ASK_NOT_YET);
+    u->m.held[GHOST_OP] = 9;
+    u->m.held[GHOST_YOU] = 9;
+    frames(700);
+    CHECK(!u->paused && u->m.total_turns > was + 1);
+
     /* They want a duel. The room waits for as long as it takes. */
-    for (i = 0; i < 20 && !mission_dared(&u->m); ++i) {
+    for (i = 0; i < 40 && !mission_dared(&u->m); ++i) {
+        run_clock();
         nobody_falls();
         u->m.held[GHOST_OP] = u->m.held[GHOST_YOU] = 0;
         u->m.op_wait = 0;
@@ -1425,6 +1485,7 @@ static void test_sysop(void)
     CHECK(!choose_quietly("JOLT 4") && !u->m.open);
 
     /* A duel of your own is on at once. */
+    u->m.signal[GHOST_OP] = u->m.signal_max[GHOST_OP];
     u->m.spent = 0;
     CHECK(choose("DUEL"));
     CHECK(u->view == MV_DUEL && u->dv.card && u->dv.lone == DV_LONE);
@@ -1983,9 +2044,7 @@ static void test_pad(void)
             answered();
             frames(100);
         } else if (app.mission.m.phase == MIS_COMBAT) {
-            if (app.mission.paused) {
-                CHECK(choose("RUN THE CLOCK"));
-            }
+            run_clock();
             frames(400);
         } else {
             CHECK(choose("DEBRIEF"));
