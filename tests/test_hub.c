@@ -799,6 +799,12 @@ static void answered(void)
 #endif
 }
 
+#ifdef MIS_POD
+#define NO_ATTACK "NOTHING THIS"
+#else
+#define NO_ATTACK "NO ATTACK"
+#endif
+
 /* Start the clock if it stands still, whatever it is waiting for. */
 static void run_clock(void)
 {
@@ -809,7 +815,7 @@ static void run_clock(void)
     if (u->paused && u->ask == ASK_WAITING) {
         CHECK(u->target == MIS_TGT_OP);
         CHECK(choose(++often % 3 && mission_can(&u->m, &app.c, DO_JOLT)
-                     ? "JOLT" : "NO ATTACK"));
+                     ? "JOLT" : NO_ATTACK));
         CHECK(!app.mission.paused);
         return;
     }
@@ -1007,6 +1013,17 @@ static void test_the_hud(void)
     sit_it_out();
 }
 
+/* Nobody left that the crew could do anything to. */
+static int crew_idle(const Mission *m)
+{
+#ifdef MIS_POD
+    if (m->sysop && mission_pod_open(m, &app.c)) {
+        return 0;
+    }
+#endif
+    return mission_room_quiet(m);
+}
+
 /* Until it is somebody's turn again, or the fight is over. */
 static void told(void)
 {
@@ -1016,7 +1033,7 @@ static void told(void)
     for (i = 0; i < 6000 && u->m.phase == MIS_COMBAT &&
                 !mission_duel_due(&u->m) &&
                 (mission_ui_playing(u) ||
-                 (mission_room_quiet(&u->m) && !(u->deck && u->m.sysop)));
+                 (crew_idle(&u->m) && !(u->deck && u->m.sysop)));
          ++i) {
         frames(1);
     }
@@ -1227,7 +1244,7 @@ static void test_leading(void)
     uint16_t dice = 77;
 
     memset(seen, 0, sizeof seen);
-    for (job = 0; job < 12; ++job) {
+    for (job = 0; job < 20; ++job) {
         roll_out((uint16_t)(40 + job));
         app.lead = 1;
         app.c.items[ITEM_FRAG] = app.c.items[ITEM_EMP] = 3;
@@ -1306,6 +1323,9 @@ static void test_leading(void)
 #ifdef MIS_GHOSTS
     CHECK(seen[DO_JOLT] && seen[DO_SNARE] && seen[CMD_HAUNT]);
 #endif
+#ifdef MIS_POD
+    CHECK(seen[DO_MELT]);                /* DO_COUNTER: see test_gear() */
+#endif
 }
 
 /* The stick is live. */
@@ -1342,6 +1362,9 @@ static void haunt_room(uint8_t style)
     u->m.op_wait = 200;
     u->m.ram = u->m.ram_max = 60;
     u->target = MIS_TGT_OP;
+#ifdef MIS_POD
+    u->podded = 1;
+#endif
 }
 
 /* The crew in hand, or on its own. */
@@ -1365,6 +1388,168 @@ static void nobody_falls(void)
         }
     }
 }
+
+#ifdef MIS_POD
+/* The pod, through the menus: too tough, melted, in the sights, and broken by
+ * the crew once the guards are down. */
+static void test_pod(void)
+{
+    MissionUi *u = &app.mission;
+    int i, was;
+
+    roll_out(27);
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        while (campaign_specialty(app.c.squad[i].name) == SPEC_BREACHER) {
+            ++app.c.squad[i].name[0];
+        }
+    }
+    go_in();
+    in_hand(1);
+    haunt_room(DS_STROBE);
+    nobody_falls();
+    told();
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        CHECK(!mission_ui_can_hit(u, &app.c, MIS_TGT_POD));
+        key(UI_DOWN);
+    }
+
+    /* One thing: it melts the pod, and it is the crew's turn. */
+    u->m.haunt[GHOST_YOU] = FIELD_CELL(4, 2);
+    press('h');
+    u->target = MIS_TGT_OP;
+    CHECK(choose("MELT 5MU"));
+    CHECK(u->m.melted == 1 && !u->deck);
+    told();
+    hub_ui_draw(&app);
+    CHECK(!hub_ui_clipped(&app));
+    press('h');
+    CHECK(choose_quietly("MELT: DONE THIS TURN") && u->dim[u->cursor]);
+    CHECK(choose_quietly("JOLT: DONE THIS TURN") && u->dim[u->cursor]);
+    key(UI_BACK);
+
+    /* All the way, and nobody else left: everybody gets to shoot at it. */
+    u->m.melted = MIS_MELT;
+    memset(u->m.ground, 0, sizeof u->m.ground);
+    memset(u->m.foe, 0, sizeof u->m.foe);
+    u->m.turret_hp = 0;
+    u->m.op_calls = 0;
+    was = u->m.signal[GHOST_OP];
+    u->m.held[GHOST_OP] = 200;
+    for (i = 0; i < 400 && u->m.phase == MIS_COMBAT; ++i) {
+        u->m.held[GHOST_YOU] = 2;
+        told();
+        if (u->m.phase != MIS_COMBAT) {
+            break;
+        }
+        CHECK(mission_ui_leading(u) && !u->deck);
+        if (choose_quietly("SHOOT  ") && !u->dim[u->cursor]) {
+            CHECK(choose("SHOOT  "));
+            told();
+            if (u->pick == PICK_SHOT) {
+                CHECK(u->target == MIS_TGT_POD);
+                CHECK(strstr(hub_ui_selected(&app), "SIGNAL") != 0);
+                hub_ui_draw(&app);
+                CHECK(!hub_ui_clipped(&app));
+                key(UI_OK);
+            }
+        } else {
+            CHECK(choose("LET THEM DECIDE"));
+        }
+    }
+    CHECK(was && !u->m.sysop && u->m.phase == MIS_CLEARED);
+    frames(200);
+    CHECK(!u->signal[GHOST_OP] && u->podded);
+    hub_ui_draw(&app);
+    CHECK(!hub_ui_clipped(&app));
+    in_hand(0);
+    sit_it_out();
+}
+#endif
+
+#ifdef MIS_POD
+/* What each of them has in the room, as it is on the screen with the crew in
+ * hand, and the answer to it. */
+static void test_gear(void)
+{
+    MissionUi *u = &app.mission;
+    static const uint8_t who[] = {
+        DS_AUDITOR, DS_HIVE, DS_BULWARK, DS_STROBE, DS_ARCHITECT
+    };
+    int i, pass;
+
+    for (pass = 0; pass < 5; ++pass) {
+        uint8_t gear = mission_gear((uint8_t)(1 + who[pass]));
+        char what[16];
+
+        snprintf(what, sizeof what, "%s 5MU", OP_GEAR[gear].verb);
+
+        roll_out(29);
+        go_in();
+        in_hand(1);
+        haunt_room(who[pass]);
+        nobody_falls();
+        told();
+        u->target = MIS_TGT_OP;
+        press('h');
+        CHECK(!choose_quietly(what));            /* nothing there yet */
+        key(UI_BACK);
+        memset(u->m.foe, 0, sizeof u->m.foe);
+        u->m.foe[0].hp = u->m.foe[0].max_hp = 200;
+        u->m.foe[0].frozen = 200;
+        u->m.held[GHOST_OP] = 0;
+        u->m.op_tired = 0;
+        u->m.op_calls = 2;
+        u->m.gear_wait = 1;
+        for (i = 0; i < 40 && !mission_gear_up(&u->m); ++i) {
+            CHECK(choose("KEEP DOWN"));
+            told();
+        }
+        told();                                  /* and what came of it */
+        CHECK(pass == 4 || mission_gear_up(&u->m) == gear);
+        CHECK(pass || (u->gas == u->m.gas && u->gas_at == u->m.gas_at));
+        CHECK(!u->lights == !u->m.lights);
+        CHECK(u->shield[0] == u->m.foe[0].shield);
+        if (pass == 4) {                         /* more than one of them */
+            u->m.gas = u->gas = 2;
+            u->m.gas_at = u->gas_at = u->m.at[0];
+            u->m.lights = u->lights = 2;
+            CHECK(mission_gear_up(&u->m) == GEAR_ALL);
+        }
+        if (pass == 2) {                         /* on the card, and shot at */
+            u->target = 0;
+            hub_ui_draw(&app);
+            CHECK(!hub_ui_clipped(&app));
+        }
+        hub_ui_draw(&app);
+        CHECK(!hub_ui_clipped(&app));
+        if (pass == 0 || pass == 3) {            /* where not to stand */
+            CHECK(choose("MOVE"));
+            CHECK(u->pick == PICK_MOVE);
+            for (i = 0; i < 4; ++i) {
+                u->spot = (uint8_t)((pass ? 2 : u->m.gas_at) + i);
+                hub_ui_draw(&app);
+                CHECK(!hub_ui_clipped(&app));
+            }
+            key(UI_BACK);
+        }
+        u->target = MIS_TGT_OP;
+        u->m.spent = u->m.held[GHOST_YOU] = 0;
+        press('h');
+        CHECK(choose_quietly(what) && !u->dim[u->cursor]);
+        hub_ui_draw(&app);
+        CHECK(!hub_ui_clipped(&app));
+        CHECK(choose(what) && !u->deck);
+        told();
+        CHECK(!mission_gear_up(&u->m) && !u->gas && !u->lights);
+        CHECK(!u->shield[0] && !u->shield[1]);
+        CHECK(!u->foe_hp[MIS_GUARDS] && !u->foe_hp[MIS_GUARDS + 1]);
+        hub_ui_draw(&app);
+        CHECK(!hub_ui_clipped(&app));
+        in_hand(0);
+        sit_it_out();
+    }
+}
+#endif
 
 /* The Sys-Op as a ghost: the attacks with the clock and with the crew in
  * hand, a duel of your own and one of theirs, and what follows a win and a
@@ -1445,7 +1630,7 @@ static void test_sysop(void)
     frames(300);
     CHECK(u->paused && u->ask == ASK_WAITING);
     was = u->m.total_turns;
-    CHECK(choose("NO ATTACK") && !u->paused);
+    CHECK(choose(NO_ATTACK) && !u->paused);
     frames(3);
     CHECK(u->m.total_turns == was + 1 && u->ask == ASK_NOT_YET);
     u->m.held[GHOST_OP] = 9;
@@ -1460,6 +1645,7 @@ static void test_sysop(void)
         u->m.held[GHOST_OP] = u->m.held[GHOST_YOU] = 0;
         u->m.op_wait = 0;
         u->m.signal[GHOST_YOU] = u->m.signal_max[GHOST_YOU];
+        u->m.signal[GHOST_OP] = u->m.signal_max[GHOST_OP];
         frames(200);
     }
     CHECK(mission_dared(&u->m));
@@ -1506,6 +1692,10 @@ static void test_sysop(void)
     /* A duel of your own is on at once. */
     u->m.signal[GHOST_OP] = u->m.signal_max[GHOST_OP];
     u->m.spent = 0;
+    if (!u->deck) {                              /* it went back to the crew */
+        press('h');
+        u->target = MIS_TGT_OP;
+    }
     CHECK(choose("DUEL"));
     CHECK(u->view == MV_DUEL && u->dv.card && u->dv.lone == DV_LONE);
     CHECK(mission_ui_hacking(u));
@@ -1571,11 +1761,18 @@ static void test_sysop(void)
     in_hand(0);
     sit_it_out();
 
-    /* With only the ghosts left in there, it is your move and then theirs. */
+    /* With only the ghosts left in there, and a crew that can do nothing to
+     * the pod, it is your move and then theirs. */
     roll_out(26);
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        while (campaign_specialty(app.c.squad[i].name) == SPEC_BREACHER) {
+            ++app.c.squad[i].name[0];
+        }
+    }
+    app.c.items[ITEM_FRAG] = app.c.items[ITEM_EMP] = 0;
     go_in();
     in_hand(1);
-    haunt_room(DS_HIVE);
+    haunt_room(DS_STROBE);            /* one with nothing to send out */
     memset(u->m.foe, 0, sizeof u->m.foe);
     u->m.turret_hp = 0;
     frames(30);
@@ -3315,6 +3512,9 @@ int main(int argc, char **argv)
         test_screens,
         test_mission_screens,
         test_sysop,
+#ifdef MIS_POD
+        test_pod, test_gear,
+#endif
         test_the_orders,
         test_leading,
         test_faces,

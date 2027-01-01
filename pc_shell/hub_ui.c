@@ -1068,7 +1068,7 @@ HUB_OWN const Site *survey(const Campaign *c)
             s.dark = 1;
             continue;
         }
-        n = map ? MIS_FOES : s.def.rooms[r].enemy_count;
+        n = map ? MIS_GUARDS : s.def.rooms[r].enemy_count;
         for (i = 0; i < n; ++i) {
             uint8_t kind = map ? map->room[r].foe[i]
                                : s.def.rooms[r].enemies[i].archetype_id;
@@ -1170,7 +1170,11 @@ static void intel_twist(const Site *s)
         break;
     default:
         if (s->sysop) {
+#ifdef MIS_POD
+            TEXT(C_LRED, "%s", OP_GEAR[mission_gear(s->sysop)].known);
+#else
             TEXT(C_LRED, "A SYS-OP IN THE LAST ROOM");
+#endif
         } else if (!any) {
             TEXT(C_MGREY, "NO SURPRISES.");
         }
@@ -1339,6 +1343,20 @@ int fits_job(const Campaign *c, const Row *r, char *why, int size)
     }
     switch (r->arg) {
     case ITEM_EMP:
+#ifdef MIS_POD
+        if (mission_gear(s->sysop) == GEAR_DRONES) {
+            snprintf(why, size, "ONE DROPS A SYS-OP'S DRONE.");
+            return 1;
+        }
+        if (mission_gear(s->sysop) == GEAR_WARD) {
+            snprintf(why, size, "IT SHORTS THEIR SHIELDS.");
+            return 1;
+        }
+        if (mission_gear(s->sysop) == GEAR_ALL) {
+            snprintf(why, size, "GOOD FOR SHIELDS AND DRONES");
+            return 1;
+        }
+#endif
         return bots && crowd_line(why, size, s->machines, "BOT");
     case ITEM_FRAG:
         return !bots && crowd_line(why, size, s->humans, "GUARD");
@@ -1348,6 +1366,12 @@ int fits_job(const Campaign *c, const Row *r, char *why, int size)
         snprintf(why, size, "THE VAULT IS AIR-GAPPED.");
         return s->dark;
     case ITEM_AP_ROUNDS:
+#ifdef MIS_POD
+        if (s->sysop) {
+            snprintf(why, size, "THEY GET INTO A SYS-OP'S POD.");
+            return 1;
+        }
+#endif
         if (s->turrets) {
             return crowd_line(why, size, s->turrets, "TURRET");
         }

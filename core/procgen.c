@@ -62,7 +62,10 @@ const ArchetypeDef CORP_ENEMY_TABLE[PG_ARCHETYPES] = {
     { "Iron Ronin",            2, 3, 24, 5, 0 },
     { "Mirror Blade",          2, 3, 20, 4, 0 },
     { "Bone Saber",            2, 3, 24, 4, 0 },
-    { "Vault Duelist",         2, 3, 22, 5, 0 }
+    { "Vault Duelist",         2, 3, 22, 5, 0 },
+#ifdef PG_SWARM
+    { "Hive Drone",            1, 1,  8, 0, 1 }
+#endif
 };
 
 /* From the balance simulator: attack and damage grow with the level, and a

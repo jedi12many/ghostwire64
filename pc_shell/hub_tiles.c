@@ -1803,6 +1803,14 @@ static void draw_rooms(const Campaign *c, const Site *s, int y, int h)
         }
         if (last && s->sysop && c->job.data >= 2) {
             ADD(IC_CONSOLE, C_PURPLE);
+#ifdef MIS_POD
+            if (mission_gear(s->sysop)) {    /* and what they have there */
+                const OpGearText *gear = &OP_GEAR[mission_gear(s->sysop)];
+
+                /* a drone in their color, as the guards have bots */
+                ADD(gear->icon, gear->icon == IC_BOT ? C_PURPLE : gear->color);
+            }
+#endif
         }
         if (last) {
             ADD(IC_VAULT, C_YELLOW);

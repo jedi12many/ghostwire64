@@ -279,13 +279,16 @@ static const char *const tag[PG_ARCHETYPES] = {
     "SENTRY", "CAM", "AGENT", "PULSE", "SONIC", "STROBE", "BLADE",
     "GUARD", "CHEM", "TROOPR", "HOUND", "TOXIN", "BRUTE", "JUGGER",
     "GUARD", "TELLER", "OFFICR", "WALKER", "SARGE", "BIPED", "CAPTN",
-    "RONIN", "MIRROR", "SABER", "DUELST"
+    "RONIN", "MIRROR", "SABER", "DUELST",
+#ifdef PG_SWARM
+    "HIVE"
+#endif
 };
 
 /* The ones who carry a blade: the Ghost-Blade and every corp's swordsman. */
 static int swordsman(const Foe *f)
 {
-    return f->archetype >= PG_BLADES ||
+    return (f->archetype >= PG_BLADES && mission_melee(f->archetype)) ||
            (f->archetype == 13 && mission_melee(f->archetype));
 }
 
@@ -573,6 +576,58 @@ static void crew_marks(const MissionUi *u, const Campaign *c)
     }
 }
 
+#ifdef MIS_POD
+/* One of Hive's: four rotors on a cross, and a shadow under it. */
+static void drone(const MissionUi *u, int i, int x, int y, int color)
+{
+    unsigned clock = u->sh.clock + (unsigned)i * 7;
+    int k, up = (int)(clock / 10 & 1);
+
+    gfx_rect(x - 3, y + 4, 7, 1, C_DGREY);
+    y -= 1 + up;
+    for (k = -3; k <= 3; ++k) {
+        gfx_px(x + k, y + k, C_WHITE);
+        gfx_px(x + k, y - k, C_WHITE);
+    }
+    gfx_rect(x - 2, y - 1, 5, 3, color);
+    gfx_px(x, y, C_LRED);
+    for (k = 0; k < 4; ++k) {
+        int wide = (clock / 3 + (unsigned)k) & 1 ? 7 : 3;
+
+        gfx_rect(x + (k & 1 ? 5 : -5) - wide / 2, y + (k & 2 ? 3 : -4), wide,
+                 1, color);
+    }
+}
+#endif
+
+#ifdef MIS_POD
+/* A shield round one of the guards: a ring with a glint going round it, and
+ * thinner once most of it is gone. */
+static void shield(const MissionUi *u, int i, int x, int y, int half)
+{
+    static const int8_t ring[16][2] = {
+        { 0, -8 }, { 3, -7 }, { 6, -6 }, { 7, -3 }, { 8, 0 }, { 7, 3 },
+        { 6, 6 }, { 3, 7 }, { 0, 8 }, { -3, 7 }, { -6, 6 }, { -7, 3 },
+        { -8, 0 }, { -7, -3 }, { -6, -6 }, { -3, -7 }
+    };
+    int k, more = half > 4 ? half - 4 : 0;
+    int glint = (int)(u->sh.clock / 5 + (unsigned)i * 5) & 15;
+
+    for (k = 0; k < 16; ++k) {
+        int dx = ring[k][0], dy = ring[k][1];
+        int lit = ((k - glint) & 15) < 2;
+
+        if (u->shield[i] < 6 && k & 1 && !lit) {
+            continue;
+        }
+        dx += dx > 0 ? more : dx < 0 ? -more : 0;
+        dy += dy > 0 ? more : dy < 0 ? -more : 0;
+        gfx_rect(x + dx - (dx < 0), y + dy - (dy < 0), 2, 2,
+                 lit ? C_WHITE : C_LBLUE);
+    }
+}
+#endif
+
 static void foe_marks(const MissionUi *u)
 {
     int i, x, y;
@@ -592,13 +647,19 @@ static void foe_marks(const MissionUi *u)
         if (u->reel[WHO_FOE + i] > 10) {
             color = C_WHITE;
         }
+#ifdef MIS_POD
+        if (f->archetype == PG_SWARM) {
+            drone(u, i, PANE_X + x, PANE_Y + y, color);
+            half = 5;
+        } else
+#endif
         if (big) {
             hud_icon(PANE_X + x - 8, PANE_Y + y - 8,
                      f->is_tech ? IC_MECH : IC_SKULL, 2, color);
         } else {
             dot(PANE_X + x, PANE_Y + y, color);
         }
-        if (f->archetype >= PG_BLADES) {          /* plate */
+        if (swordsman(f) && f->archetype >= PG_BLADES) {          /* plate */
             hud_box(PANE_X + x - 5, PANE_Y + y - 4, 10, 9, C_LGREY);
         }
         if (swordsman(f)) {
@@ -606,6 +667,11 @@ static void foe_marks(const MissionUi *u)
         }
         hud_bar(PANE_X + x - 6, PANE_Y + y - half - 3, 13, 2, u->foe_hp[i],
                 f->max_hp, C_LRED);
+#ifdef MIS_POD
+        if (u->shield[i]) {
+            shield(u, i, PANE_X + x, PANE_Y + y, half);
+        }
+#endif
         if (f->frozen) {
             hud_box(PANE_X + x - half - 2, PANE_Y + y - half - 1,
                     half * 2 + 4, half * 2 + 3, C_LBLUE);
@@ -777,6 +843,86 @@ static int stash_color(const MissionUi *u)
          : u->stash_mark == STASH_JAMMED ? C_RED : C_YELLOW;
 }
 
+#ifdef MIS_POD
+#define POD_W 17
+#define POD_H 23
+
+/* The Sys-Op's pod: an armored shell with them in it behind the glass. */
+static const char *const pod_shape[POD_H] = {
+    ".....#######.....", "...##-------##...", "..#-----------#..",
+    ".#--ggggggggg--#.", ".#-ggggggggggg-#.", "##-gggghhhgggg-##",
+    "#--ggghhhhhggg--#", "#--ggghohohggg--#", "#--ggghhhhhggg--#",
+    "#--gggghhhgggg--#", "#--ggghhhhhggg--#", "#--gghhhhhhhgg--#",
+    "#--gghhhhhhhgg--#", "##-gghhhhhhhgg-##", ".#-gghhhhhhhgg-#.",
+    ".#--ggggggggg--#.", ".#-------------#.", "##-l-l-----l-l-##",
+    "#---------------#", "#-#############-#", "#################",
+    ".##...........##.", ".##...........##."
+};
+
+static void pod(const MissionUi *u)
+{
+    const Mission *m = &u->m;
+    int up = u->signal[GHOST_OP] != 0, x, y, i, j, from, color;
+    unsigned clock = u->sh.clock;
+
+    mission_ui_spot(u, WHO_CONSOLE, &x, &y);
+    x += PANE_X - POD_W / 2;
+    y += PANE_Y - POD_H / 2;
+    for (j = 0; j < POD_H; ++j) {
+        const char *s = pod_shape[j];
+
+        for (i = 0; i < POD_W; i = from) {
+            for (from = i + 1; from < POD_W && s[from] == s[i]; ++from) {
+            }
+            switch (s[i]) {
+            case '.':
+                continue;
+            case '#':
+                color = up ? C_LGREY : C_DGREY;
+                break;
+            case 'g':                        /* lit from inside */
+                color = !up ? C_BLACK : (clock / 20 + (unsigned)j) % 9
+                        ? C_PURPLE : C_LRED;
+                break;
+            case 'h':
+                color = up ? C_BLACK : C_DGREY;
+                break;
+            case 'o':
+                color = up ? C_YELLOW : C_RED;
+                break;
+            case 'l':
+                color = !up ? C_BLACK
+                      : (clock / 12 + (unsigned)i) % 4 ? C_LRED : C_YELLOW;
+                break;
+            default:
+                color = up ? C_MGREY : C_BLACK;
+                break;
+            }
+            gfx_rect(x + i, y + j, from - i, 1, color);
+        }
+    }
+    if (!up) {                               /* split from top to bottom */
+        for (j = 3; j < 16; ++j) {
+            gfx_rect(x + 8 + (j / 2 & 1 ? 1 : -1) * (j % 3), y + j, 1, 1,
+                     C_WHITE);
+        }
+        if (clock / 7 % 5 < 2) {
+            gfx_rect(x + 4 + (int)(clock / 7 % 9), y + 2 + (int)(clock / 5 % 12),
+                     2, 1, C_YELLOW);
+        }
+        return;
+    }
+    /* what has been eaten away runs down the sides of it */
+    for (i = 0; i < m->melted * 3; ++i) {
+        int at = i * 7 % POD_W, len = 5 + i * 5 % 7;
+        int drop = (int)((clock / 6 + (unsigned)i * 5) % 14);
+
+        gfx_rect(x + at, y + 4 + i % 3, 1, len, C_LGREEN);
+        gfx_rect(x + at, y + 4 + i % 3 + drop, 1, 2, C_GREEN);
+    }
+}
+#endif
+
 /* The turret, the stash, the console and what they came for. */
 static void fixtures(const MissionUi *u)
 {
@@ -805,10 +951,16 @@ static void fixtures(const MissionUi *u)
             hud_box(x - 6, y - 6, 13, 13, color);
         }
     }
+#ifdef MIS_POD
+    if (u->podded) {                         /* whole, or what is left of it */
+        pod(u);
+    }
+#else
     if (u->m.sysop) {
         mission_ui_spot(u, WHO_CONSOLE, &x, &y);
         hud_icon(PANE_X + x - 8, PANE_Y + y - 8, IC_CONSOLE, 2, C_LRED);
     }
+#endif
     if (u->m.room + 1 == u->m.def.room_count) {
         /* the vault CPU they came for */
         hud_icon(PANE_X + SCENE_CELL_X(MIS_VAULT_CELL) - 8,
@@ -858,8 +1010,24 @@ static void name_tags(const MissionUi *u, const Campaign *c)
              SCENE_CELL_Y(u->m.stash_cell) - 11,
              u->m.stash == STASH_SAFE ? "SAFE" : "LOCKER", stash_color(u));
     }
+#ifdef MIS_POD
+    if (u->signal[GHOST_OP]) {               /* the pod, and what it soaks */
+        char soak[12];
+
+        mission_ui_spot(u, WHO_CONSOLE, &x, &y);
+        snprintf(soak, sizeof soak, "SOAKS %u", mission_pod_soak(&u->m));
+        gfx_rect(PANE_X + x - 2 * (int)strlen(soak) - 1, PANE_Y + y + 12,
+                 4 * (int)strlen(soak) + 1, 7, C_BLACK);
+        tiny(x, y + 13, soak, u->m.melted ? C_LGREEN : C_LGREY);
+    }
+#endif
 #ifdef MIS_GHOSTS
     for (i = 0; i < GHOST_COUNT; ++i) {
+#ifdef MIS_POD                           /* not over who is in there */
+        if (i && u->haunt[i] == MIS_CONSOLE_CELL) {
+            continue;
+        }
+#endif
 #ifdef GW_C64                            /* side by side only yours has room */
         if (i && ghost_shown(u, 0) && u->gy[0] == u->gy[1] &&
             abs(u->gx[0] - u->gx[1]) < 32) {
@@ -1188,7 +1356,7 @@ static void lit_floor(const MissionUi *u)
     const uint8_t *hit = moving ? u->lit : u->area;
 
     if (!mission_ui_leading(u) || mission_ui_playing(u) || !u->pick ||
-        (shot && u->target < MIS_TGT_RIG)) {
+        (shot && !MU_RIG(u->target))) {
         return;
     }
     for (row = 0; row < FIELD_ROWS; ++row, y += 16) {
@@ -1218,6 +1386,101 @@ static void lit_floor(const MissionUi *u)
             bright ? C_WHITE : moving ? C_LGREEN : color);
 }
 
+#ifdef MIS_POD
+/* The gas, rolling about on the floor, with a line round what it gets this
+ * turn and dots where it is off to next. */
+static void gas(const MissionUi *u)
+{
+    unsigned clock = u->sh.clock;
+    int cell, k, x, y;
+
+#define OVER(cell_) mission_gas_over(&u->m, u->gas, u->gas_at, \
+                                     (uint8_t)(cell_))
+    for (cell = 0; cell < FIELD_CELLS; ++cell) {
+        uint8_t here = OVER(cell);
+        int col = cell % FIELD_COLS;
+
+        if (!here) {
+            continue;
+        }
+        x = PANE_X + SCENE_CELL_X(cell) - 8;
+        y = PANE_Y + SCENE_CELL_Y(cell) - 8;
+        if (here == 1) {                     /* thin, so they show in it */
+            for (k = 0; k < 16; ++k) {
+                int dx = (k * 4 + (k & 1) * 2 + (int)(clock / 12)) & 15;
+
+                if (((unsigned)(cell * 5 + k) + clock / 40) % 5) {
+                    gfx_rect(x + dx, y + k, dx < 15 ? 2 : 1, 1, C_BROWN);
+                }
+                if (((unsigned)(cell * 3 + k * 7) + clock / 25) % 6 == 0) {
+                    gfx_rect(x + ((dx + 7) & 15), y + k,
+                             ((dx + 7) & 15) < 15 ? 2 : 1, 1, C_ORANGE);
+                }
+            }
+        } else {
+            for (k = 0; k < 3; ++k) {
+                gfx_rect(x + 2 + (cell * 5 + k * 6) % 12, y + 2 + k * 5, 2, 1,
+                         C_BROWN);
+            }
+        }
+        if (here != 1) {
+            continue;
+        }
+        if (cell < FIELD_COLS || OVER(cell - FIELD_COLS) != 1) {
+            gfx_rect(x, y, 16, 1, C_ORANGE);
+        }
+        if (cell >= FIELD_CELLS - FIELD_COLS || OVER(cell + FIELD_COLS) != 1) {
+            gfx_rect(x, y + 15, 16, 1, C_ORANGE);
+        }
+        if (!col || OVER(cell - 1) != 1) {
+            gfx_rect(x, y, 1, 16, C_ORANGE);
+        }
+        if (col == FIELD_COLS - 1 || OVER(cell + 1) != 1) {
+            gfx_rect(x + 15, y, 1, 16, C_ORANGE);
+        }
+    }
+#undef OVER
+}
+#endif
+
+#ifdef MIS_POD
+/* The lights on the pod: the floor is bright wherever they reach, with two slow
+ * beams going round. Nothing flickers: it is bright, not a strobe. */
+static void lights(const MissionUi *u)
+{
+    int cell, k, j, x, y, px, py;
+    unsigned clock = u->sh.clock;
+
+    if (!u->lights) {
+        return;
+    }
+    mission_ui_spot(u, WHO_CONSOLE, &px, &py);
+    for (cell = 0; cell < FIELD_CELLS; ++cell) {
+        if (!mission_in_light(&u->m, (uint8_t)cell)) {
+            continue;
+        }
+        x = SCENE_CELL_X(cell) - 8;
+        y = SCENE_CELL_Y(cell) - 8;
+        for (k = 0; k < 16; ++k) {
+            for (j = k & 1; j < 16; j += 2) {
+                /* how far round from the beam, in 256ths of a turn or so */
+                int ax = x + j - px, ay = y + k - py;
+                int far = abs(ax) + abs(ay) + 1;
+                int turn = ay >= 0
+                    ? (ax >= 0 ? ay * 64 / far : 128 - ay * 64 / far)
+                    : ax < 0 ? 128 - ay * 64 / far : 256 + ay * 64 / far;
+                int beam = ((turn - (int)(clock / 3)) & 127) < 10;
+
+                if (beam || (k & 1) == 0) {
+                    gfx_px(PANE_X + x + j, PANE_Y + y + k,
+                           beam ? C_YELLOW : C_BROWN);
+                }
+            }
+        }
+    }
+}
+#endif
+
 /* Who is up, what they are aiming at, and who a throw would catch. */
 static void lead_marks(const MissionUi *u)
 {
@@ -1244,6 +1507,12 @@ static void lead_marks(const MissionUi *u)
         }
     }
     caught = u->pick ? u->hurt : 0;
+#ifdef MIS_POD
+    if (caught & MIS_POD_BIT) {
+        mission_ui_spot(u, WHO_CONSOLE, &x, &y);
+        corners(x, y, 12, C_YELLOW);
+    }
+#endif
 #ifdef GW_C64                            /* the others change colour there */
     for (i = MIS_BODIES; i <= MIS_BODIES; ++i) {
 #else
@@ -1324,7 +1593,11 @@ static void lead_line(const MissionUi *u, const Campaign *c)
         textf(0, INFO_Y, C_LRED, "THEIR TURN");
         return;
     }
-    if (m->fogged & (1u << u->seat)) {
+    if ((m->fogged & (1u << u->seat))
+#ifdef MIS_POD
+        || mission_lit(m, m->at[u->seat])
+#endif
+        ) {
         textf(0, INFO_Y, C_CYAN, "%.8s CAN HARDLY SEE", s->name);
         return;
     }
@@ -1349,6 +1622,12 @@ static void target_marks(const MissionUi *u)
     }
 #endif
     mission_ui_spot(u, WHO_TARGET(u->target), &x, &y);
+#ifdef MIS_POD
+    if (u->target == MIS_TGT_POD) {
+        corners(x, y, 13, C_YELLOW);
+        return;
+    }
+#endif
     half = u->target >= MIS_TGT_TURRET || boss(&u->m.foe[u->target]) ? 10 : 6;
 #ifdef GW_C64
     i = spare();
@@ -1571,6 +1850,10 @@ static void draw_cam(const MissionUi *u, const Campaign *c, uint8_t place)
     corpses(u, c);
 #ifdef MIS_ORDERS
     lit_floor(u);
+#endif
+#ifdef MIS_POD
+    lights(u);
+    gas(u);
 #endif
 #ifdef GW_C64
     people(u, c);
@@ -2139,6 +2422,11 @@ static void draw_dossier(const MissionUi *u, const Campaign *c)
         textf(6, 24, C_CYAN, f->is_tech ? "MACHINE" : "HUMAN");
         textf(6, 32, C_WHITE, "HP %u/%u", f->hp, f->max_hp);
         textf(0, 60 + LOWER, C_WHITE, "ARMOR  %u", f->armor);
+#ifdef MIS_POD
+        if (f->shield) {
+            textf(12, 60 + LOWER, C_LBLUE, "SHIELD %u", f->shield);
+        }
+#endif
         textf(0, 68 + LOWER, C_WHITE, "ATTACK +%u", f->atk);
         textf(0, 76 + LOWER, C_WHITE, "DAMAGE %u", f->dmg);
         textf(0, 92 + LOWER, C_YELLOW, "%s", f->frozen ? "FROZEN"
@@ -2161,9 +2449,20 @@ static void draw_dossier(const MissionUi *u, const Campaign *c)
         textf(6, 24, C_CYAN, "SYS-OP");
         textf(6, 32, C_WHITE, "SIGNAL %u/%u", m->signal[GHOST_OP],
               m->signal_max[GHOST_OP]);
+#ifdef MIS_POD
+        textf(0, 60 + LOWER, C_MGREY, "IN A POD THAT SOAKS %u OF",
+              mission_pod_soak(m));
+        textf(0, 68 + LOWER, C_MGREY, "EVERY HIT. MELT IT, AND");
+        textf(0, 76 + LOWER, C_MGREY, "THE CREW GETS AT THEM TOO.");
+        textf(0, 92 + LOWER, C_YELLOW, "%s",
+              OP_GEAR[mission_gear(m->sysop)].file[0]);
+        textf(0, 100 + LOWER, C_YELLOW, "%s",
+              OP_GEAR[mission_gear(m->sysop)].file[1]);
+#else
         textf(0, 60 + LOWER, C_MGREY, "ONLY YOUR GHOST CAN HURT");
         textf(0, 68 + LOWER, C_MGREY, "THEIRS. UNTIL IT DOES THEY");
         textf(0, 76 + LOWER, C_MGREY, "HELP THE GUARDS.");
+#endif
 #endif
     } else {
         textf(0, 24, C_MGREY, "NOTHING TARGETED.");
@@ -2203,7 +2502,7 @@ static void draw_map(const MissionUi *u)
         if (m->story) {
             const StoryRoom *s = &story_map(m->story, m->part)->room[i];
 
-            for (k = 0; k < MIS_FOES && s->foe[k] != MIS_NONE; ++k) {
+            for (k = 0; k < MIS_GUARDS && s->foe[k] != MIS_NONE; ++k) {
                 ++foes;
             }
             turret = s->turret;

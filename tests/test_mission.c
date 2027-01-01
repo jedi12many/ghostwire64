@@ -183,7 +183,34 @@ enum { MIXED, SHY, DUELLIST };
 static uint8_t manner = MIXED;
 static struct {
     long rooms, won, lost, held, turns, dares, refused, undone, tampered, struck;
+    long melted, pod, broken, hacked, back;
+    long gear, choked, choke, drones, countered, downs, blocked;
 } spook;
+#ifdef MIS_POD
+static uint8_t unarmed;                  /* Sys-Ops with nothing in the room */
+
+/* Whether what is in the room is worth a turn of the ghost's. */
+static uint8_t pressed(const Mission *m, const Campaign *c)
+{
+    uint8_t i, n = 0;
+
+    for (i = 0; m->gas && i < CAM_SQUAD_MAX; ++i) {
+        n = (uint8_t)(n + (c->squad[i].level && c->squad[i].hp &&
+                           mission_gassed(m, m->at[i]) == 1));
+    }
+    for (i = 0; m->lights && i < CAM_SQUAD_MAX; ++i) {
+        n = (uint8_t)(n + (c->squad[i].level && c->squad[i].hp &&
+                           mission_lit(m, m->at[i])));
+    }
+    if (n > 1 || mission_swarm(m) == MIS_SWARM) {
+        return 1;
+    }
+    for (i = n = 0; i < MIS_GUARDS; ++i) {
+        n = (uint8_t)(n + (m->foe[i].hp && m->foe[i].shield > 4));
+    }
+    return n > 2;
+}
+#endif
 
 /* What the ghost does this turn, or DO_WATCH to help the crew instead. */
 static uint8_t haunt(Mission *m, const Campaign *c)
@@ -197,6 +224,19 @@ static uint8_t haunt(Mission *m, const Campaign *c)
         (manner == DUELLIST || m->turn % 5 == 3)) {
         return DO_DUEL;
     }
+#ifdef MIS_POD
+    if (mission_can(m, c, DO_COUNTER) && pressed(m, c) && !(m->turn & 1)) {
+        ++spook.countered;
+        return DO_COUNTER;
+    }
+    /* The guards are down: a way in for the crew, unless a jolt will do. */
+    if (mission_room_quiet(m) &&
+        mission_can(m, c, DO_MELT) &&
+        m->signal[GHOST_OP] > MIS_JOLT + campaign_deck_cpu(c)) {
+        ++spook.melted;
+        return DO_MELT;
+    }
+#endif
     if (mission_can(m, c, DO_JOLT)) {
         return DO_JOLT;
     }
@@ -218,9 +258,29 @@ static uint8_t choose(Mission *m, const Campaign *c)
     uint8_t i, t, k;
 
 #ifdef MIS_GHOSTS
+#ifdef MIS_POD
+    /* One thing a turn: the crew's turn to be helped is every other one, as
+     * long as there is somebody to help them with. */
+    uint8_t net = haunt(m, c), save = 0;
+
+    if (m->sysop && net != DO_DUEL && net != DO_COUNTER && !(m->turn & 1)) {
+        for (i = 0; i < sizeof order; ++i) {
+            t = best_target(m, c, order[i]);
+            if (t != MIS_NONE && (t >= MIS_FOES || m->foe[t].hp >= 10)) {
+                CHECK(mission_hack(m, c, order[i], t));
+                ++spook.hacked;
+                return DO_WATCH;
+            }
+        }
+    }
+    if (net != DO_WATCH) {
+        return net;
+    }
+#else
     /* One in the net, and a hack too if there is the RAM for both; they take
      * turns at being the one that goes without. */
     uint8_t net = haunt(m, c), save = 0;
+#endif
 
     if (net == DO_DUEL) {
         return net;
@@ -369,7 +429,16 @@ static void lead_turn(Mission *m, Campaign *c, uint8_t act)
     uint8_t s, to;
 
     mission_open_turn(m, c, act);
-    for (s = 0; s < CAM_SQUAD_MAX && !mission_room_quiet(m); ++s) {
+    for (s = 0; s < CAM_SQUAD_MAX; ++s) {
+#ifdef MIS_POD
+        if (mission_room_quiet(m) && !mission_pod_open(m, c)) {
+            break;
+        }
+#else
+        if (mission_room_quiet(m)) {
+            break;
+        }
+#endif
         if (!mission_can_order(m, c, s, ORD_DECIDE)) {
             continue;
         }
@@ -457,6 +526,11 @@ static int run(Mission *m, Campaign *c, int scout)
         }
         haunted = m->sysop;
         spook.turns += haunted != 0;
+#ifdef MIS_POD
+        if (unarmed) {
+            m->gear_wait = 99;
+        }
+#endif
 #endif
         if (lead) {
             lead_turn(m, c, act);
@@ -472,6 +546,22 @@ static int run(Mission *m, Campaign *c, int scout)
             spook.tampered += m->event[i].type == EV_TAMPER;
             spook.struck += m->event[i].type == EV_GHOST &&
                             m->event[i].a == GHOST_OP;
+#ifdef MIS_POD
+            spook.pod += m->event[i].type == EV_POD ? m->event[i].v : 0;
+            spook.broken += i && m->event[i].type == EV_ROOTED &&
+                            m->event[i - 1].type == EV_POD;
+            spook.back += m->event[i].type == EV_BACK_IN;
+            spook.gear += m->event[i].type == EV_GAS ||
+                          m->event[i].type == EV_WARD ||
+                          m->event[i].type == EV_LIGHTS ||
+                          m->event[i].type == EV_LAUNCH;
+            spook.choked += m->event[i].type == EV_CHOKE;
+            spook.blocked += m->event[i].type == EV_BLOCK ? m->event[i].v : 0;
+            spook.choke += m->event[i].type == EV_CHOKE ? m->event[i].v : 0;
+            spook.drones += m->event[i].type == EV_FOE_HIT &&
+                            m->event[i].a >= MIS_GUARDS ? m->event[i].v : 0;
+            spook.downs += m->event[i].type == EV_SEAT_DOWN;
+#endif
         }
 #endif
         for (i = 0; i < m->events; ++i) {
@@ -529,7 +619,7 @@ static void test_maps(void)
 
                 CHECK(r->name[0] && strlen(r->name) <= 18);
                 CHECK(r->foe[0] != MIS_NONE);
-                for (i = 0; i < MIS_FOES && r->foe[i] != MIS_NONE; ++i) {
+                for (i = 0; i < MIS_GUARDS && r->foe[i] != MIS_NONE; ++i) {
                     const ArchetypeDef *d = &CORP_ENEMY_TABLE[r->foe[i]];
 
                     /* Two out of turn: the Director's Oni War-Mech holds the
@@ -616,7 +706,7 @@ static void test_scout(void)
         for (i = 0; i < MIS_FOES; ++i) {
             n = (uint8_t)(n + (m.foe[i].hp != 0));
         }
-        CHECK(n == m.def.rooms[0].enemy_count + 1 || n == MIS_FOES);
+        CHECK(n == m.def.rooms[0].enemy_count + 1 || n == MIS_GUARDS);
     }
 }
 
@@ -1035,6 +1125,10 @@ static void haunted(Mission *m, Campaign *c)
     mission_next_room(m, c);
     for (i = 0; i < 4; ++i) {
         c->squad[i].hp = 250;
+        /* nor anybody whose gun would get into the pod */
+        while (campaign_specialty(c->squad[i].name) == SPEC_BREACHER) {
+            ++c->squad[i].name[0];
+        }
     }
     m->ram = m->ram_max = 90;
     m->op_wait = 200;
@@ -1082,7 +1176,16 @@ static void test_ghosts(void)
     CHECK(mission_hack(&m, &c, DO_OPTIC, (uint8_t)i) && m.spent == DID_WORLD);
     CHECK(!mission_can_hack(&m, &c, DO_SERVO, MIS_TGT_TURRET));
     m.haunt[GHOST_YOU] = m.haunt[GHOST_OP];
+#ifdef MIS_POD                           /* that was it, for this turn */
+    CHECK(!mission_can(&m, &c, DO_JOLT) && !mission_can(&m, &c, DO_DUEL) &&
+          !mission_can(&m, &c, DO_MELT));
+    m.spent = 0;
+    CHECK(mission_strike(&m, &c, DO_JOLT));
+    CHECK(!mission_can_hack(&m, &c, DO_SERVO, MIS_TGT_TURRET));
+    m.spent |= DID_WORLD;
+#else
     CHECK(mission_can(&m, &c, DO_JOLT) && mission_strike(&m, &c, DO_JOLT));
+#endif
     CHECK(m.spent == (DID_WORLD | DID_NET) && !mission_can(&m, &c, DO_JOLT) &&
           !mission_can(&m, &c, DO_DUEL) && !mission_strike(&m, &c, DO_JOLT));
     m.sysop = 0;                         /* with no Sys-Op, hack away */
@@ -1214,6 +1317,9 @@ static void test_ghosts(void)
         }
         mission_turn(&m, &c, DO_WATCH);
         CHECK(told(&m, EV_DAZZLE) ? m.fogged != 0
+#ifdef MIS_POD
+              : told(&m, EV_WARD) ? m.ward != 0  /* or what they have there */
+#endif
                                   : told(&m, EV_TAMPER) || told(&m, EV_UNDO));
         CHECK(!told(&m, EV_DARE) && !told(&m, EV_GHOST));
     }
@@ -1327,6 +1433,495 @@ static void test_ghosts(void)
         mission_turn(&m, &c, DO_WATCH);
     }
     CHECK(told(&m, EV_TAMPER) && told(&m, EV_RIG) && told(&m, EV_BLAST));
+}
+#endif
+
+#ifdef MIS_POD
+/* The Sys-Op in the pod: what it soaks, who gets through, melting it, and
+ * what breaking it does for a ghost that is locked out. */
+static void test_pod(void)
+{
+    static Campaign c;
+    static Mission m, k;
+    uint8_t i, soak, dmg, pct, was;
+    int n, hits;
+
+    haunted(&m, &c);
+    memset(m.ground, 0, sizeof m.ground);
+    memset(m.foe, 0, sizeof m.foe);
+    memset(m.cyber, 0, sizeof m.cyber);
+    m.turret_hp = 0;
+    m.kit = 0;
+    for (i = 0; i < 4; ++i) {
+        m.at[i] = FIELD_CELL(4, i);
+    }
+    m.signal[GHOST_OP] = m.signal_max[GHOST_OP] = 200;
+    m.held[GHOST_OP] = 200;
+    k = m;
+    soak = mission_pod_soak(&m);
+    CHECK(soak >= MIS_EMP_DMG && soak >= MIS_THROW_DMG);
+
+    /* No gun, frag or EMP does anything to it as it is. */
+    for (i = 0; i < 4; ++i) {
+        c.squad[i].weapon = PG_GEAR(GEAR_WEAPON, 5, BJ_COND_MINT);
+        strcpy(c.squad[i].name, "PODTEST");
+    }
+    for (i = 0; i < 4; ++i) {
+        uint8_t breacher = campaign_specialty(c.squad[i].name) == SPEC_BREACHER;
+
+        CHECK((mission_pod_shot(&m, &c, i) != 0) == breacher);
+    }
+    CHECK(!mission_pod_throw(&m, ORD_EMP) && !mission_pod_throw(&m, ORD_FRAG));
+    CHECK(!(mission_caught(&m, &c, ORD_EMP, MIS_CONSOLE_CELL) & MIS_POD_BIT));
+
+    /* A breacher gets through, with AP rounds by more. */
+    for (n = 0; n < 2000; ++n) {
+        sprintf(c.squad[0].name, "B%d", n);
+        if (campaign_specialty(c.squad[0].name) == SPEC_BREACHER) {
+            break;
+        }
+    }
+    CHECK(n < 2000);
+    dmg = mission_pod_shot(&m, &c, 0);
+    CHECK(dmg && mission_in_sight(&m, &c, 0, MIS_TGT_POD));
+    CHECK(mission_pod_open(&m, &c));
+    m.kit = 1u << SPEC_BREACHER;
+    CHECK(mission_pod_shot(&m, &c, 0) > dmg);
+    m.kit = 0;
+
+    /* Melting it is the ghost's turn, and two of them is all it takes. */
+    m.ram = 90;
+    m.haunt[GHOST_YOU] = FIELD_CELL(4, 2);
+    CHECK(mission_strike(&m, &c, DO_MELT) && m.melted == 1);
+    CHECK(mission_pod_soak(&m) < soak && told(&m, EV_MELT));
+    CHECK(!mission_can(&m, &c, DO_MELT));
+    m.spent = 0;
+    CHECK(mission_strike(&m, &c, DO_MELT));
+    m.spent = 0;
+    CHECK(!mission_can(&m, &c, DO_MELT));
+    m.melted = 0;
+    m.haunt[GHOST_YOU] = FIELD_CELL(0, 2);
+    CHECK(!mission_can(&m, &c, DO_MELT) ||
+          field_dist(FIELD_CELL(0, 2), MIS_CONSOLE_CELL) <=
+          m.drift + MIS_REACH);
+    m.melted = MIS_MELT;
+    CHECK(mission_pod_throw(&m, ORD_EMP) && mission_pod_throw(&m, ORD_FRAG));
+    CHECK(mission_caught(&m, &c, ORD_EMP, MIS_CONSOLE_CELL) & MIS_POD_BIT);
+
+    /* What is on the card is what comes off their signal. */
+    k = m;
+    pct = mission_shot(&m, &c, 0, MIS_TGT_POD, &dmg);
+    CHECK(pct > 40 && dmg == mission_pod_shot(&m, &c, 0));
+    for (n = hits = 0; n < 2000; ++n) {
+        m = k;
+        m.rng = (uint16_t)(n * 977 + 1);
+        was = m.signal[GHOST_OP];
+        mission_open_turn(&m, &c, DO_WATCH);
+        CHECK(mission_order(&m, &c, 0, ORD_SHOOT, MIS_TGT_POD));
+        if (m.signal[GHOST_OP] < was) {
+            ++hits;
+            CHECK(was - m.signal[GHOST_OP] >= dmg);
+        }
+    }
+    CHECK(hits * 100 > n * (pct - 5) && hits * 100 < n * (pct + 5));
+    m = k;
+    c.items[ITEM_EMP] = 1;
+    mission_open_turn(&m, &c, DO_WATCH);
+    CHECK(mission_order(&m, &c, 1, ORD_EMP, MIS_CONSOLE_CELL));
+    CHECK(m.signal[GHOST_OP] == 200 - mission_pod_throw(&m, ORD_EMP));
+
+    /* Left to themselves they go for it once nobody is left to shoot at, and
+     * it ends the room. */
+    m = k;
+    m.signal[GHOST_OP] = 30;
+    for (n = 0; n < 12 && m.phase == MIS_COMBAT; ++n) {
+        m.op_calls = 0;
+        mission_turn(&m, &c, DO_WATCH);
+    }
+    CHECK(m.phase == MIS_WON && !m.sysop && told(&m, EV_ROOTED));
+
+    /* Locked out, and the crew lets you back in by breaking it. */
+    m = k;
+    m.foe[0].hp = m.foe[0].max_hp = 200;
+    m.at[MIS_BODY_FOE] = FIELD_CELL(11, 0);
+    m.signal[GHOST_YOU] = 0;
+    m.signal[GHOST_OP] = 1;
+    CHECK(mission_locked_out(&m));
+    for (n = 0; n < 20 && m.sysop; ++n) {
+        mission_open_turn(&m, &c, DO_WATCH);
+        CHECK(mission_order(&m, &c, 0, ORD_SHOOT, MIS_TGT_POD));
+        if (!m.sysop) {
+            break;
+        }
+        mission_close_turn(&m, &c);
+        m.foe[0].hp = 200;
+    }
+    CHECK(!m.sysop && !mission_locked_out(&m) && told(&m, EV_BACK_IN));
+    CHECK(m.signal[GHOST_YOU] && m.signal[GHOST_YOU] <=
+          m.signal_max[GHOST_YOU] / 4 + 1);
+    CHECK(!mission_in_sight(&m, &c, 0, MIS_TGT_POD));
+}
+#endif
+
+#ifdef MIS_POD
+/* What the Auditor and Hive have in the room. */
+static void test_gear(void)
+{
+    static Campaign c;
+    static Mission m, k;
+    uint8_t i, j, was[4], hp;
+    int n, hits;
+
+    CHECK(mission_gear(1 + DS_AUDITOR) == GEAR_GAS);
+    CHECK(mission_gear(1 + DS_HIVE) == GEAR_DRONES);
+    CHECK(mission_gear(1 + DS_BULWARK) == GEAR_WARD);
+    CHECK(mission_gear(1 + DS_STROBE) == GEAR_LIGHTS);
+    CHECK(mission_gear(1 + DS_ARCHITECT) == GEAR_ALL);
+    CHECK(mission_gear(0) == GEAR_NONE);
+
+    haunted(&m, &c);
+    memset(m.ground, 0, sizeof m.ground);
+    memset(m.foe, 0, sizeof m.foe);
+    memset(m.cyber, 0, sizeof m.cyber);
+    m.turret_hp = m.hearts = 0;
+    m.foe[0].hp = m.foe[0].max_hp = 200;         /* somebody, far off */
+    m.foe[0].frozen = 200;
+    m.at[MIS_BODY_FOE] = FIELD_CELL(11, 4);
+    m.signal[GHOST_OP] = m.signal_max[GHOST_OP] = 200;
+    m.signal[GHOST_YOU] = m.signal_max[GHOST_YOU] = 200;
+    m.op_wait = 200;
+    for (i = 0; i < 4; ++i) {
+        m.at[i] = FIELD_CELL(2, i);
+    }
+    k = m;
+
+    /* Gas: over the crew, hurting nobody the turn it opens. */
+    m.sysop = 1 + DS_AUDITOR;
+    m.gear_wait = 1;
+    for (i = 0; i < 4; ++i) {
+        was[i] = c.squad[i].hp;
+    }
+    mission_open_turn(&m, &c, DO_WATCH);
+    for (i = 0; i < 4; ++i) {
+        CHECK(mission_order(&m, &c, i, ORD_KEEP_DOWN, 0));
+    }
+    mission_close_turn(&m, &c);
+    CHECK(told(&m, EV_GAS) == 1 && m.gas == MIS_GAS_TURNS);
+    CHECK(!told(&m, EV_CHOKE) && !told(&m, EV_GHOST));
+    for (i = n = 0; i < 4; ++i) {
+        n += mission_gassed(&m, m.at[i]) != 0;
+        CHECK(c.squad[i].hp == was[i]);
+    }
+    CHECK(n >= 2);
+    for (i = n = 0; i < FIELD_CELLS; ++i) {
+        n += mission_gassed(&m, i) == 1;
+    }
+    CHECK(n && n <= 9);
+    k = m;
+
+    /* Told to stay, they breathe it, for as much as it says, three times. */
+    m.held[GHOST_OP] = 200;
+    for (j = 0; j < MIS_GAS_TURNS; ++j) {
+        uint8_t in[4];
+
+        mission_open_turn(&m, &c, DO_WATCH);
+        for (i = 0; i < 4; ++i) {
+            c.squad[i].hp = 30;
+            in[i] = mission_gassed(&m, m.at[i]) == 1;
+            CHECK(mission_order(&m, &c, i, ORD_KEEP_DOWN, 0));
+        }
+        mission_close_turn(&m, &c);
+        for (i = 0; i < 4; ++i) {
+            CHECK(c.squad[i].hp == (in[i] ? 30 - mission_gas_dmg(&m) : 30));
+        }
+    }
+    CHECK(!m.gas && told(&m, EV_CLEAR) && m.foe[0].hp == 200);
+
+    /* Left to themselves they walk out, and not back in. */
+    m = k;
+    m.held[GHOST_OP] = 200;
+    for (i = 0; i < 4; ++i) {
+        c.squad[i].hp = 30;
+    }
+    for (j = 0; j < MIS_GAS_TURNS; ++j) {
+        mission_turn(&m, &c, DO_WATCH);
+        CHECK(told(&m, EV_CHOKE) <= (j ? 1 : 2));
+    }
+
+    /* Or your ghost clears it, and that is its turn. */
+    m = k;
+    m.ram = 90;
+    CHECK(mission_strike(&m, &c, DO_COUNTER) && !m.gas);
+    CHECK(told(&m, EV_CLEAR) == 1 && m.event[0].a == 1);
+    CHECK(!mission_can(&m, &c, DO_JOLT) && !mission_can(&m, &c, DO_COUNTER));
+    m = k;
+    m.signal[GHOST_OP] = 1;                  /* and it goes with them */
+    m.haunt[GHOST_YOU] = m.haunt[GHOST_OP];
+    m.ram = 90;
+    CHECK(mission_strike(&m, &c, DO_JOLT) && !m.sysop && !m.gas);
+
+    /* Drones: two, out of the pod, and only in slots of their own. */
+    m = k;
+    m.gas = m.op_tired = 0;
+    m.sysop = 1 + DS_HIVE;
+    m.op_calls = 1;
+    m.gear_wait = 1;
+    for (i = 0; i < 4; ++i) {
+        c.squad[i].hp = 30;
+    }
+    mission_open_turn(&m, &c, DO_WATCH);
+    for (i = 0; i < 4; ++i) {
+        CHECK(mission_order(&m, &c, i, ORD_KEEP_DOWN, 0));
+    }
+    mission_close_turn(&m, &c);
+    CHECK(told(&m, EV_LAUNCH) == 1 && mission_swarm(&m) == MIS_SWARM);
+    CHECK(!m.op_calls && !m.foe[1].hp);
+    for (i = MIS_GUARDS; i < MIS_FOES; ++i) {
+        CHECK(m.foe[i].hp && m.foe[i].hp <= MIS_EMP_DMG && m.foe[i].is_tech);
+        CHECK(field_dist(m.at[MIS_BODY_FOE + i], MIS_CONSOLE_CELL) <= 2);
+        CHECK(!mission_melee(m.foe[i].archetype));
+    }
+    k = m;
+
+    /* They fly over a wall of cover and it is no help against them. */
+    for (i = 0; i < FIELD_ROWS; ++i) {
+        m.ground[FIELD_CELL(3, i)] = CELL_COVER + COVER_HITS - 1;
+    }
+    m.held[GHOST_OP] = 200;
+    for (n = hits = 0; n < 40; ++n) {
+        for (i = 0; i < 4; ++i) {
+            c.squad[i].hp = 60;
+        }
+        mission_open_turn(&m, &c, DO_WATCH);
+        for (i = 0; i < 4; ++i) {
+            CHECK(mission_order(&m, &c, i, ORD_KEEP_DOWN, 0));
+        }
+        mission_close_turn(&m, &c);
+        for (i = 0; i < m.events; ++i) {
+            hits += m.event[i].type == EV_FOE_HIT && m.event[i].a >= MIS_GUARDS;
+        }
+    }
+    CHECK(hits > 4);
+    CHECK(m.ground[FIELD_CELL(3, 1)] == CELL_COVER + COVER_HITS - 1);
+    for (i = MIS_GUARDS; i < MIS_FOES; ++i) {
+        for (j = 0, hp = 99; j < 4; ++j) {
+            n = field_dist(m.at[MIS_BODY_FOE + i], m.at[j]);
+            hp = n < hp ? (uint8_t)n : hp;
+        }
+        CHECK(hp <= 3);
+    }
+
+    /* All of them at once from the net, or one EMP each. */
+    m = k;
+    m.ram = 90;
+    CHECK(mission_strike(&m, &c, DO_COUNTER) && !mission_swarm(&m));
+    CHECK(told(&m, EV_CRASH) == 1 && told(&m, EV_FOE_DOWN) == MIS_SWARM);
+    CHECK(m.foe[0].hp == 200);
+    m = k;
+    c.items[ITEM_EMP] = 1;
+    m.at[MIS_BODY_FOE + MIS_GUARDS] = FIELD_CELL(5, 2);
+    mission_open_turn(&m, &c, DO_WATCH);
+    CHECK(mission_order(&m, &c, 1, ORD_EMP, FIELD_CELL(5, 2)));
+    CHECK(!m.foe[MIS_GUARDS].hp);
+
+    /* There are only so many, and no guards besides. */
+    m = k;
+    memset(m.foe, 0, sizeof m.foe);
+    m.op_calls = 0;
+    m.signal[GHOST_OP] = 200;
+    for (n = 0; n < 12; ++n) {
+        m.signal[GHOST_YOU] = 200;
+        mission_turn(&m, &c, DO_WATCH);
+        CHECK(!told(&m, EV_LAUNCH) && !told(&m, EV_WAVE));
+    }
+}
+#endif
+
+#ifdef MIS_POD
+/* A turn in which everybody keeps down. */
+static void sit(Mission *m, Campaign *c)
+{
+    uint8_t i;
+
+    mission_open_turn(m, c, DO_WATCH);
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        CHECK(mission_order(m, c, i, ORD_KEEP_DOWN, 0));
+    }
+    mission_close_turn(m, c);
+}
+
+/* Bulwark's shields, Strobe's lights, and the Architect with all of it. */
+static void test_more_gear(void)
+{
+    static Campaign c;
+    static Mission m, k, w;
+    uint8_t i, j, all, seen;
+    int n, pct, hits[2];
+
+    haunted(&m, &c);
+    memset(m.ground, 0, sizeof m.ground);
+    memset(m.foe, 0, sizeof m.foe);
+    memset(m.cyber, 0, sizeof m.cyber);
+    m.turret_hp = m.hearts = m.kit = 0;
+    for (i = 0; i < 2; ++i) {
+        m.foe[i].hp = m.foe[i].max_hp = 200;
+        m.foe[i].frozen = 200;
+        m.at[MIS_BODY_FOE + i] = FIELD_CELL(10, 1 + 3 * i);
+    }
+    m.signal[GHOST_OP] = m.signal_max[GHOST_OP] = 200;
+    m.signal[GHOST_YOU] = m.signal_max[GHOST_YOU] = 200;
+    m.op_wait = 200;
+    m.gear_wait = 1;
+    for (i = 0; i < 4; ++i) {
+        m.at[i] = FIELD_CELL(2, i);
+    }
+    w = m;
+
+    /* Shields: one round each guard, which takes so much and no more. */
+    m.sysop = 1 + DS_BULWARK;
+    sit(&m, &c);
+    CHECK(told(&m, EV_WARD) == 1 && m.ward);
+    all = m.foe[0].shield;
+    CHECK(all && m.foe[1].shield == all && !m.foe[2].shield);
+    CHECK(mission_gear_up(&m) == GEAR_WARD);
+    m.held[GHOST_OP] = 200;
+    k = m;
+    for (n = 0; n < 60 && m.foe[0].shield; ++n) {
+        uint16_t had = (uint16_t)(m.foe[0].hp + m.foe[0].shield), lost = 0;
+
+        m.ward = 3;
+        mission_open_turn(&m, &c, DO_WATCH);
+        CHECK(mission_order(&m, &c, 0, ORD_SHOOT, 0));
+        for (i = 0; i < m.events; ++i) {
+            lost = (uint16_t)(lost + (m.event[i].type == EV_SHOT ||
+                                      m.event[i].type == EV_BLOCK
+                                          ? m.event[i].v : 0));
+        }
+        CHECK(had - lost == m.foe[0].hp + m.foe[0].shield);
+        CHECK(!m.foe[0].shield || m.foe[0].hp == 200);
+        mission_close_turn(&m, &c);
+    }
+    CHECK(!m.foe[0].shield && n < 60);
+    /* an EMP shorts it out, and does nothing to whoever is in it */
+    m = k;
+    c.items[ITEM_EMP] = 1;
+    m.at[MIS_BODY_FOE] = FIELD_CELL(5, 2);
+    mission_open_turn(&m, &c, DO_WATCH);
+    CHECK(mission_caught(&m, &c, ORD_EMP, FIELD_CELL(5, 2)) &
+          (1u << MIS_BODY_FOE));
+    CHECK(mission_order(&m, &c, 1, ORD_EMP, FIELD_CELL(5, 2)));
+    CHECK(!m.foe[0].shield && m.foe[0].hp == 200);
+    CHECK(m.foe[1].shield == all);
+    /* three turns, and they are gone */
+    m = k;
+    for (i = 0; i < 3; ++i) {
+        CHECK(m.foe[1].shield);
+        sit(&m, &c);
+    }
+    CHECK(!m.foe[1].shield && told(&m, EV_CLEAR) == 1);
+    m = k;
+    m.ram = 90;
+    CHECK(mission_strike(&m, &c, DO_COUNTER) && !m.foe[0].shield && !m.ward);
+    CHECK(mission_gear_up(&m) == GEAR_NONE);
+    /* nobody to put one round: that is not what they do with the turn */
+    m = w;
+    m.sysop = 1 + DS_BULWARK;
+    m.foe[0].hp = m.foe[1].hp = 0;
+    m.op_calls = 1;
+    sit(&m, &c);
+    CHECK(!told(&m, EV_WARD) && told(&m, EV_WAVE) == 1);
+
+    /* Lights: whoever can see the pod, unless a wall is in the way. */
+    m = w;
+    m.sysop = 1 + DS_STROBE;
+    m.ground[FIELD_CELL(3, 0)] = CELL_WALL;
+    m.ground[FIELD_CELL(3, 2)] = CELL_COVER + COVER_HITS - 1;
+    mission_open_turn(&m, &c, DO_WATCH);
+    m.foe[0].frozen = 0;
+    seen = mission_shot(&m, &c, 1, 0, &all);
+    m.foe[0].frozen = 200;
+    for (i = 0; i < 4; ++i) {
+        CHECK(mission_order(&m, &c, i, ORD_KEEP_DOWN, 0));
+    }
+    mission_close_turn(&m, &c);
+    CHECK(told(&m, EV_LIGHTS) == 1 && m.lights);
+    CHECK(mission_gear_up(&m) == GEAR_LIGHTS);
+    CHECK(!mission_lit(&m, m.at[0]) && mission_lit(&m, m.at[1]));
+    CHECK(mission_lit(&m, m.at[2]));
+    m.fogged = 0;
+    m.held[GHOST_OP] = 200;
+    mission_open_turn(&m, &c, DO_WATCH);
+    m.foe[0].frozen = 0;
+    pct = mission_shot(&m, &c, 1, 0, &all);
+    m.foe[0].frozen = 200;
+    CHECK(pct + 15 <= seen);
+    k = m;
+    for (i = 0; i < 4; ++i) {
+        CHECK(mission_order(&m, &c, i, ORD_KEEP_DOWN, 0));
+    }
+    mission_close_turn(&m, &c);
+    /* the guards hit whoever is in it more often */
+    for (j = 0; j < 2; ++j) {
+        m = w;
+        m.sysop = 1 + DS_STROBE;
+        m.held[GHOST_OP] = 250;
+        m.foe[1].hp = 0;
+        m.foe[0].frozen = 0;
+        m.foe[0].archetype = 0;
+        m.foe[0].atk = 3;
+        m.foe[0].dmg = 1;
+        hits[j] = 0;
+        for (n = 0; n < 200; ++n) {
+            m.lights = j ? 9 : 0;
+            m.turn = 1;
+            for (i = 0; i < 4; ++i) {
+                c.squad[i].hp = 250;
+            }
+            sit(&m, &c);
+            hits[j] += told(&m, EV_FOE_HIT);
+            m.held[GHOST_OP] = 250;
+        }
+    }
+    CHECK(hits[1] > hits[0] + 5);
+    /* left to themselves they get out of it, if they can shoot from there */
+    m = w;
+    m.sysop = 1 + DS_STROBE;
+    m.held[GHOST_OP] = 200;
+    for (i = 0; i < 4; ++i) {
+        m.ground[FIELD_CELL(3, i)] = CELL_WALL;
+        m.at[i] = FIELD_CELL(3 + i, 4);
+    }
+    m.at[MIS_BODY_FOE] = FIELD_CELL(0, 0);
+    m.lights = 3;
+    mission_turn(&m, &c, DO_WATCH);
+    CHECK(!mission_in_light(&m, m.at[0]));
+    m = k;
+    m.ram = 90;
+    CHECK(mission_strike(&m, &c, DO_COUNTER) && !m.lights);
+
+    /* The Architect: one after the other, all four, and one answer. */
+    m = w;
+    m.sysop = 1 + DS_ARCHITECT;
+    seen = 0;
+    for (n = 0; n < 4; ++n) {
+        m.gear_wait = 1;
+        m.op_tired = 0;
+        m.op_calls = 2;
+        for (i = 0; i < 4; ++i) {
+            c.squad[i].hp = 250;
+            m.at[i] = FIELD_CELL(2, i);
+        }
+        sit(&m, &c);
+        seen |= (uint8_t)((told(&m, EV_GAS) != 0) |
+                          (told(&m, EV_LAUNCH) != 0) << 1 |
+                          (told(&m, EV_WARD) != 0) << 2 |
+                          (told(&m, EV_LIGHTS) != 0) << 3);
+    }
+    CHECK(seen == 15 && mission_gear_up(&m) == GEAR_ALL);
+    m.spent = m.held[GHOST_YOU] = 0;
+    m.ram = 90;
+    CHECK(mission_strike(&m, &c, DO_COUNTER));
+    CHECK(mission_gear_up(&m) == GEAR_NONE && !m.ward);
 }
 #endif
 
@@ -2025,8 +2620,13 @@ static void test_ghost_odds(void)
             rooms += spook.rooms;
             lost += spook.lost;
         }
+#ifdef MIS_POD                           /* to be balanced when it is all in */
+        CHECK(rooms && turns < rooms * 8);
+        CHECK(lost && lost * 100 < rooms * 30);
+#else
         CHECK(rooms && turns < rooms * 7);
         CHECK(lost * 100 > rooms * 4 && lost * 100 < rooms * 30);
+#endif
     }
     manner = MIXED;
 }
@@ -2082,6 +2682,13 @@ static void print_sysops(void)
                        (double)spook.struck / n, (double)spook.undone / n,
                        (double)spook.tampered / n,
                        (double)(spook.dares + spook.refused) / n);
+#ifdef MIS_POD
+                printf("\n      to the crew %ld%%, %.1f off at the pod, "
+                       "melted %.2f, hacks %.1f, back in %ld%%",
+                       spook.broken * 100 / n, (double)spook.pod / n,
+                       (double)spook.melted / n, (double)spook.hacked / n,
+                       spook.back * 100 / n);
+#endif
             }
 #endif
             printf("\n");
@@ -2091,6 +2698,82 @@ static void print_sysops(void)
     manner = MIXED;
 #endif
 }
+
+#ifdef MIS_POD
+/* What each Sys-Op's own equipment does to a job, next to the same one without
+ * it. */
+static void print_gear(int only)
+{
+    static const char *const who[DS_COUNT] = {
+        "bulwark", "strobe", "hive", "auditor", "archit."
+    };
+    static const uint8_t diff[3] = {
+        DIFF_NORMAL, DIFF_HARD, DIFF_CYBERPSYCHOSIS
+    };
+    static const char *const name[3] = { "normal", "hard", "cyber" };
+    static Campaign c;
+    static Mission m;
+    uint8_t corp, d, sec;
+
+    printf("\nIn the room with them, with and without what they have there\n");
+    printf("sys-op  level   SEC  won       locked out  turns       "
+           "downs     used  hurt  kept\n");
+    for (corp = 0; corp < DS_COUNT; ++corp) {
+        if (only >= 0 && corp != only) {
+            continue;
+        }
+        for (d = 0; d < 3; ++d) {
+            for (sec = corp == DS_ARCHITECT ? 10 : MIS_SYSOP_SEC; sec <= 10;
+                 sec += 2) {
+                int won[2], out[2], turns[2], downs[2];
+                double used = 0, hurt = 0, answered = 0, kept = 0;
+
+                for (unarmed = 0; unarmed < 2; ++unarmed) {
+                    uint16_t seed = 5;
+                    int i;
+                    long n;
+
+                    memset(&spook, 0, sizeof spook);
+                    won[unarmed] = out[unarmed] = 0;
+                    for (i = 0; i < 600; ++i, seed += 31) {
+                        while (corp != DS_ARCHITECT &&
+                               !mission_sysop(corp, sec, seed, 0, 0)) {
+                            seed += 7;
+                        }
+                        crew(&c, on_level(sec), on_level(sec), 1,
+                             (uint16_t)(i * 7 + 1));
+                        c.difficulty = diff[d];
+                        if (corp == DS_ARCHITECT) {      /* the finale */
+                            take_story(&c, CAM_ARCS, 0);
+                            c.job.seed = seed;
+                        } else {
+                            take(&c, corp, sec, seed);
+                        }
+                        won[unarmed] += run(&m, &c, 1);
+                        out[unarmed] += mission_locked_out(&m) != 0;
+                    }
+                    n = spook.rooms ? spook.rooms : 1;
+                    turns[unarmed] = (int)(spook.turns * 10 / n);
+                    downs[unarmed] = (int)(spook.downs * 100 / n);
+                    if (!unarmed) {
+                        printf("%-7s %-7s %3u  ", who[corp], name[d], sec);
+                        kept = (double)spook.blocked / n;
+                        used = (double)spook.gear / n;
+                        hurt = (double)(spook.choke + spook.drones) / n;
+                        answered = (double)spook.countered / n;
+                    }
+                }
+                printf("%3d %3d    %3d %3d    %4.1f %4.1f  %.2f %.2f  "
+                       "%.2f  %.1f  %.1f  answered %.2f\n",
+                       won[0] / 6, won[1] / 6, out[0] / 6, out[1] / 6,
+                       turns[0] / 10.0, turns[1] / 10.0, downs[0] / 100.0,
+                       downs[1] / 100.0, used, hurt, kept, answered);
+            }
+        }
+    }
+    unarmed = 0;
+}
+#endif
 
 static void print_balance(void)
 {
@@ -3376,6 +4059,11 @@ int main(int argc, char **argv)
     test_story_rules();
 #ifdef MIS_GHOSTS
     test_ghosts();
+#ifdef MIS_POD
+    test_pod();
+    test_gear();
+    test_more_gear();
+#endif
 #endif
     test_sysop_jobs();
     test_specialists();
@@ -3420,7 +4108,7 @@ int main(int argc, char **argv)
     CHECK(winrate(3, 3, 5, 1, 0, 0) >= 72);
     CHECK(winrate(5, 5, 9, 1, 0, 0) >= 72);
 
-    /* All of it, or a part, 1 to 7. They can run side by side. */
+    /* All of it, or a part, 1 to 8. They can run side by side. */
     if (argc > 1 && !strcmp(argv[1], "--balance")) {
         int part = argc > 2 ? atoi(argv[2]) : 0;
 
@@ -3436,6 +4124,11 @@ int main(int argc, char **argv)
         if (!part || part == 7) {
             print_sysops();
         }
+#ifdef MIS_POD
+        if (!part || part == 8) {
+            print_gear(argc > 3 ? atoi(argv[3]) : -1);
+        }
+#endif
     }
     if (failures) {
         printf("%d failures\n", failures);

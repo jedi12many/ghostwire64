@@ -20,6 +20,9 @@ static const uint8_t mission_threat[PG_MAX_SEC] =
 #ifdef MIS_GHOSTS
 static const uint8_t base_cost[DO_COUNT] = {
     0, 12, 5, 6, 0, 0, 0, 0, 0, 4, 6, 3, 0
+#ifdef MIS_POD
+    , 5, 5
+#endif
 };
 #else
 static const uint8_t base_cost[DO_COUNT] = { 0, 12, 5, 6, 0, 0, 0, 0, 0 };
@@ -91,6 +94,28 @@ static const uint8_t hack_turns[DO_COUNT] = { 0, 2, 1, 1, 0, 0, 0, 0, 0 };
 #define OP_TRICK        2      /* cells: how near a guard they must be     */
 #define OP_DARES        3      /* one turn in so many, if they are near    */
 #define OP_FIRST        2      /* turns before they will                   */
+#ifdef MIS_POD
+#define POD_SOAK       15      /* plus the level: more than any gun does   */
+#define POD_MELT        7      /* off that each time it is melted        */
+#define POD_BREACH     13      /* what a breacher gets through of it...    */
+#define POD_AP          6      /* ...and with AP rounds, as well           */
+#define POD_WORTH       5      /* harm that makes it worth a grenade       */
+#define OP_HELPS        3      /* one turn in so many they help the guards */
+#define OP_GLOATS       2      /* or so many, when they are winning        */
+#define GEAR_FIRST      2      /* turns before they use what they have...  */
+#define GEAR_WAIT       6      /* ...and until they can again              */
+#define ALL_FIRST       1      /* the Architect, who has four to get       */
+#define ALL_WAIT        2      /* through                                  */
+#define GAS_DMG         2      /* plus a third of the level                */
+#define WARD_MIN        4      /* what a shield takes, plus the level      */
+#define WARD_TURNS      3
+#define LIGHT_TURNS     3
+#define LIGHT_HIT       2      /* to the guards' aim at whoever is in it   */
+#define GAS_SPREAD      2      /* cells, all round; one less to begin with */
+#define SWARM_CALLS     3      /* times the drones come, and no guards do  */
+#define SWARM_MOVE      3      /* cells, over everything but a wall        */
+#define SWARM_WANT      2      /* how near they like to be                 */
+#endif
 
 /* Archetypes with habits of their own. */
 #define ARCH_SONIC     11
@@ -168,6 +193,14 @@ static void say(Mission *m, uint8_t type, uint8_t a, uint8_t b, uint8_t v)
     e->b = b;
     e->v = v;
 }
+
+#ifdef MIS_GHOSTS
+static uint8_t hack_sec(const Mission *m);
+#endif
+#ifdef MIS_POD
+static void pod_hit(Mission *m, Campaign *c, uint8_t who, uint8_t dmg);
+static uint8_t pod_work(Mission *m, Campaign *c, uint8_t seat);
+#endif
 
 static uint8_t has_cyber(const Mission *m, uint8_t seat, uint8_t which)
 {
@@ -263,7 +296,7 @@ static const uint8_t crew_cell[CAM_SQUAD_MAX] = {
     FIELD_CELL(1, 1), FIELD_CELL(1, 3), FIELD_CELL(0, 0), FIELD_CELL(0, 4)
 };
 #define VIP_CELL  FIELD_CELL(0, 2)
-static const uint8_t foe_cell[MIS_FOES] = {
+static const uint8_t foe_cell[MIS_GUARDS] = {
     FIELD_CELL(9, 1), FIELD_CELL(10, 2), FIELD_CELL(9, 3), FIELD_CELL(11, 4)
 };
 
@@ -541,8 +574,6 @@ static uint8_t loot_d20(Mission *m)
 #ifdef MIS_GHOSTS
 #define GHOST_CELL  FIELD_CELL(1, 2)     /* just inside the door */
 
-static uint8_t hack_sec(const Mission *m);
-
 /* The Sys-Op's ghost, at the console. */
 static void raise_op(Mission *m, const Campaign *c)
 {
@@ -555,6 +586,15 @@ static void raise_op(Mission *m, const Campaign *c)
     m->op_wait = OP_FIRST;
     m->op_tired = 0;
     m->op_calls = OP_CALLS;
+#ifdef MIS_POD
+    m->melted = m->gas = m->ward = m->lights = 0;
+    m->gear_wait = mission_gear(m->sysop) == GEAR_ALL ? ALL_FIRST
+                                                      : GEAR_FIRST;
+    if (mission_gear(m->sysop) == GEAR_DRONES) {
+        m->op_calls = SWARM_CALLS;
+    }
+    m->gear_next = m->total_turns % (GEAR_ALL - 1);  /* and not with a roll */
+#endif
     m->dare = DARE_NONE;
 }
 
@@ -600,14 +640,19 @@ static void enter_room(Mission *m, const Campaign *c)
         m->at[i] = crew_cell[i];
     }
     m->at[MIS_VIP] = VIP_CELL;
-    for (i = 0; i < MIS_FOES; ++i) {
+    for (i = 0; i < MIS_GUARDS; ++i) {
         m->at[MIS_BODY_FOE + i] = foe_cell[i];
     }
+#ifdef MIS_POD
+    for (; i < MIS_FOES; ++i) {
+        m->at[MIS_BODY_FOE + i] = MIS_CONSOLE_CELL;
+    }
+#endif
 
     if (m->story) {
         const StoryRoom *s = &story_map(m->story, m->part)->room[m->room];
 
-        for (i = 0; i < MIS_FOES && s->foe[i] != MIS_NONE; ++i) {
+        for (i = 0; i < MIS_GUARDS && s->foe[i] != MIS_NONE; ++i) {
             place(m, c, i, s->foe[i],
                   m->rule == RULE_BOSS && final && i == 0 ? BOSS_EXTRA_HP : 0);
         }
@@ -629,7 +674,7 @@ static void enter_room(Mission *m, const Campaign *c)
                 first = m->foe[i].archetype;
             }
         }
-        for (i = 0; i < MIS_FOES && first != MIS_NONE; ++i) {
+        for (i = 0; i < MIS_GUARDS && first != MIS_NONE; ++i) {
             if (!m->foe[i].hp) {
                 place(m, c, i, first, 0);
                 break;
@@ -933,7 +978,7 @@ uint8_t mission_can_hack(const Mission *m, const Campaign *c, uint8_t action,
         return 0;
     }
 #ifdef MIS_GHOSTS
-    if (m->sysop && (m->spent & DID_WORLD || m->held[GHOST_YOU] ||
+    if (m->sysop && (MIS_DID(m, DID_WORLD) || m->held[GHOST_YOU] ||
                      mission_locked_out(m))) {
         return 0;
     }
@@ -1183,10 +1228,21 @@ uint8_t mission_can(const Mission *m, const Campaign *c, uint8_t action)
     case DO_SNARE:
     case DO_SHOVE:
     case DO_DUEL:
-        return m->sysop && !(m->spent & DID_NET) && !m->held[GHOST_YOU] &&
+        return m->sysop && !MIS_DID(m, DID_NET) && !m->held[GHOST_YOU] &&
                mission_cost(m, action) <= m->ram &&
                field_dist(m->haunt[GHOST_YOU], m->haunt[GHOST_OP]) <=
                m->drift + (action <= DO_SNARE ? MIS_REACH : MIS_NEAR);
+#endif
+#ifdef MIS_POD
+    case DO_MELT:
+        return m->sysop && !m->spent && !m->held[GHOST_YOU] &&
+               m->melted < MIS_MELT && mission_cost(m, action) <= m->ram &&
+               field_dist(m->haunt[GHOST_YOU], MIS_CONSOLE_CELL) <=
+               m->drift + MIS_REACH;
+    case DO_COUNTER:
+        return m->sysop && !m->spent && !m->held[GHOST_YOU] &&
+               mission_cost(m, action) <= m->ram &&
+               mission_gear_up(m) != GEAR_NONE;
 #endif
     case DO_PAYLOAD:
         return payload_can(m, c);
@@ -1250,6 +1306,30 @@ static void cancel_uploads(Mission *m)
         }
     }
 }
+
+#ifdef MIS_POD
+/* What gets past the shield round a foe, if there is one. */
+static uint8_t block(Mission *m, uint8_t who, uint8_t i, uint8_t dmg)
+{
+    Foe *f = &m->foe[i];
+    uint8_t took = f->shield < dmg ? f->shield : dmg;
+
+    if (!took || !f->hp) {
+        return dmg;
+    }
+    f->shield = (uint8_t)(f->shield - took);
+    say(m, EV_BLOCK, who, i, took);
+    return (uint8_t)(dmg - took);
+}
+
+/* An EMP, or a battery going up, and there is none. */
+static void short_out(Mission *m, uint8_t i)
+{
+    block(m, MIS_NONE, i, m->foe[i].shield);
+}
+#else
+#define block(m, who, i, dmg) (dmg)
+#endif
 
 static void hurt_foe(Mission *m, uint8_t i, uint8_t dmg)
 {
@@ -1367,7 +1447,11 @@ static uint8_t touched(const Mission *m, const Campaign *c, uint8_t body)
         const Foe *f = &m->foe[body - MIS_BODY_FOE];
 
         up = f->hp;
-        if (f->is_tech) {                /* nothing to anyone made of meat */
+        if (f->is_tech                   /* nothing to anyone made of meat */
+#ifdef MIS_POD
+            || f->shield                 /* but to what is round them */
+#endif
+            ) {
             mask |= HARM_SHORT;
         }
     } else if (body == MIS_VIP) {
@@ -1379,6 +1463,59 @@ static uint8_t touched(const Mission *m, const Campaign *c, uint8_t body)
     here = area[here];
     return up && (here & mask) ? (uint8_t)(here & (mask | HARM_THROWN)) : 0;
 }
+
+#ifdef MIS_POD
+/* What is left of a hit on the pod. */
+static uint8_t through(const Mission *m, uint8_t dmg, uint8_t pierce)
+{
+    uint8_t soak = mission_pod_soak(m);
+
+    soak = soak > pierce ? (uint8_t)(soak - pierce) : 0;
+    return dmg > soak ? (uint8_t)(dmg - soak) : 0;
+}
+
+uint8_t mission_pod_soak(const Mission *m)
+{
+    return (uint8_t)(POD_SOAK + hack_sec(m) - POD_MELT * m->melted);
+}
+
+uint8_t mission_pod_next(const Mission *m)
+{
+    return (uint8_t)(mission_pod_soak(m) - POD_MELT);
+}
+
+uint8_t mission_pod_shot(const Mission *m, const Campaign *c, uint8_t seat)
+{
+    uint8_t pierce = 0;
+
+    if (campaign_specialty(c->squad[seat].name) == SPEC_BREACHER) {
+        pierce = m->kit & (1u << SPEC_BREACHER) ? POD_BREACH + POD_AP
+                                                : POD_BREACH;
+    }
+    return m->sysop ? through(m, campaign_damage(&c->squad[seat]), pierce) : 0;
+}
+
+uint8_t mission_pod_throw(const Mission *m, uint8_t order)
+{
+    return m->sysop ? through(m, order == ORD_EMP ? EMP_DMG : BLAST_DMG, 0)
+                    : 0;
+}
+
+/* What is going off as mission_spread() last had it does to them. */
+static uint8_t pod_burst(const Mission *m)
+{
+    uint8_t harm = area[MIS_CONSOLE_CELL];
+
+    if (!m->sysop) {
+        return 0;
+    }
+    if (harm & HARM_BLAST) {
+        return through(m, harm & HARM_THROWN ? BLAST_DMG : RIG_DMG, 0);
+    }
+    return (harm & HARM_THROWN) && (harm & HARM_SHORT)
+        ? through(m, EMP_DMG, 0) : 0;
+}
+#endif
 
 uint16_t mission_caught(const Mission *m, const Campaign *c, uint8_t order,
                         uint8_t cell)
@@ -1392,6 +1529,11 @@ uint16_t mission_caught(const Mission *m, const Campaign *c, uint8_t order,
             caught |= (uint16_t)(1u << i);
         }
     }
+#ifdef MIS_POD
+    if (pod_burst(m)) {
+        caught |= MIS_POD_BIT;
+    }
+#endif
     return caught;
 }
 
@@ -1400,8 +1542,14 @@ static void burst(Mission *m, Campaign *c, uint8_t order, uint8_t cell)
 {
     uint8_t i, harm, dmg, armor;
     Foe *f;
+#ifdef MIS_POD
+    uint8_t pod;
+#endif
 
     mission_spread(m, order, cell);
+#ifdef MIS_POD
+    pod = pod_burst(m);
+#endif
     primed = 0;
     for (i = 0; i < FIELD_CELLS; ++i) {
         if (area[i] & WENT) {
@@ -1415,6 +1563,13 @@ static void burst(Mission *m, Campaign *c, uint8_t order, uint8_t cell)
             chip(m, i);
         }
     }
+#ifdef MIS_POD
+    for (i = 0; i < MIS_FOES; ++i) {
+        if (area[m->at[MIS_BODY_FOE + i]] & HARM_SHORT) {
+            short_out(m, i);
+        }
+    }
+#endif
     for (i = 0; i <= MIS_BODIES; ++i) {
         harm = touched(m, c, i);
         if (!harm) {
@@ -1454,6 +1609,9 @@ static void burst(Mission *m, Campaign *c, uint8_t order, uint8_t cell)
                 say(m, EV_SHORT, i, 0, 0);
             }
         }
+        if (i < MIS_BODIES && dmg) {
+            dmg = block(m, MIS_NONE, (uint8_t)(i - MIS_BODY_FOE), dmg);
+        }
         if (dmg) {
             say(m, EV_BLAST, i, 0, dmg);
         }
@@ -1471,6 +1629,11 @@ static void burst(Mission *m, Campaign *c, uint8_t order, uint8_t cell)
         }
         hurt_foe(m, (uint8_t)(i - MIS_BODY_FOE), dmg);
     }
+#ifdef MIS_POD
+    if (pod) {
+        pod_hit(m, c, MIS_NONE, pod);
+    }
+#endif
 }
 
 /* Whatever the last shot set off. */
@@ -1522,6 +1685,9 @@ static uint8_t rig_worth(const Mission *m, const Campaign *c, uint8_t cell,
             }
         }
     }
+#ifdef MIS_POD
+    sum = (uint8_t)(sum + pod_burst(m));
+#endif
     return sum;
 }
 
@@ -1587,6 +1753,9 @@ static uint8_t throw_emp(Mission *m, Campaign *c, uint8_t seat)
         if (m->foe[i].hp >= EMP_WORTH && m->foe[i].is_tech &&
             !m->foe[i].frozen) {
             --c->items[ITEM_EMP];
+#ifdef MIS_POD
+            short_out(m, i);
+#endif
             say(m, EV_EMP, seat, i, EMP_DMG);
             m->foe[i].frozen = 2;
             hurt_foe(m, i, EMP_DMG);
@@ -1625,7 +1794,7 @@ static void frag_burst(Mission *m, Campaign *c, uint8_t seat)
             }
             m->foe[i].armor = m->foe[i].armor > 2
                 ? (uint8_t)(m->foe[i].armor - 2) : 0;
-            hurt_foe(m, i, FRAG_DMG);
+            hurt_foe(m, i, block(m, MIS_NONE, i, FRAG_DMG));
         }
     }
     settle(m, c);
@@ -1678,6 +1847,63 @@ static uint8_t foes_at(const Mission *m, uint8_t *out)
     return n;
 }
 
+#ifdef MIS_POD
+/* No merc goes into the gas of their own accord: not now, and as a rule not
+ * where it is about to be. */
+static void shun(const Mission *m)
+{
+    uint8_t i;
+
+    for (i = 0; i < FIELD_CELLS; ++i) {
+        if (mission_gassed(m, i) == 1) {
+            taken[i] = 1;
+        }
+    }
+}
+
+/* And whoever is in it, or in the light, gets out, to the best place they can
+ * reach. Nobody runs from a light to where they can do nothing. */
+static uint8_t flee(const Mission *m, const Campaign *c, uint8_t seat,
+                    const uint8_t *enemy, uint8_t n)
+{
+    uint8_t steps[FIELD_CELLS], i, e, gas, seen, best = m->at[seat];
+    uint8_t choking = mission_gassed(m, best);
+    int16_t score, most = -32000;
+
+    crowd(m, c, seat);
+    field_reach(m->ground, taken, m->at[seat], MOVE_CREW, steps);
+    for (i = 0; i < FIELD_CELLS; ++i) {
+        if (steps[i] == FIELD_NONE) {
+            continue;
+        }
+        gas = mission_gassed(m, i);
+        score = (int16_t)((gas == 1 ? -200 : gas ? -40 : 0) - steps[i]);
+        if (gas == 1) {                  /* too deep in: nearer the edge */
+            score = (int16_t)(score + 10 * field_dist(i, m->gas_at));
+        }
+        if (mission_lit(m, i)) {
+            score = (int16_t)(score - 20);
+        }
+        for (e = seen = 0; e < n; ++e) {
+            if (field_sees(m->ground, i, enemy[e])) {
+                seen = 1;
+                score = (int16_t)(score + 4 -
+                    (field_cover(m->ground, i, enemy[e]) == FIELD_NONE ? 9
+                                                                       : 0));
+            }
+        }
+        if (seen && !choking) {
+            score = (int16_t)(score + 40);
+        }
+        if (score > most) {
+            most = score;
+            best = i;
+        }
+    }
+    return best;
+}
+#endif
+
 /* Pushers close in, the medic and the talker hang back, and a medic with a
  * hypo left goes to whoever is down. Nobody gives up cover they can shoot
  * from, and somebody with a blade beside them counts as no cover at all. */
@@ -1685,6 +1911,16 @@ static uint8_t merc_spot(const Mission *m, const Campaign *c, uint8_t seat)
 {
     uint8_t enemy[MIS_FOES];
     uint8_t n = foes_at(m, enemy), spec, want, down;
+
+#ifdef MIS_POD
+    /* Nobody left but the one in the pod: to where they can see that. */
+    if (!n && mission_pod_shot(m, c, seat)) {
+        enemy[n++] = MIS_CONSOLE_CELL;
+    }
+    if (mission_gassed(m, m->at[seat]) || mission_lit(m, m->at[seat])) {
+        return flee(m, c, seat, enemy, n);
+    }
+#endif
 
     spec = campaign_specialty(c->squad[seat].name);
     want = spec == SPEC_BREACHER || spec == SPEC_HEAVY ? WANT_PUSH
@@ -1695,6 +1931,9 @@ static uint8_t merc_spot(const Mission *m, const Campaign *c, uint8_t seat)
     }
     down = first_down(c);
     crowd(m, c, seat);
+#ifdef MIS_POD
+    shun(m);
+#endif
     if (spec == SPEC_MEDIC && m->revives && down != MIS_NONE) {
         return field_toward(m->ground, taken, m->at[seat], m->at[down],
                             MOVE_CREW + 1, 1);
@@ -1744,10 +1983,18 @@ static uint8_t lie_low(Mission *m, const Campaign *c, uint8_t seat)
         fit |= i != seat && seat_up(c, i) && !badly_hurt(c, i);
     }
     n = foes_at(m, enemy);
+#ifdef MIS_POD
+    if (mission_gassed(m, m->at[seat])) {        /* not here, they don't */
+        fit = 0;
+    }
+#endif
     if (fit && n && badly_hurt(c, seat) &&
         !(campaign_specialty(c->squad[seat].name) == SPEC_MEDIC &&
           m->revives && first_down(c) != MIS_NONE)) {
         crowd(m, c, seat);
+#ifdef MIS_POD
+        shun(m);
+#endif
         to = field_refuge(m->ground, taken, m->at[seat], MOVE_CREW, enemy, n);
         if (to != FIELD_NONE) {
             move_to(m, seat, to);
@@ -1810,7 +2057,11 @@ static uint8_t size_up(const Mission *m, const Campaign *c, uint8_t seat,
         PG_GEAR_TIER(s->armor) < 5) {
         total = (int8_t)(total - 2);
     }
-    if (m->fogged & (1u << seat)) {
+    if ((m->fogged & (1u << seat))
+#ifdef MIS_POD
+        || mission_lit(m, m->at[seat])
+#endif
+        ) {
         total = (int8_t)(total - FOG_AIM);
     }
     need = (int8_t)(10 + m->def.sec_level / 2 + diff_dc[c->difficulty]);
@@ -1819,6 +2070,12 @@ static uint8_t size_up(const Mission *m, const Campaign *c, uint8_t seat,
         if (spec == SPEC_BREACHER) {
             dmg = (uint8_t)(dmg + BREACH_TURRET + (ap ? AP_PIERCE : 0));
         }
+#ifdef MIS_POD
+    } else if (target == MIS_TGT_POD && m->sysop) {
+        need = RIG_DC;                           /* it is the size of a car */
+        dmg = mission_pod_shot(m, c, seat);
+        dmg = dmg ? (uint8_t)(dmg + extra) : 0;
+#endif
     } else if (target >= MIS_TGT_RIG) {
         need = RIG_DC;
         dmg = 0;
@@ -1871,6 +2128,19 @@ static void merc_shoot(Mission *m, Campaign *c, uint8_t seat, uint8_t target)
     if (target == MIS_NONE && !TURRET_IN_SIGHT(m, seat)) {
         return;
     }
+#ifdef MIS_POD
+    if (target == MIS_TGT_POD && m->sysop) {
+        roll = d20(m);
+        crit = roll >= (has_cyber(m, seat, CYB_CHIP) ? CHIP_CRIT : 20);
+        size_up(m, c, seat, target, crit ? CRIT_BONUS : 0, &mods, &dc, &dmg);
+        if (roll == 1 || (!crit && roll + mods < dc)) {
+            say(m, EV_POD, seat, 1, 0);
+        } else {
+            pod_hit(m, c, seat, dmg);
+        }
+        return;
+    }
+#endif
     if (target != MIS_NONE && target >= MIS_TGT_RIG) {
         size_up(m, c, seat, target, 0, &mods, &dc, &dmg);
         shoot_rig(m, seat, (uint8_t)(target - MIS_TGT_RIG), mods);
@@ -1902,6 +2172,12 @@ static void merc_shoot(Mission *m, Campaign *c, uint8_t seat, uint8_t target)
         f->spliced = 1;
         f->armor = f->armor > 2 ? (uint8_t)(f->armor - 2) : 0;
     }
+#ifdef MIS_POD
+    dmg = block(m, seat, target, dmg);
+    if (!dmg) {
+        return;
+    }
+#endif
     say(m, EV_SHOT, seat, target, dmg);
     hurt_foe(m, target, dmg);
 
@@ -1915,8 +2191,11 @@ static void merc_shoot(Mission *m, Campaign *c, uint8_t seat, uint8_t target)
     if (spec == SPEC_HEAVY && !f->is_tech) {
         for (i = 0; i < MIS_FOES; ++i) {
             if (i != target && m->foe[i].hp && !m->foe[i].is_tech) {
-                say(m, EV_SHOT, seat, i, SPILL_DMG);
-                hurt_foe(m, i, SPILL_DMG);
+                dmg = block(m, seat, i, SPILL_DMG);
+                if (dmg) {
+                    say(m, EV_SHOT, seat, i, dmg);
+                    hurt_foe(m, i, dmg);
+                }
                 break;
             }
         }
@@ -1932,6 +2211,9 @@ static void merc_fire(Mission *m, Campaign *c, uint8_t seat, uint8_t target)
     }
     merc_shoot(m, c, seat, target);
     if (has_cyber(m, seat, CYB_WIRE) && !below(m, WIRE_ODDS)) {
+#ifdef MIS_POD
+        if (target != MIS_TGT_POD || !m->sysop)      /* still in there */
+#endif
         target = aim_at(m, seat);
         if (target != MIS_NONE || TURRET_IN_SIGHT(m, seat)) {
             say(m, EV_CYBER, seat, CYB_WIRE, 0);
@@ -1946,6 +2228,13 @@ static uint8_t merc_target(const Mission *m, const Campaign *c, uint8_t seat)
 {
     uint8_t rig = best_rig(m, c, m->at[seat], 0);
 
+#ifdef MIS_POD
+    /* None of the guards in sight, but the pod is. */
+    if (rig == MIS_NONE && aim_at(m, seat) == MIS_NONE &&
+        !TURRET_IN_SIGHT(m, seat) && mission_in_sight(m, c, seat, MIS_TGT_POD)) {
+        return MIS_TGT_POD;
+    }
+#endif
     return rig == MIS_NONE ? aim_at(m, seat) : (uint8_t)(MIS_TGT_RIG + rig);
 }
 
@@ -1956,6 +2245,9 @@ static void merc_turn(Mission *m, Campaign *c, uint8_t seat)
     }
     move_to(m, seat, merc_spot(m, c, seat));
     if (first_foe(m) == MIS_NONE && (!m->turret_hp || m->turret_ours)) {
+#ifdef MIS_POD
+        pod_work(m, c, seat);
+#endif
         return;
     }
     if (throw_emp(m, c, seat) || throw_frag(m, c, seat)) {
@@ -2028,7 +2320,11 @@ static uint8_t seat_armor(const Mission *m, const Campaign *c, uint8_t seat)
 static void cut_back(Mission *m, const Campaign *c, uint8_t seat, uint8_t i)
 {
     if (seat != MIS_VIP && seat_up(c, seat) &&
-        has_cyber(m, seat, CYB_BLADES)) {
+        has_cyber(m, seat, CYB_BLADES)
+#ifdef MIS_POD
+        && block(m, seat, i, MIS_BLADE_DMG) == MIS_BLADE_DMG
+#endif
+        ) {
         say(m, EV_CYBER, seat, CYB_BLADES, i);
         hurt_foe(m, i, MIS_BLADE_DMG);
     }
@@ -2051,8 +2347,47 @@ static uint8_t shielded(const Mission *m, const Campaign *c, uint8_t seat,
 uint8_t mission_melee(uint8_t arch)
 {
     return arch == ARCH_GHOST || arch == ARCH_HOUND || arch == ARCH_BRUTE ||
-           arch == ARCH_JUGGER || arch >= PG_BLADES;
+           arch == ARCH_JUGGER ||
+           (arch >= PG_BLADES && arch < PG_BLADES + CORP_COUNT);
 }
+
+#ifdef MIS_POD
+/* A drone goes straight for whoever is nearest, over whatever is there. */
+static void swarm_move(Mission *m, const Campaign *c, uint8_t i)
+{
+    uint8_t body = (uint8_t)(MIS_BODY_FOE + i), here = m->at[body];
+    uint8_t s, d, at = MIS_NONE, least = 99, best = here;
+    uint8_t score, lowest = 255;
+
+    for (s = 0; s < CAM_SQUAD_MAX; ++s) {
+        d = field_dist(here, m->at[s]);
+        if (seat_up(c, s) && d < least) {
+            least = d;
+            at = m->at[s];
+        }
+    }
+    if (at == MIS_NONE) {
+        return;
+    }
+    crowd(m, c, body);
+    for (s = 0; s < FIELD_CELLS; ++s) {
+        if (field_dist(here, s) > SWARM_MOVE || taken[s] ||
+            m->ground[s] >= CELL_WALL) {
+            continue;
+        }
+        d = field_dist(s, at);
+        d = d > SWARM_WANT ? (uint8_t)(d - SWARM_WANT)
+                           : (uint8_t)(SWARM_WANT - d);
+        score = (uint8_t)(8 * d + field_dist(here, s) +
+                          (field_sees(m->ground, s, at) ? 0 : 12));
+        if (score < lowest) {
+            lowest = score;
+            best = s;
+        }
+    }
+    move_to(m, body, best);
+}
+#endif
 
 static void foe_move(Mission *m, Campaign *c, uint8_t i)
 {
@@ -2090,12 +2425,21 @@ static void foe_turn(Mission *m, Campaign *c, uint8_t i)
     if (!f->hp || f->frozen) {
         return;
     }
+#ifdef MIS_POD
+    if (f->archetype == PG_SWARM) {
+        swarm_move(m, c, i);
+    } else
+#endif
     if (!f->blinded) {                  /* nobody walks about blind */
         foe_move(m, c, i);
     }
     from = m->at[MIS_BODY_FOE + i];
     close = mission_melee(f->archetype);
-    if (!close && !f->blinded) {
+    if (!close && !f->blinded
+#ifdef MIS_POD
+        && f->archetype != PG_SWARM
+#endif
+        ) {
         seat = best_rig(m, c, from, 1);
         if (seat != MIS_NONE) {
             shoot_rig(m, (uint8_t)(MIS_BODY_FOE + i), seat, (int8_t)f->atk);
@@ -2122,6 +2466,16 @@ static void foe_turn(Mission *m, Campaign *c, uint8_t i)
         dc = (int8_t)(dc + MIS_HUNKER_BONUS);
     }
     cover = field_cover(m->ground, m->at[seat], from);
+#ifdef MIS_POD
+    if (f->archetype == PG_SWARM) {      /* from up there */
+        cover = FIELD_NONE;
+    } else
+#endif
+#ifdef MIS_POD
+    if (mission_lit(m, m->at[seat])) {   /* and nowhere to hide */
+        total = (int8_t)(total + LIGHT_HIT);
+    }
+#endif
     if (cover == FIELD_NONE) {
         total = (int8_t)(total + FOE_FLANK);
     } else {
@@ -2201,7 +2555,7 @@ static void reinforce(Mission *m, const Campaign *c, uint8_t arch)
 {
     uint8_t i;
 
-    for (i = 0; i < MIS_FOES; ++i) {
+    for (i = 0; i < MIS_GUARDS; ++i) {
         if (!m->foe[i].hp) {
             m->at[MIS_BODY_FOE + i] = arrival(m, c, i);
             place(m, c, i, arch, 0);
@@ -2274,6 +2628,294 @@ static void land(Mission *m, Campaign *c, Upload *u)
 }
 
 #ifdef MIS_GHOSTS
+#ifdef MIS_POD
+/* --- what a Sys-Op has in the room ----------------------------------------- */
+
+uint8_t mission_gear(uint8_t sysop)
+{
+    static const uint8_t has[DS_COUNT] = {
+        GEAR_WARD, GEAR_LIGHTS, GEAR_DRONES, GEAR_GAS, GEAR_ALL
+    };
+
+    return sysop && sysop <= DS_COUNT ? has[sysop - 1] : GEAR_NONE;
+}
+
+static uint8_t shields_up(const Mission *m)
+{
+    uint8_t i, n = 0;
+
+    for (i = 0; i < MIS_FOES; ++i) {
+        n = (uint8_t)(n + (m->foe[i].hp && m->foe[i].shield));
+    }
+    return n;
+}
+
+uint8_t mission_gear_up(const Mission *m)
+{
+    uint8_t up = GEAR_NONE;
+
+    if (m->gas) {
+        up = GEAR_GAS;
+    }
+    if (mission_swarm(m)) {
+        up = up ? GEAR_ALL : GEAR_DRONES;
+    }
+    if (shields_up(m)) {
+        up = up ? GEAR_ALL : GEAR_WARD;
+    }
+    if (m->lights) {
+        up = up ? GEAR_ALL : GEAR_LIGHTS;
+    }
+    return up;
+}
+
+uint8_t mission_in_light(const Mission *m, uint8_t cell)
+{
+    return m->ground[cell] < CELL_WALL &&
+           field_sees(m->ground, cell, MIS_CONSOLE_CELL);
+}
+
+uint8_t mission_lit(const Mission *m, uint8_t cell)
+{
+    return m->lights && mission_in_light(m, cell);
+}
+
+uint8_t mission_gas_over(const Mission *m, uint8_t gas, uint8_t at,
+                         uint8_t cell)
+{
+    uint8_t d;
+
+    if (!gas || m->ground[cell] == CELL_WALL) {
+        return 0;
+    }
+    d = field_dist(cell, at);
+    if (d > GAS_SPREAD) {
+        return 0;
+    }
+    return gas == MIS_GAS_TURNS && d == GAS_SPREAD ? 2 : 1;
+}
+
+uint8_t mission_gassed(const Mission *m, uint8_t cell)
+{
+    return mission_gas_over(m, m->gas, m->gas_at, cell);
+}
+
+uint8_t mission_gas_dmg(const Mission *m)
+{
+    return (uint8_t)(GAS_DMG + hack_sec(m) / 3);
+}
+
+uint8_t mission_swarm(const Mission *m)
+{
+    uint8_t i, n = 0;
+
+    for (i = MIS_GUARDS; i < MIS_FOES; ++i) {
+        n = (uint8_t)(n + (m->foe[i].hp != 0));
+    }
+    return n;
+}
+
+static void drop_shields(Mission *m, uint8_t yours)
+{
+    uint8_t i;
+
+    m->ward = 0;
+    if (shields_up(m)) {
+        for (i = 0; i < MIS_FOES; ++i) {
+            m->foe[i].shield = 0;
+        }
+        say(m, EV_CLEAR, yours, GEAR_WARD, 0);
+    }
+}
+
+/* The gas out, every drone down, no shields and no lights. */
+static void gear_off(Mission *m, uint8_t yours)
+{
+    uint8_t i;
+
+    if (m->gas) {
+        m->gas = 0;
+        say(m, EV_CLEAR, yours, GEAR_GAS, 0);
+    }
+    drop_shields(m, yours);
+    if (m->lights) {
+        m->lights = 0;
+        say(m, EV_CLEAR, yours, GEAR_LIGHTS, 0);
+    }
+    if (mission_swarm(m)) {
+        say(m, EV_CRASH, yours, 0, 0);
+        for (i = MIS_GUARDS; i < MIS_FOES; ++i) {
+            hurt_foe(m, i, 255);
+        }
+    }
+}
+
+/* Whoever is still in the gas, and a turn off all of it. */
+static void gear_turn(Mission *m, Campaign *c)
+{
+    uint8_t i;
+
+    if (m->ward && !--m->ward) {
+        drop_shields(m, 0);
+    }
+    if (m->lights && !--m->lights) {
+        say(m, EV_CLEAR, 0, GEAR_LIGHTS, 0);
+    }
+
+    if (!m->gas) {
+        return;
+    }
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        if (seat_up(c, i) && mission_gassed(m, m->at[i]) == 1) {
+            say(m, EV_CHOKE, 0, i, mission_gas_dmg(m));
+            hurt_seat(m, c, i, mission_gas_dmg(m));
+        }
+    }
+    if (!--m->gas) {
+        say(m, EV_CLEAR, 0, GEAR_GAS, 0);
+    }
+}
+
+/* One round every guard who is up. */
+static uint8_t shield_all(Mission *m)
+{
+    uint8_t i, n = 0, all = (uint8_t)(WARD_MIN + hack_sec(m));
+
+    for (i = 0; i < MIS_GUARDS; ++i) {
+        if (m->foe[i].hp) {
+            m->foe[i].shield = all;
+            ++n;
+        }
+    }
+    if (n) {
+        m->ward = WARD_TURNS;
+        say(m, EV_WARD, 0, 0, all);
+    }
+    return n;
+}
+
+/* If it would catch a couple of them, or the last. */
+static uint8_t lights_on(Mission *m, const Campaign *c)
+{
+    uint8_t i, n = 0;
+
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        n = (uint8_t)(n + (seat_up(c, i) && mission_in_light(m, m->at[i])));
+    }
+    if (!n || (n < 2 && mission_crew_standing(c) > 1)) {
+        return 0;
+    }
+    m->lights = LIGHT_TURNS;
+    say(m, EV_LIGHTS, 0, 0, 0);
+    return 1;
+}
+
+/* Where the most of them will have to move: two at least, or the last. */
+static uint8_t gas_open(Mission *m, const Campaign *c)
+{
+    uint8_t cell, s, d, n, worth, most = 0, best = MIS_NONE;
+    uint8_t least = mission_crew_standing(c) > 1 ? 2 : 1;
+
+    for (cell = 0; cell < FIELD_CELLS; ++cell) {
+        if (m->ground[cell] == CELL_WALL) {
+            continue;
+        }
+        n = worth = 0;
+        for (s = 0; s < CAM_SQUAD_MAX; ++s) {
+            d = field_dist(cell, m->at[s]);
+            if (seat_up(c, s) && d <= GAS_SPREAD) {
+                ++n;
+                worth = (uint8_t)(worth + 2 + (d < GAS_SPREAD));
+            }
+        }
+        if (n >= least && worth > most) {
+            most = worth;
+            best = cell;
+        }
+    }
+    if (best == MIS_NONE) {
+        return 0;
+    }
+    m->gas = MIS_GAS_TURNS;
+    m->gas_at = best;
+    say(m, EV_GAS, 0, best, 0);
+    return 1;
+}
+
+static uint8_t launch(Mission *m, const Campaign *c)
+{
+    uint8_t i, cell, d, least, at;
+
+    if (!m->op_calls || mission_swarm(m)) {
+        return 0;
+    }
+    --m->op_calls;
+    say(m, EV_LAUNCH, 0, 0, MIS_SWARM);
+    for (i = MIS_GUARDS; i < MIS_FOES; ++i) {
+        crowd(m, c, MIS_NONE);
+        at = MIS_CONSOLE_CELL;
+        least = 99;
+        for (cell = 0; cell < FIELD_CELLS; ++cell) {
+            d = field_dist(cell, MIS_CONSOLE_CELL);
+            /* one to each side, clear of the pod and the ghost over it, and
+             * not under it, where it says what it soaks */
+            if (!taken[cell] && m->ground[cell] < CELL_WALL && d < least &&
+                cell % FIELD_COLS != MIS_CONSOLE_CELL % FIELD_COLS &&
+                cell / FIELD_COLS <= MIS_CONSOLE_CELL / FIELD_COLS &&
+                (i == MIS_GUARDS ||
+                 field_dist(cell, m->at[MIS_BODY_FOE + MIS_GUARDS]) > 1)) {
+                least = d;
+                at = cell;
+            }
+        }
+        m->at[MIS_BODY_FOE + i] = at;
+        place(m, c, i, PG_SWARM, hack_sec(m));
+        if (m->foe[i].hp > EMP_DMG) {    /* one EMP is always enough */
+            m->foe[i].hp = m->foe[i].max_hp = EMP_DMG;
+        }
+        say(m, EV_WAVE, 1, i, at);
+    }
+    return 1;
+}
+
+/* Their own piece of equipment, if it is ready and would do any good. */
+static uint8_t use_one(Mission *m, const Campaign *c, uint8_t gear)
+{
+    switch (gear) {
+    case GEAR_GAS:
+        return gas_open(m, c);
+    case GEAR_DRONES:
+        return launch(m, c);
+    case GEAR_WARD:
+        return shield_all(m);
+    case GEAR_LIGHTS:
+        return lights_on(m, c);
+    default:
+        return 0;
+    }
+}
+
+static uint8_t use_gear(Mission *m, const Campaign *c)
+{
+    uint8_t gear = mission_gear(m->sysop), i, done = 0;
+
+    if (m->gear_wait) {
+        return 0;
+    }
+    if (gear != GEAR_ALL) {
+        done = use_one(m, c, gear);
+    }
+    for (i = 1; gear == GEAR_ALL && !done && i < GEAR_ALL; ++i) {
+        done = use_one(m, c, (uint8_t)(1 + m->gear_next));
+        m->gear_next = (uint8_t)((m->gear_next + 1) % (GEAR_ALL - 1));
+    }
+    if (done) {
+        m->gear_wait = gear == GEAR_ALL ? ALL_WAIT : GEAR_WAIT;
+    }
+    return done;
+}
+#endif
+
 /* --- ghost against ghost --------------------------------------------------- */
 
 /* The Sys-Op is out of the system. The crew may still have the room to clear. */
@@ -2285,6 +2927,14 @@ static void op_gone(Mission *m)
     m->surge = 0;                        /* the feed is cut */
     m->dare = DARE_NONE;
     m->held[GHOST_YOU] = 0;
+#ifdef MIS_POD
+    gear_off(m, 1);
+    if (!m->signal[GHOST_YOU]) {         /* and the doors are open again */
+        m->signal[GHOST_YOU] = (uint8_t)
+            ((m->signal_max[GHOST_YOU] * MIS_BACK_PCT + 99) / 100);
+        say(m, EV_BACK_IN, 0, 0, m->signal[GHOST_YOU]);
+    }
+#endif
 }
 
 /* The Sys-Op has the doors: one more of whoever has the room, bar the boss. */
@@ -2292,7 +2942,7 @@ static void let_in(Mission *m, Campaign *c)
 {
     uint8_t i, arch = MIS_NONE, n = m->events;
 
-    for (i = 0; i < MIS_FOES; ++i) {
+    for (i = 0; i < MIS_GUARDS; ++i) {
         if (m->foe[i].max_hp &&
             CORP_ENEMY_TABLE[m->foe[i].archetype].tier != PG_BOSS_TIER) {
             arch = m->foe[i].archetype;
@@ -2337,6 +2987,15 @@ static void sap(Mission *m, Campaign *c, uint8_t who, uint8_t dmg)
         you_gone(m, c);
     }
 }
+
+#ifdef MIS_POD
+/* The crew have got at them, or a blast has. */
+static void pod_hit(Mission *m, Campaign *c, uint8_t who, uint8_t dmg)
+{
+    say(m, EV_POD, who, 0, dmg);
+    sap(m, c, GHOST_OP, dmg);
+}
+#endif
 
 /* Straight away from the other one, as far as the walls. */
 static void thrown(Mission *m, uint8_t who)
@@ -2391,10 +3050,25 @@ static void strike(Mission *m, Campaign *c, uint8_t action)
 
     m->ram = (uint8_t)(m->ram - mission_cost(m, action));
     m->spent |= DID_NET;
+#ifdef MIS_POD
+    if (action == DO_MELT) {
+        go_near(m, MIS_CONSOLE_CELL, MIS_REACH);
+    } else if (action == DO_COUNTER) {   /* from wherever you are */
+        gear_off(m, 1);
+        return;
+    } else
+#endif
     go_near(m, m->haunt[GHOST_OP], action == DO_SHOVE ? MIS_NEAR : MIS_REACH);
     if (m->haunt[GHOST_YOU] != was) {
         say(m, EV_DRIFT, GHOST_YOU, 0, m->haunt[GHOST_YOU]);
     }
+#ifdef MIS_POD
+    if (action == DO_MELT) {
+        ++m->melted;
+        say(m, EV_MELT, 0, 0, mission_pod_soak(m));
+        return;
+    }
+#endif
     say(m, EV_GHOST, GHOST_YOU, action, dmg);
     m->open_to[GHOST_OP] = action == DO_SNARE;
     if (action == DO_SNARE) {
@@ -2407,7 +3081,8 @@ static void strike(Mission *m, Campaign *c, uint8_t action)
 
 uint8_t mission_strike(Mission *m, Campaign *c, uint8_t action)
 {
-    if (action < DO_JOLT || action > DO_SHOVE || !mission_can(m, c, action)) {
+    if (action < DO_JOLT || action == DO_DUEL || action >= DO_COUNT ||
+        !mission_can(m, c, action)) {
         return 0;
     }
     m->events = 0;
@@ -2591,6 +3266,11 @@ static void op_turn(Mission *m, Campaign *c)
     if (m->op_wait) {
         --m->op_wait;
     }
+#ifdef MIS_POD
+    if (m->gear_wait) {
+        --m->gear_wait;
+    }
+#endif
     if (m->held[GHOST_OP]) {
         --m->held[GHOST_OP];
         return;
@@ -2598,11 +3278,44 @@ static void op_turn(Mission *m, Campaign *c)
     m->open_to[GHOST_OP] = 0;            /* free of it again */
     op_left = MIS_DRIFT;
     if (mission_locked_out(m)) {         /* the place is theirs, every turn */
+#ifdef MIS_POD
+        if (!alone && use_gear(m, c)) {
+            return;
+        }
+#endif
         if (!alone && !op_trick(m, c)) {
             op_dazzle(m, c);
         }
         return;
     }
+#ifdef MIS_POD
+    /* One thing a turn for them too. Guards come first, when there are none
+     * left; then it is mostly you, and the crew more often if they are ahead. */
+    {
+        uint8_t ahead = (uint16_t)m->signal[GHOST_OP] * m->signal_max[GHOST_YOU]
+                      > (uint16_t)m->signal[GHOST_YOU] * m->signal_max[GHOST_OP];
+
+        if (m->op_tired) {
+            m->op_tired = 0;
+        } else if (use_gear(m, c)) {
+            m->op_tired = 1;
+            return;
+        } else if (mission_gear(m->sysop) != GEAR_DRONES && m->op_calls &&
+                   !foe_count(m)) {
+            --m->op_calls;
+            let_in(m, c);
+            m->op_tired = 1;
+            return;
+        } else if (!alone && !below(m, ahead ? OP_GLOATS : OP_HELPS)) {
+            if (op_trick(m, c)) {
+                m->op_tired = 1;
+            } else {
+                op_dazzle(m, c);
+            }
+            return;
+        }
+    }
+#else
     /* In the world: not two turns running, as if they had to save up too. */
     if (m->op_tired) {
         m->op_tired = 0;
@@ -2615,6 +3328,7 @@ static void op_turn(Mission *m, Campaign *c)
     } else if (!alone) {
         op_dazzle(m, c);
     }
+#endif
 
     /* And in the net. */
     if (!m->op_wait && op_near(m, m->haunt[GHOST_YOU], MIS_NEAR) &&
@@ -2665,6 +3379,10 @@ static void netrunner_turn(Mission *m, Campaign *c, uint8_t action)
     case DO_JOLT:
     case DO_SNARE:
     case DO_SHOVE:
+#ifdef MIS_POD
+    case DO_MELT:
+    case DO_COUNTER:
+#endif
         strike(m, c, action);
         break;
 #endif
@@ -2689,8 +3407,10 @@ static void turncoat_turn(Mission *m)
     }
     target = first_foe(m);
     if (target != MIS_NONE) {
-        say(m, EV_TURNCOAT, 0, target, m->turret_dmg);
-        hurt_foe(m, target, m->turret_dmg);
+        uint8_t dmg = block(m, MIS_NONE, target, m->turret_dmg);
+
+        say(m, EV_TURNCOAT, 0, target, dmg);
+        hurt_foe(m, target, dmg);
     }
     if (!--m->turret_ours || first_foe(m) == MIS_NONE) {
         m->turret_ours = 0;
@@ -2915,6 +3635,9 @@ static void finish_turn(Mission *m, Campaign *c)
     }
     turret_turn(m, c);
     settle(m, c);
+#ifdef MIS_POD
+    gear_turn(m, c);
+#endif
     medic_turn(m, c);
 #ifdef MIS_GHOSTS
     op_turn(m, c);
@@ -3036,9 +3759,34 @@ static uint8_t ready(const Mission *m, const Campaign *c, uint8_t seat)
            !(m->acted & (1u << seat));
 }
 
+#ifdef MIS_POD
+uint8_t mission_pod_open(const Mission *m, const Campaign *c)
+{
+    uint8_t i;
+
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        if (seat_up(c, i) &&
+            (mission_pod_shot(m, c, i) ||
+             (mission_throws(m, c, i, ORD_EMP) &&
+              mission_pod_throw(m, ORD_EMP)) ||
+             (mission_throws(m, c, i, ORD_FRAG) &&
+              mission_pod_throw(m, ORD_FRAG)))) {
+            return 1;
+        }
+    }
+    return 0;
+}
+#endif
+
 uint8_t mission_in_sight(const Mission *m, const Campaign *c, uint8_t seat,
                          uint8_t target)
 {
+#ifdef MIS_POD
+    if (target == MIS_TGT_POD && m->sysop) {
+        return mission_pod_shot(m, c, seat) &&
+               field_sees(m->ground, m->at[seat], MIS_CONSOLE_CELL);
+    }
+#endif
     if (target == MIS_TGT_TURRET) {
         return TURRET_IN_SIGHT(m, seat);
     }
@@ -3117,6 +3865,22 @@ uint8_t mission_best_shot(const Mission *m, const Campaign *c, uint8_t seat)
      * thing that would catch one of ours is there to be picked, if nobody else
      * is in sight. */
     for (i = 0; i < MIS_TARGETS; ++i) {
+#ifdef MIS_POD
+        if (i == MIS_TGT_POD) {          /* after the guards, as a rule */
+            if (mission_in_sight(m, c, seat, i)) {
+                pct = mission_shot(m, c, seat, i, &dmg);
+                score = (uint16_t)(1 + pct * dmg / 2);
+                if (dmg >= m->signal[GHOST_OP]) {
+                    score = (uint16_t)(score + pct * 20);
+                }
+                if (score > most) {
+                    most = score;
+                    best = i;
+                }
+            }
+            continue;
+        }
+#endif
         if ((i >= MIS_TGT_RIG && m->ground[i - MIS_TGT_RIG] < CELL_RIG) ||
             !mission_in_sight(m, c, seat, i)) {
             continue;
@@ -3169,6 +3933,11 @@ uint8_t mission_best_throw(const Mission *m, const Campaign *c, uint8_t seat,
                                            i < MIS_BODIES && m->at[i] == cell));
             }
         }
+#ifdef MIS_POD
+        if ((caught & MIS_POD_BIT) && mission_pod_throw(m, order) >= POD_WORTH) {
+            score = (int16_t)(score + 8 + (cell == MIS_CONSOLE_CELL));
+        }
+#endif
         if (score > most) {
             most = score;
             best = cell;
@@ -3227,6 +3996,12 @@ static uint8_t worth_it(const Mission *m, const Campaign *c, uint8_t seat,
         const Foe *f = &m->foe[i];
 
         if (caught & (1u << (MIS_BODY_FOE + i))) {
+#ifdef MIS_POD
+            if (order == ORD_EMP && f->shield && !f->is_tech) {
+                ++n;
+                continue;
+            }
+#endif
             n = (uint8_t)(n + (order == ORD_EMP
                 ? (f->hp >= EMP_WORTH && !f->frozen ? 2 : 0)
                 : f->armor >= FRAG_ARMOR ? 2 : 1));
@@ -3234,6 +4009,31 @@ static uint8_t worth_it(const Mission *m, const Campaign *c, uint8_t seat,
     }
     return n > 1;
 }
+
+#ifdef MIS_POD
+/* The guards are down, and somebody is still sitting in there. */
+static uint8_t pod_work(Mission *m, Campaign *c, uint8_t seat)
+{
+    uint8_t emp = mission_pod_throw(m, ORD_EMP);
+
+    if (!m->sysop) {
+        return 0;
+    }
+    if (c->items[ITEM_EMP] && seat == nth_standing(c, 1) && emp >= POD_WORTH &&
+        emp > 2 * mission_pod_shot(m, c, seat) &&
+        mission_can_throw(m, seat, MIS_CONSOLE_CELL) &&
+        !(mission_caught(m, c, ORD_EMP, MIS_CONSOLE_CELL) &
+          ((1u << MIS_BODY_FOE) - 1))) {
+        blast(m, c, seat, ORD_EMP, MIS_CONSOLE_CELL);
+        return 1;
+    }
+    if (mission_in_sight(m, c, seat, MIS_TGT_POD)) {
+        merc_fire(m, c, seat, MIS_TGT_POD);
+        return 1;
+    }
+    return 0;
+}
+#endif
 
 /* Left to themselves, but with throws that land where they are aimed. */
 static void merc_decide(Mission *m, Campaign *c, uint8_t seat)
@@ -3247,6 +4047,9 @@ static void merc_decide(Mission *m, Campaign *c, uint8_t seat)
         move_to(m, seat, merc_spot(m, c, seat));
     }
     if (mission_room_quiet(m)) {
+#ifdef MIS_POD
+        pod_work(m, c, seat);
+#endif
         return;
     }
     for (order = ORD_EMP; order >= ORD_FRAG; --order) {

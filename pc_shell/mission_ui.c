@@ -22,7 +22,10 @@ static const char *foe_name[PG_ARCHETYPES] = {
     "VAT-BRUTE", "JUGGERNAUT",
     "LOBBY GUARD", "TELLER-BOT", "VLT OFFICER", "SEC-WALKER", "VLT SARGE",
     "BIPEDAL", "CAPTAIN",
-    "IRON RONIN", "MIRRORBLADE", "BONE SABER", "DUELIST"
+    "IRON RONIN", "MIRRORBLADE", "BONE SABER", "DUELIST",
+#ifdef PG_SWARM
+    "HIVE DRONE"
+#endif
 };
 
 /* Frames a turn lasts at each speed, at 60 a second. */
@@ -186,6 +189,19 @@ static int16_t nearer(int16_t from, int to, int by)
     return (int16_t)(from - by < to ? to : from - by);
 }
 
+#ifdef MIS_GHOSTS
+/* Theirs comes out at the top of the pod. */
+static int ghost_y(const MissionUi *u, uint8_t i)
+{
+#ifdef MIS_POD
+    if (i && u->haunt[i] == MIS_CONSOLE_CELL) {
+        return SCENE_CELL_Y(MIS_CONSOLE_CELL) - 14;
+    }
+#endif
+    return SCENE_CELL_Y(u->haunt[i]);
+}
+#endif
+
 static void walk(MissionUi *u)
 {
     uint8_t i;
@@ -208,10 +224,17 @@ static void walk(MissionUi *u)
 #ifdef MIS_GHOSTS
     for (i = 0; i < GHOST_COUNT; ++i) {      /* straight through the lot */
         u->gx[i] = nearer(u->gx[i], SCENE_CELL_X(u->haunt[i]), 3);
-        u->gy[i] = nearer(u->gy[i], SCENE_CELL_Y(u->haunt[i]), 3);
+        u->gy[i] = nearer(u->gy[i], ghost_y(u, i), 3);
     }
 #endif
 }
+/* With a pod a ghost does one thing a turn, and some lines say so. */
+#ifdef MIS_POD
+#define AS_POD(now, was) (now)
+#else
+#define AS_POD(now, was) (was)
+#endif
+
 /* --- words ---------------------------------------------------------------- */
 
 static void say(MissionUi *u, const char *fmt, ...)
@@ -275,6 +298,14 @@ static void catch_up(MissionUi *u, const Campaign *c)
     memcpy(u->signal, u->m.signal, sizeof u->signal);
     if (!u->m.sysop) {
         u->signal[GHOST_OP] = 0;
+    }
+#endif
+#ifdef MIS_POD
+    u->gas = u->m.gas;
+    u->gas_at = u->m.gas_at;
+    u->lights = u->m.lights;
+    for (i = 0; i < MIS_FOES; ++i) {
+        u->shield[i] = u->m.foe[i].shield;
     }
 #endif
     memcpy(u->at, u->m.at, sizeof u->at);
@@ -491,6 +522,159 @@ static void tell_ghost(MissionUi *u, const MisEvent *e)
 }
 #endif
 
+#ifdef MIS_POD
+/* The crew at the pod, and yours. */
+static void tell_pod(MissionUi *u, const Campaign *c, const MisEvent *e)
+{
+    char who[10];
+
+    if (e->type == EV_BACK_IN) {
+        say(u, "THE LOCK IS OFF: YOU ARE BACK IN. +%u", e->v);
+        u->signal[GHOST_YOU] = e->v;
+        effect(u, FX_RING, WHO_GHOST + GHOST_YOU, WHO_GHOST + GHOST_YOU,
+               C_CYAN);
+        return;
+    }
+    if (e->type == EV_MELT) {
+        say(u, "THE POD'S ARMOR MELTS. IT SOAKS %u NOW.", e->v);
+        effect(u, FX_HACK, WHO_CONSOLE, WHO_CONSOLE, C_LGREEN);
+        effect(u, FX_RING, WHO_CONSOLE, WHO_CONSOLE, C_LGREEN);
+        sid_audio_sfx(SID_SFX_GLITCH);
+        return;
+    }
+    if (e->a != MIS_NONE) {
+        effect(u, e->b ? FX_MISS : FX_SHOT, e->a, WHO_CONSOLE,
+               e->b ? C_MGREY : C_YELLOW);
+        sid_audio_sfx(SID_SFX_SHOT);
+    }
+    if (e->b) {
+        say(u, "%s MISSES THE POD", seat_name(c, e->a, who));
+        return;
+    }
+    if (e->a == MIS_NONE) {
+        say(u, "IT GETS INTO THE POD! SYS-OP -%u", e->v);
+    } else {
+        say(u, "%s HITS THE POD: SYS-OP -%u", seat_name(c, e->a, who), e->v);
+    }
+    effect(u, FX_CHIP, WHO_CONSOLE, WHO_CONSOLE, C_WHITE);
+    take_off(&u->signal[GHOST_OP], e->v);
+    hurt(u, WHO_CONSOLE, e->v);
+}
+#endif
+
+#ifdef MIS_POD
+const OpGearText OP_GEAR[GEAR_KINDS_OP] = {
+    { 0, 0, "", "", "", "", "A SYS-OP IN THE LAST ROOM", { "", "" },
+      { "", "" } },
+    { IC_CLOUD, C_ORANGE, "VENT", "CLEARS GAS", "GAS", "WATCH FOR GAS.",
+      "A SYS-OP WITH GAS IN THERE", { "CLEARS THE GAS. IT", "" },
+      { "THEY HAVE GAS. VENT IT, OR", "WALK THE CREW OUT OF IT." } },
+    { IC_BOT, C_CYAN, "CRASH", "ALL DRONES", "DRONES", "WATCH FOR DRONES.",
+      "A SYS-OP WITH DRONES",
+      { "EVERY DRONE OF THEIRS", "FALLS OUT OF THE AIR." },
+      { "THEY HAVE DRONES. CRASH", "THEM, OR SHOOT THEM DOWN." } },
+    { IC_ARMOR, C_LBLUE, "BREAK", "ALL SHIELDS", "SHIELDS",
+      "WATCH FOR SHIELDS.", "A SYS-OP WITH SHIELDS",
+      { "EVERY SHIELD ROUND", "THEIR GUARDS IS GONE." },
+      { "THEY SHIELD THE GUARDS.", "BREAK THEM, OR USE AN EMP." } },
+    { IC_EYE, C_YELLOW, "DIM", "THE LIGHTS", "LIGHTS",
+      "WATCH FOR THE LIGHTS.", "A SYS-OP WITH FLOODLIGHTS",
+      { "THE LIGHTS GO OUT, AND", "THE CREW CAN AIM AGAIN." },
+      { "THEIR LIGHTS BLIND. DIM", "THEM, OR GO BEHIND A WALL." } },
+    { IC_SKULL, C_PURPLE, "PURGE", "ALL OF IT", "LOT",
+      "THEY HAVE IT ALL IN HERE.", "A SYS-OP WITH ALL OF IT",
+      { "EVERYTHING THEY HAVE", "RUNNING GOES DEAD." },
+      { "GAS, DRONES, SHIELDS AND", "LIGHTS. PURGE WHAT IS ON." } }
+};
+
+/* What the Sys-Op has in the room, and what comes of it. */
+static void tell_gear(MissionUi *u, const Campaign *c, const MisEvent *e)
+{
+    char who[10];
+    int x, y;
+
+    switch (e->type) {
+    case EV_GAS:
+        say(u, "GAS! GET THE CREW OUT OF IT.");
+        u->gas = MIS_GAS_TURNS;
+        u->gas_at = e->b;
+        x = SCENE_CELL_X(e->b);
+        y = SCENE_CELL_Y(e->b);
+        effect_at(u, FX_RING, x, y, x, y, C_ORANGE);
+        flash(u, C_PURPLE);
+        sid_audio_sfx(SID_SFX_DASH);
+        break;
+    case EV_CHOKE:
+        say(u, "%s BREATHES GAS -%u", seat_name(c, e->b, who), e->v);
+        take_off(seen_seat(u, e->b), e->v);
+        hurt(u, who_seat(e->b), e->v);
+        break;
+    case EV_CLEAR:
+        if (e->b == GEAR_WARD) {
+            say(u, e->a ? "YOU BREAK THEIR SHIELDS."
+                        : "THEIR SHIELDS GIVE OUT.");
+            memset(u->shield, 0, sizeof u->shield);
+            break;
+        }
+        if (e->b == GEAR_LIGHTS) {
+            say(u, e->a ? "YOU KILL THE LIGHTS." : "THE LIGHTS GO OUT.");
+            u->lights = 0;
+            break;
+        }
+        say(u, e->a ? "THE VENTS OPEN. THE GAS IS GONE."
+                    : "THE GAS THINS OUT.");
+        if (e->a) {
+            x = SCENE_CELL_X(u->gas_at);
+            y = SCENE_CELL_Y(u->gas_at);
+            effect_at(u, FX_RING, x, y, x, y, C_CYAN);
+        }
+        u->gas = 0;
+        break;
+    case EV_WARD:
+        say(u, "SHIELDS! EVERY GUARD HAS ONE.");
+        for (x = 0; x < MIS_GUARDS; ++x) {
+            if (u->foe_hp[x]) {
+                u->shield[x] = e->v;
+                effect(u, FX_RING, who_target(x), who_target(x), C_LBLUE);
+            }
+        }
+        flash(u, C_PURPLE);
+        sid_audio_sfx(SID_SFX_DASH);
+        break;
+    case EV_BLOCK:
+        take_off(&u->shield[e->b], e->v);
+        if (e->a < CAM_SQUAD_MAX) {
+            say(u, "%s HITS A SHIELD -%u", seat_name(c, e->a, who), e->v);
+            effect(u, FX_SHOT, who_seat(e->a), who_target(e->b), C_YELLOW);
+            sid_audio_sfx(SID_SFX_SHOT);
+        }
+        effect(u, FX_CHIP, who_target(e->b), who_target(e->b), C_LBLUE);
+        if (!u->shield[e->b]) {
+            say(u, "%s LOSES THEIR SHIELD.", u->names[e->b]);
+            effect(u, FX_RING, who_target(e->b), who_target(e->b), C_WHITE);
+        }
+        break;
+    case EV_LIGHTS:
+        say(u, "LIGHTS! THE CREW CAN'T AIM IN THAT.");
+        u->lights = 1;
+        flash(u, C_PURPLE);
+        sid_audio_sfx(SID_SFX_DASH);
+        break;
+    case EV_LAUNCH:
+        say(u, "THE POD LAUNCHES %u DRONES!", e->v);
+        effect(u, FX_RING, WHO_CONSOLE, WHO_CONSOLE, C_CYAN);
+        flash(u, C_PURPLE);
+        sid_audio_sfx(SID_SFX_DASH);
+        break;
+    default:
+        say(u, "THE DRONES DROP OUT OF THE AIR.");
+        effect(u, FX_RING, WHO_CONSOLE, WHO_CONSOLE, C_LGREEN);
+        sid_audio_sfx(SID_SFX_GLITCH);
+        break;
+    }
+}
+#endif
+
 /* One thing that happened: the line, the picture and the noise. In three parts,
  * the last of them first, as one would take two thirds of what the C64 keeps of
  * the program at a time. Here the room and how the job goes. */
@@ -638,7 +822,11 @@ static void tell_net(MissionUi *u, const Campaign *c, const MisEvent *e)
         say(u, "THE SYS-OP IS BEATEN!");
         say(u, u->m.rule == RULE_SURGE ? "THE VAT FEED IS CUT."
                                        : "THE SYSTEM IS YOURS.");
-        if (u->m.phase == MIS_COMBAT) {
+        if (u->m.phase == MIS_COMBAT
+#ifdef MIS_POD
+            && !mission_room_quiet(&u->m)
+#endif
+            ) {
             say(u, "NOW THE CREW HAS TO CLEAR THE ROOM.");
         }
 #ifdef MIS_GHOSTS
@@ -685,6 +873,23 @@ static void tell_net(MissionUi *u, const Campaign *c, const MisEvent *e)
     case EV_REFUSE:
         tell_ghost(u, e);
         break;
+#ifdef MIS_POD
+    case EV_POD:
+    case EV_MELT:
+    case EV_BACK_IN:
+        tell_pod(u, c, e);
+        break;
+    case EV_GAS:
+    case EV_CHOKE:
+    case EV_CLEAR:
+    case EV_LAUNCH:
+    case EV_CRASH:
+    case EV_WARD:
+    case EV_BLOCK:
+    case EV_LIGHTS:
+        tell_gear(u, c, e);
+        break;
+#endif
     case EV_DAZZLE:
         say(u, "THE SYS-OP BLINDS %s.", seat_name(c, e->a, who));
         effect(u, FX_HACK, e->a, e->a, C_PURPLE);
@@ -710,9 +915,15 @@ static void tell_net(MissionUi *u, const Campaign *c, const MisEvent *e)
         u->signal[GHOST_OP] = u->m.signal[GHOST_OP];
         u->haunt[GHOST_OP] = MIS_CONSOLE_CELL;
         u->gx[GHOST_OP] = SCENE_CELL_X(MIS_CONSOLE_CELL);
-        u->gy[GHOST_OP] = SCENE_CELL_Y(MIS_CONSOLE_CELL);
+        u->gy[GHOST_OP] = (int16_t)ghost_y(u, GHOST_OP);
+#ifdef MIS_POD
+        u->podded = 1;
+#endif
 #endif
         say(u, "BLACK ICE ARCHITECT ON THE LINE: SEC 10");
+#ifdef MIS_POD
+        say(u, "%s", OP_GEAR[mission_gear(u->m.sysop)].watch);
+#endif
         flash(u, C_PURPLE);
         break;
     default:
@@ -755,7 +966,12 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         say(u, "%s: FRAG OUT!", seat_name(c, e->a, who));
         for (i = 0; i < MIS_FOES; ++i) {
             if (u->foe_hp[i]) {
+#ifdef MIS_POD
+                take_off(&u->foe_hp[i], e->v > u->shield[i]
+                         ? (uint8_t)(e->v - u->shield[i]) : 0);
+#else
                 take_off(&u->foe_hp[i], e->v);
+#endif
                 effect(u, FX_BOOM, who_seat(e->a), who_target(i), C_ORANGE);
                 hurt(u, who_target(i), e->v);
             }
@@ -905,6 +1121,13 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         u->x[WHO_FOE + e->b] = BJ_PANE_W - 6;
         u->y[WHO_FOE + e->b] = (int16_t)SCENE_CELL_Y(e->v);
         u->pace[WHO_FOE + e->b] = 2;
+#ifdef MIS_POD
+        if (e->b >= MIS_GUARDS) {        /* or up out of the pod */
+            u->x[WHO_FOE + e->b] = (int16_t)SCENE_CELL_X(MIS_CONSOLE_CELL);
+            u->y[WHO_FOE + e->b] = (int16_t)SCENE_CELL_Y(MIS_CONSOLE_CELL);
+            break;
+        }
+#endif
         say(u, e->a ? "THE SYS-OP LETS IN: %s" : "BACKUP: %s",
             u->names[e->b]);
         break;
@@ -1088,23 +1311,63 @@ static const char *no_hack(const MissionUi *u)
 /* What your ghost can do to theirs, and if it can't just now, why. */
 static void ghost_rows(MissionUi *u, const Campaign *c)
 {
-    static const char *const name[] = { "JOLT", "SNARE", "SHOVE", "DUEL" };
+    static const char *const name[] = { "JOLT",
+#ifdef MIS_POD
+        "MELT",
+#endif
+        "SNARE", "SHOVE", "DUEL" };
+    static const uint8_t what[] = { DO_JOLT,
+#ifdef MIS_POD
+        DO_MELT,
+#endif
+        DO_SNARE, DO_SHOVE, DO_DUEL };
     const Mission *m = &u->m;
     uint8_t i, a, dmg;
     const char *next;
 
-    for (i = 0; i < 4; ++i) {
-        a = (uint8_t)(DO_JOLT + i);
+    for (i = 0; i < sizeof what; ++i) {
+        a = what[i];
+#ifdef MIS_POD
+        /* whatever they have set on the crew, right after the jolt */
+        if (i == 1 && mission_gear_up(m)) {
+            const OpGearText *gear = &OP_GEAR[mission_gear_up(m)];
+            const char *name_it = gear->verb;
+
+            if (mission_can(m, c, DO_COUNTER)) {
+                row(u, DO_COUNTER, 0, "%s %uMU: %s%s", name_it,
+                    mission_cost(m, DO_COUNTER),
+                    gear->does,
+                    u->order == DO_COUNTER ? " *" : "");
+            } else {
+                row(u, DO_COUNTER, 1, m->held[GHOST_YOU]
+                    ? "%s: YOU ARE SNARED" : m->spent
+                    ? "%s: DONE THIS TURN" : "%s: NEEDS %u MU", name_it,
+                    mission_cost(m, DO_COUNTER));
+            }
+        }
+        if (a == DO_MELT) {
+            if (m->melted >= MIS_MELT) {
+                row(u, a, 1, "MELT: NOTHING LEFT TO");
+                continue;
+            }
+            if (mission_can(m, c, a)) {
+                row(u, a, 0, "MELT %uMU: POD %u TO %u", mission_cost(m, a),
+                    mission_pod_soak(m), mission_pod_next(m));
+                continue;
+            }
+        }
+#endif
         dmg = mission_strike_dmg(m, c, a);
         next = u->order == a ? " *NEXT" : "";
         if (!mission_can(m, c, a)) {
-            if (mission_cost(m, a) > m->ram && !(m->spent & DID_NET) &&
+            if (mission_cost(m, a) > m->ram && !MIS_DID(m, DID_NET) &&
                 !m->held[GHOST_YOU]) {
                 row(u, a, 1, "%s: NEEDS %u MU", name[i], mission_cost(m, a));
             } else {
                 row(u, a, 1, "%s: %s", name[i],
                     m->held[GHOST_YOU] ? "YOU ARE SNARED"
-                    : m->spent & DID_NET ? "DONE FOR THIS TURN"
+                    : MIS_DID(m, DID_NET) ? AS_POD("DONE THIS TURN",
+                                                 "DONE FOR THIS TURN")
                                          : "TOO FAR OFF");
             }
         } else if (a == DO_JOLT) {
@@ -1154,6 +1417,19 @@ uint8_t mission_ui_playing(const MissionUi *u)
     return u->shown < u->m.events || u->wait || u->want;
 }
 
+/* Nothing more in there for the crew to do anything about. */
+static uint8_t crew_done(const MissionUi *u, const Campaign *c)
+{
+#ifdef MIS_POD
+    if (u->m.sysop && mission_pod_open(&u->m, c)) {
+        return 0;
+    }
+#else
+    (void)c;
+#endif
+    return mission_room_quiet(&u->m);
+}
+
 static uint8_t thrown(const MissionUi *u)
 {
     return u->pick == PICK_EMP ? ORD_EMP : ORD_FRAG;
@@ -1166,7 +1442,7 @@ static uint16_t would_catch(MissionUi *u, const Campaign *c)
     uint8_t order = ORD_SHOOT, cell = u->spot;
 
     if (u->pick == PICK_SHOT) {
-        cell = u->target < MIS_TGT_RIG || u->target >= MIS_TARGETS
+        cell = !MU_RIG(u->target) || u->target >= MIS_TARGETS
             ? MIS_NONE : (uint8_t)(u->target - MIS_TGT_RIG);
     } else if (u->pick == PICK_FRAG || u->pick == PICK_EMP) {
         order = thrown(u);
@@ -1207,7 +1483,7 @@ static void next_seat(MissionUi *u, const Campaign *c, int step)
 static uint8_t can_hit(const MissionUi *u, const Campaign *c, uint8_t seat,
                        uint8_t target)
 {
-    return !(target >= MIS_TGT_RIG &&
+    return !(MU_RIG(target) &&
              (target >= MIS_TARGETS ||
               u->m.ground[target - MIS_TGT_RIG] < CELL_RIG)) &&
            mission_in_sight(&u->m, c, seat, target);
@@ -1237,6 +1513,9 @@ static void look_round(MissionUi *u, const Campaign *c)
     now[2] = m->turn;
     now[3] = m->open;
     now[4] = m->moved;
+#ifdef MIS_POD
+    now[4] |= (uint8_t)(m->melted << 4 | (m->sysop != 0) << 7);
+#endif
     now[5] = m->acted;
     now[6] = m->at[u->seat];
     now[7] = m->events;
@@ -1311,6 +1590,10 @@ static void lead_rows(MissionUi *u, const Campaign *c)
         pct = mission_shot(m, c, u->seat, u->target, &dmg);
         if (u->confirm) {
             row(u, CMD_DO, 0, "PRESS AGAIN TO FIRE");
+#ifdef MIS_POD
+        } else if (u->target == MIS_TGT_POD) {
+            row(u, CMD_DO, 0, "FIRE: %u%%, -%u SIGNAL", pct, dmg);
+#endif
         } else if (u->target >= MIS_TGT_RIG) {
             row(u, CMD_DO, 0, "FIRE: %u%% TO SET IT OFF", pct);
         } else {
@@ -1382,9 +1665,13 @@ static void lead_rows(MissionUi *u, const Campaign *c)
             "YOUR GHOST IS LOCKED OUT");
     } else if (m->sysop) {
         row(u, CMD_DECK, 0, "YOUR GHOST%s", m->held[GHOST_YOU] ? "  SNARED"
+#ifdef MIS_POD
+            : m->spent ? "  DONE" : "  READY TO ACT");
+#else
             : m->spent == (DID_WORLD | DID_NET) ? "  DONE"
             : m->spent & DID_NET ? "  CAN HACK"
             : m->spent ? "  CAN ATTACK" : "  READY TO ACT");
+#endif
     } else
 #endif
     row(u, CMD_DECK, 0, "YOUR DECK%s", hack_ready(u, c) ? "  HACK READY" : "");
@@ -1523,7 +1810,7 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
                         : m->drift ? "MOVE YOUR GHOST"
                                    : "YOUR GHOST HAS MOVED");
                 }
-                if (mission_room_quiet(m)) {
+                if (crew_done(u, c)) {
                     row(u, CMD_WAIT, 0, "LET THE TURN GO BY");
                     row(u, DO_ABORT, 0, u->confirm ? "PRESS AGAIN TO PULL OUT"
                                                    : "PULL THEM OUT");
@@ -1536,7 +1823,8 @@ void mission_ui_commands(MissionUi *u, const Campaign *c)
 #endif
 #ifdef MIS_GHOSTS
             if (u->paused && u->ask == ASK_WAITING) {
-                row(u, CMD_RUN, 0, "NO ATTACK THIS TURN");
+                row(u, CMD_RUN, 0, AS_POD("NOTHING THIS TURN",
+                                          "NO ATTACK THIS TURN"));
             } else
 #endif
             row(u, CMD_RUN, 0, u->paused ? "RUN THE CLOCK" : "PAUSE");
@@ -1635,8 +1923,11 @@ static void open_room(MissionUi *u, const Campaign *c)
 #ifdef MIS_GHOSTS
     for (i = 0; i < GHOST_COUNT; ++i) {      /* yours comes in with them */
         u->gx[i] = (int16_t)(i ? SCENE_CELL_X(u->haunt[i]) : 5);
-        u->gy[i] = (int16_t)(i ? SCENE_CELL_Y(u->haunt[i]) : SCENE_ROW + 32);
+        u->gy[i] = (int16_t)(i ? ghost_y(u, i) : SCENE_ROW + 32);
     }
+#endif
+#ifdef MIS_POD
+    u->podded = u->m.sysop != 0;
 #endif
     u->shown = u->m.events;
     u->frames = 0;
@@ -2209,7 +2500,7 @@ static void start_on(MissionUi *u, Campaign *c, uint8_t cmd)
     uint8_t i;
 
     u->want = 0;
-    if (!m->open || mission_room_quiet(m) ||
+    if (!m->open || crew_done(u, c) ||
         !mission_can_order(m, c, u->seat, ORD_DECIDE)) {
         return;
     }
@@ -2472,9 +2763,9 @@ static void lead_frame(MissionUi *u, Campaign *c)
     }
 #ifdef MIS_GHOSTS
     /* Only the ghosts are left: yours has its turn, and then theirs. */
-    if (mission_room_quiet(&u->m) && u->m.sysop && !u->m.open &&
+    if (crew_done(u, c) && u->m.sysop && !u->m.open &&
         !mission_locked_out(&u->m) &&
-        !(u->m.spent & DID_NET) && !u->m.held[GHOST_YOU]) {
+        !MIS_DID(&u->m, DID_NET) && !u->m.held[GHOST_YOU]) {
         if (!u->deck) {
             u->deck = 1;
             u->pick = PICK_NONE;
@@ -2484,7 +2775,7 @@ static void lead_frame(MissionUi *u, Campaign *c)
         return;
     }
 #endif
-    if (mission_room_quiet(&u->m)) {
+    if (crew_done(u, c)) {
         /* nobody to give orders about: on to the end of it */
         if (u->m.open) {
             end_crew_turn(u, c);
@@ -2686,9 +2977,17 @@ static void ghost_act(MissionUi *u, Campaign *c, uint8_t cmd)
 
     if (!mission_can(&u->m, c, cmd)) {
         say(u, u->m.held[GHOST_YOU] ? "YOUR GHOST IS SNARED THIS TURN."
-               : u->m.spent & DID_NET ? "ONE ATTACK A TURN."
+               : MIS_DID(&u->m, DID_NET) ? AS_POD("YOUR GHOST HAS HAD ITS TURN.",
+                                                  "ONE ATTACK A TURN.")
+#ifdef MIS_POD
+               : cmd == DO_MELT && u->m.melted >= MIS_MELT
+                   ? "THERE IS NO MORE ARMOR TO MELT."
+#endif
                : mission_cost(&u->m, cmd) > u->m.ram
                    ? "NOT ENOUGH RAM YET. IT TRICKLES BACK."
+#ifdef MIS_POD
+               : cmd == DO_MELT ? "THE POD IS TOO FAR OFF FOR THAT."
+#endif
                    : "THE SYS-OP IS TOO FAR OFF FOR THAT.");
         return;
     }
@@ -2705,9 +3004,18 @@ static void ghost_act(MissionUi *u, Campaign *c, uint8_t cmd)
         mission_strike(&u->m, c, cmd);
         tell_from(u);
         u->chosen = NO_CHOICE;
+#ifdef MIS_POD
+        u->deck = 0;                         /* that was it: to the crew */
+#endif
         return;
     }
     u->order = u->order == cmd ? DO_WATCH : cmd;
+#ifdef MIS_POD
+    if (u->order == DO_COUNTER) {
+        say(u, "YOUR GHOST SEES TO THE %s.",
+            OP_GEAR[mission_gear_up(&u->m)].thing);
+    } else
+#endif
     if (u->order) {
         say(u, u->ask == ASK_WAITING ? "YOUR GHOST GOES FOR THEM."
                                      : "YOUR GHOST GOES FOR THEM NEXT TURN.");
@@ -2737,10 +3045,26 @@ static void upload(MissionUi *u, Campaign *c, uint8_t action)
 #ifdef MIS_GHOSTS
         u->haunt[GHOST_YOU] = u->m.haunt[GHOST_YOU];
 #endif
+#ifdef MIS_POD
+        if (u->m.sysop) {                    /* that is its turn */
+            if (u->order >= DO_JOLT) {
+                u->order = DO_WATCH;
+            }
+            if (!mission_ui_leading(u) && u->ask == ASK_WAITING) {
+                u->paused = 0;
+            }
+        }
+#endif
 #ifdef MIS_ORDERS
         if (u->deck) {
             u->chosen = CMD_BACK;          /* not on to the next gadget */
         }
+#ifdef MIS_POD
+        if (u->m.sysop && u->deck) {
+            u->deck = 0;
+            u->chosen = NO_CHOICE;
+        }
+#endif
         if (u->lead && !u->m.open && turns == 1) {
             say(u, "%s > %s: LANDS FIRST", mission_ui_hack_name(action),
                 foe_called(u, u->target));
@@ -2758,8 +3082,9 @@ static void upload(MissionUi *u, Campaign *c, uint8_t action)
 #ifdef MIS_GHOSTS
     } else if (u->m.sysop && u->m.held[GHOST_YOU]) {
         say(u, "YOUR GHOST IS SNARED THIS TURN.");
-    } else if (u->m.sysop && u->m.spent & DID_WORLD) {
-        say(u, "ONE HACK A TURN, WITH A SYS-OP ABOUT.");
+    } else if (u->m.sysop && MIS_DID(&u->m, DID_WORLD)) {
+        say(u, AS_POD("YOUR GHOST HAS HAD ITS TURN.",
+                      "ONE HACK A TURN, WITH A SYS-OP ABOUT."));
 #endif
     } else {
         say(u, "THE DECK HAS NO THREAD FREE.");
@@ -2835,6 +3160,13 @@ static void choose(MissionUi *u, Campaign *c)
 #ifdef MIS_GHOSTS
             say(u, "A SYS-OP HAUNTS THIS ROOM. TAKE THEIR");
             say(u, "SIGNAL TO ZERO, AND THE SYSTEM IS YOURS.");
+#ifdef MIS_POD
+            say(u, "THEY SIT IN THAT POD. IT SOAKS %u.",
+                mission_pod_soak(&u->m));
+            if (mission_gear(u->m.sysop)) {
+                say(u, "%s", OP_GEAR[mission_gear(u->m.sysop)].watch);
+            }
+#endif
 #else
             say(u, "A SYS-OP HAS THE SYSTEM. YOU ARE");
             say(u, "JACKED IN. BEAT THEM TO TAKE IT.");
@@ -2904,6 +3236,10 @@ static void choose(MissionUi *u, Campaign *c)
     case DO_SNARE:
     case DO_SHOVE:
     case DO_DUEL:
+#ifdef MIS_POD
+    case DO_MELT:
+    case DO_COUNTER:
+#endif
         ghost_act(u, c, cmd);
         break;
     case CMD_ACCEPT:
@@ -3501,6 +3837,12 @@ static void van_frame(MissionUi *u, Campaign *c)
         return;
     }
     /* The Sys-Op does not wait to be asked, only for the room to be seen. */
+#ifdef MIS_POD
+    if (u->shown >= u->m.events) {           /* it has spread since */
+        u->gas = u->m.gas;
+        u->lights = u->m.lights;
+    }
+#endif
     if (u->shown >= u->m.events && mission_duel_due(&u->m)) {
 #ifdef MIS_GHOSTS
         if (mission_dared(&u->m)) {          /* it is up to you */
@@ -3558,9 +3900,9 @@ static uint8_t ask_ghost(MissionUi *u, const Campaign *c)
     if (u->ask != ASK_NOT_YET) {
         return 0;
     }
-    for (a = DO_JOLT; a <= DO_DUEL && !mission_can(&u->m, c, a); ++a) {
+    for (a = DO_JOLT; a < DO_COUNT && !mission_can(&u->m, c, a); ++a) {
     }
-    if (a > DO_DUEL) {
+    if (a >= DO_COUNT) {
         return 0;
     }
     u->ask = ASK_WAITING;

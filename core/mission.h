@@ -22,7 +22,7 @@
 #include "field.h"
 #include "hub.h"
 
-#define MIS_FOES    PG_MAX_ENEMIES
+#define MIS_GUARDS  PG_MAX_ENEMIES    /* the most a room has                */
 #define MIS_VIP     CAM_SQUAD_MAX     /* the captive's "seat"               */
 #define MIS_EVENTS  64
 #define MIS_ROOMS   4                 /* the most a job has                 */
@@ -40,6 +40,20 @@
 #if (!defined(__CC65__) || defined(GW_C64)) && !defined(GW_NO_GHOSTS) && \
     !defined(MIS_LIST)
 #define MIS_GHOSTS
+#endif
+
+/* Whether the Sys-Op sits in the room in a pod that the crew can get at, and a
+ * ghost does one thing a turn. Not on the C64 yet. */
+#if defined(MIS_GHOSTS) && defined(MIS_ORDERS) && !defined(GW_C64)
+#define MIS_POD
+#endif
+
+/* Slots for defenders: the guards', and two that only drones go in. */
+#ifdef MIS_POD
+#define MIS_SWARM   2
+#define MIS_FOES    (MIS_GUARDS + MIS_SWARM)
+#else
+#define MIS_FOES    MIS_GUARDS
 #endif
 
 /* Everybody with a place on the floor: the crew by seat, then the captive,
@@ -120,6 +134,9 @@ typedef struct {
 #define MIS_TGT_TURRET  MIS_FOES      /* a target: a foe slot, or this      */
 #define MIS_TGT_RIG     (MIS_FOES + 1)   /* or this and the cell of a thing */
 #define MIS_TARGETS     (MIS_TGT_RIG + FIELD_CELLS)     /* that goes off    */
+#ifdef MIS_POD
+#define MIS_TGT_POD     (MIS_TGT_RIG + MIS_CONSOLE_CELL)    /* or the pod   */
+#endif
 #define MIS_TGT_OP      0xF0          /* or their ghost, for one of yours   */
 
 /* What the netrunner can do. The three quick-hacks go to a target through
@@ -139,6 +156,10 @@ enum MisAction {
     DO_SNARE,            /* they lose their next turn                       */
     DO_SHOVE,            /* away from there                                 */
     DO_DUEL,             /* a round of the fight: see mission_dare()        */
+#ifdef MIS_POD
+    DO_MELT,             /* their pod soaks less from now on                */
+    DO_COUNTER,          /* the gas out, or the drones down                 */
+#endif
 #endif
     DO_COUNT
 };
@@ -202,7 +223,21 @@ enum MisEventType {
     EV_TAMPER,           /* and sets off the thing in cell b              */
     EV_DARE,             /* and wants a duel                              */
     EV_REFUSE,           /* which you will not have, for v                */
-    EV_DAZZLE            /* and blinds seat a for a turn                  */
+    EV_DAZZLE,           /* and blinds seat a for a turn                  */
+    EV_POD,              /* seat a (MIS_NONE: a blast) gets v through the
+                          * pod; b = 1: misses it                         */
+    EV_MELT,             /* the pod soaks v now                        */
+    EV_BACK_IN,          /* the crew broke it, and you have v signal again */
+    /* What a Sys-Op has in the room, for all of these by enum OpGear. */
+    EV_GAS,              /* it comes out at cell b                          */
+    EV_CHOKE,            /* seat b breathes it, for v                       */
+    EV_CLEAR,            /* b (enum OpGear) is over; a = 1: your doing      */
+    EV_LAUNCH,           /* v drones come out of the pod                    */
+    EV_CRASH,            /* and all fall; a = 1: your doing                 */
+    EV_WARD,             /* every guard has a shield that takes v           */
+    EV_BLOCK,            /* foe b's takes v of a hit by seat a (MIS_NONE:
+                          * by something else)                              */
+    EV_LIGHTS            /* the lights on the pod come on                   */
 };
 
 enum Ghost { GHOST_YOU = 0, GHOST_OP, GHOST_COUNT };
@@ -225,6 +260,9 @@ typedef struct {
     uint8_t frozen;      /* turns it cannot act                             */
     uint8_t blinded;     /* turns of -4 aim and no dodge                    */
     uint8_t spliced;
+#ifdef MIS_POD
+    uint8_t shield;      /* what it will still take, before they do         */
+#endif
 } Foe;
 
 /* A quick-hack on its way. */
@@ -302,6 +340,15 @@ typedef struct {
     uint8_t op_wait;     /* turns until they may ask for a duel             */
     uint8_t op_tired;    /* they helped the guards last turn                */
     uint8_t op_calls;    /* guards they can still let in                    */
+#ifdef MIS_POD
+    uint8_t melted;      /* times the pod has been, MIS_MELT at most        */
+    uint8_t gear_wait;   /* turns until they can use theirs (enum OpGear)   */
+    uint8_t gas;         /* turns it has left                               */
+    uint8_t gas_at;      /* the cell in the middle of it                    */
+    uint8_t ward;        /* turns the shields have left                     */
+    uint8_t lights;      /* and the lights                                  */
+    uint8_t gear_next;   /* what the Architect reaches for, from 0          */
+#endif
 #endif
     uint8_t boss_phase;
     uint8_t surge;       /* the vats are still feeding this room            */
@@ -382,6 +429,11 @@ void mission_next_room(Mission *m, Campaign *c);
  * RAM, and nobody undoes it or lets more guards in. Nothing left of yours, and the hack has failed. */
 #define DID_WORLD       1
 #define DID_NET         2
+#ifdef MIS_POD                   /* one thing or the other, not both        */
+#define MIS_DID(m, what) ((m)->spent)
+#else
+#define MIS_DID(m, what) ((m)->spent & (what))
+#endif
 #define MIS_DRIFT       4    /* cells a turn, for either                    */
 #define MIS_REACH       3    /* of a jolt or a snare                        */
 #define MIS_NEAR        1    /* beside: for the rest. A hack that takes     */
@@ -398,6 +450,55 @@ enum Dare {
     DARE_ASKED,          /* the Sys-Op wants a duel: yes or no?             */
     DARE_ON              /* a round is about to be fought                   */
 };
+
+#ifdef MIS_POD
+/* The Sys-Op themself is in the room, in a pod at the console, and what gets
+ * through to them there comes off their signal. Its armor soaks so much of
+ * every hit, which is all of a plain round or a frag, and it is shielded from
+ * EMP as well. A breacher gets through some of it, and AP rounds most.
+ * Melting it lets in everybody. Break it while you are locked out, and you
+ * are back in. */
+#define MIS_MELT        2
+#define MIS_BACK_PCT    25   /* of your signal, when the crew lets you in   */
+uint8_t mission_pod_soak(const Mission *m);
+/* And what it would, melted once more. */
+uint8_t mission_pod_next(const Mission *m);
+/* What a shot, or a throw (ORD_FRAG, ORD_EMP), does to them in there. */
+uint8_t mission_pod_shot(const Mission *m, const Campaign *c, uint8_t seat);
+uint8_t mission_pod_throw(const Mission *m, uint8_t order);
+/* Whether anybody standing has something that would. */
+uint8_t mission_pod_open(const Mission *m, const Campaign *c);
+#define MIS_POD_BIT     (1u << (MIS_BODIES + 1))  /* in mission_caught()    */
+
+/* What each Sys-Op has in the room besides, and turning it on is their whole
+ * turn. Gas starts small, has spread a turn later and lasts three: whoever of
+ * the crew is in it when a turn ends gets hurt, whatever they wear. The guards
+ * have masks. Drones come two at a time, and over any cover; there are only so
+ * many. Shields go up round all the guards, take so much each and last three
+ * turns; an EMP shorts out those it reaches. The lights are on the pod, for
+ * three turns, and go over anything but a wall: whoever of the crew can see it
+ * aims badly and is easier to hit. The Architect has the lot, and takes them in
+ * turn.
+ * DO_COUNTER is your answer to any of it, and to all of it at once. */
+enum OpGear {
+    GEAR_NONE = 0, GEAR_GAS, GEAR_DRONES, GEAR_WARD, GEAR_LIGHTS, GEAR_ALL,
+    GEAR_KINDS_OP
+};
+#define MIS_GAS_TURNS   3
+uint8_t mission_gear(uint8_t sysop);     /* Mission.sysop or mission_sysop() */
+/* What of it is doing something now: GEAR_ALL if it is more than one. */
+uint8_t mission_gear_up(const Mission *m);
+uint8_t mission_lit(const Mission *m, uint8_t cell);     /* the lights are on */
+uint8_t mission_in_light(const Mission *m, uint8_t cell);/* and if they were  */
+/* 1 if it gets whoever is there at the end of this turn, 2 the next, or 0. */
+uint8_t mission_gassed(const Mission *m, uint8_t cell);
+/* The same of any gas: so many turns of it left, around that cell. */
+uint8_t mission_gas_over(const Mission *m, uint8_t gas, uint8_t at,
+                         uint8_t cell);
+uint8_t mission_gas_dmg(const Mission *m);
+#define MIS_LIGHT_AIM   20   /* percent off the aim of whoever is in it     */
+uint8_t mission_swarm(const Mission *m);         /* drones up               */
+#endif
 
 /* What one of the four would take off the Sys-Op from here. By their console
  * a jolt does half. */
@@ -596,7 +697,7 @@ void mission_story_prize(Campaign *c, uint8_t i, Tally *out);
 
 typedef struct {
     const char *name;
-    uint8_t foe[MIS_FOES];       /* archetypes; MIS_NONE ends the list      */
+    uint8_t foe[MIS_GUARDS];     /* archetypes; MIS_NONE ends the list      */
     uint8_t turret;
     uint8_t place;               /* enum MisPlace                           */
 } StoryRoom;

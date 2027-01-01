@@ -164,7 +164,7 @@ int main(void)
             check_level(corp, sec);
         }
     }
-    for (i = 0; i < PG_ARCHETYPES; ++i) {
+    for (i = 0; i < PG_SWARM; ++i) {         /* those come from the Sys-Op */
         CHECK(seen[i], "%s never appears", CORP_ENEMY_TABLE[i].name);
     }
 

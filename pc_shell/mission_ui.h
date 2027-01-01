@@ -86,6 +86,13 @@ enum MissionPick { PICK_NONE = 0, PICK_SHOT, PICK_MOVE, PICK_FRAG, PICK_EMP,
              : (t) < MIS_TGT_RIG ? WHO_TURRET : WHO_RIG + (t) - MIS_TGT_RIG))
 #endif
 
+/* Whether a target is something in the room that can be set off. */
+#ifdef MIS_POD
+#define MU_RIG(t)     ((t) >= MIS_TGT_RIG && (t) != MIS_TGT_POD)
+#else
+#define MU_RIG(t)     ((t) >= MIS_TGT_RIG)
+#endif
+
 #define SLOT_TARGET   6      /* the dossier's page for what is targeted     */
 
 #ifdef MIS_ICONS
@@ -98,7 +105,11 @@ enum MissionPick { PICK_NONE = 0, PICK_SHOT, PICK_MOVE, PICK_FRAG, PICK_EMP,
 #define MU_LOG        3
 #endif
 #define MU_COLS       26     /* of the middle pane                          */
+#ifdef MIS_POD
+#define MU_CMDS       15
+#else
 #define MU_CMDS       12
+#endif
 #define MU_ROWS       5      /* commands on screen at once                  */
 #define MU_KEYS       7      /* or as icons                                 */
 #ifdef GW_C64                /* whole cells                                 */
@@ -192,6 +203,12 @@ typedef struct {
     uint8_t haunt[GHOST_COUNT];  /* the ghosts, in the same way             */
     int16_t gx[GHOST_COUNT], gy[GHOST_COUNT];
     uint8_t signal[GHOST_COUNT];
+#endif
+#ifdef MIS_POD
+    uint8_t podded;      /* there is a pod in here, or what is left of it   */
+    uint8_t gas, gas_at; /* as the cam has seen it                          */
+    uint8_t lights;
+    uint8_t shield[MIS_FOES];
 #endif
     SceneDamage damage;
     uint8_t stash_mark;  /* enum StashState as the cam has seen it          */
@@ -288,6 +305,20 @@ void mission_ui_spot(const MissionUi *u, uint8_t who, int *x, int *y);
 uint16_t mission_ui_turn_frames(const MissionUi *u);
 const char *mission_ui_speed_name(const MissionUi *u);
 const char *mission_ui_hack_name(uint8_t action);
+#ifdef MIS_POD
+/* What a Sys-Op can have in the room, by enum OpGear, and your answer to it. */
+typedef struct {
+    uint8_t icon, color;
+    const char *verb;    /* on its button                                   */
+    const char *does;    /* beside that                                     */
+    const char *thing;   /* YOUR GHOST SEES TO THE ...                      */
+    const char *watch;   /* when you come in                                */
+    const char *known;   /* in Mission Prep                                 */
+    const char *note[2]; /* on the card                                     */
+    const char *file[2]; /* in the dossier                                  */
+} OpGearText;
+extern const OpGearText OP_GEAR[GEAR_KINDS_OP];
+#endif
 /* What to call the enum RigKind there: DRUM, CAR and so on. */
 const char *mission_ui_rig_name(const MissionUi *u, uint8_t kind);
 /* How many pages this ledger has, and what is on one of them. */

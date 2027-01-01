@@ -241,6 +241,12 @@ static const char *key_look(const MissionUi *u, uint8_t cmd, int *icon)
     case DO_SNARE:    *icon = IC_LOCK;     return "SNARE";
     case DO_SHOVE:    *icon = IC_SKIP;     return "SHOVE";
     case DO_DUEL:     *icon = IC_CONSOLE;  return "DUEL";
+#ifdef MIS_POD
+    case DO_MELT:  *icon = IC_DRUM;     return "MELT";
+    case DO_COUNTER:
+        *icon = OP_GEAR[mission_gear_up(&u->m)].icon;
+        return OP_GEAR[mission_gear_up(&u->m)].verb;
+#endif
     case CMD_HAUNT:   *icon = IC_MOVE;     return "MOVE";
     case CMD_WAIT:    *icon = IC_CLOCK;    return "WAIT";
     case CMD_ACCEPT:  *icon = IC_CONSOLE;  return "DUEL";
@@ -392,7 +398,11 @@ static void head_seat(const MissionUi *u, const Campaign *c, int seat)
              campaign_cyber(c, s->name, s->level));
     ui_name(SIDE_X, HEAD_1, SIDE_W, C_WHITE, s->name);
 #ifdef MIS_ORDERS
-    if (u->m.fogged & (1u << seat)) {
+    if ((u->m.fogged & (1u << seat))
+#ifdef MIS_POD
+        || (hp && mission_lit(&u->m, u->m.at[seat]))
+#endif
+        ) {
         ui_tiny(SIDE_X, HEAD_2, C_YELLOW, "CAN'T SEE");
     } else
 #endif
@@ -437,6 +447,12 @@ static void head_target(const MissionUi *u)
     ui_tiny(SIDE_X, HEAD_2, f->frozen || f->blinded ? C_YELLOW : C_CYAN,
          f->frozen ? "FROZEN" : f->blinded ? "BLINDED"
          : f->is_tech ? "MACHINE" : "HUMAN");
+#ifdef MIS_POD
+    if (u->shield[u->target]) {
+        gfx_rect(SIDE_X, HEAD_2, SIDE_W, 7, C_BLUE);
+        ui_tiny(SIDE_X, HEAD_2, C_LBLUE, "SHIELD %u", u->shield[u->target]);
+    }
+#endif
     ui_bar(SIDE_X, HEAD_3, SIDE_W, u->foe_hp[u->target], f->max_hp, C_LRED);
     ui_tiny(SIDE_X, HEAD_4, C_LGREY, "HP %u OF %u", u->foe_hp[u->target],
          f->max_hp);
@@ -535,6 +551,33 @@ static void card_op(const MissionUi *u)
         body_note(IC_SKIP, C_WHITE, "SHOVE", "FROM BESIDE THEM. HURTS",
                   "A LITTLE, 4 SPACES BACK", 0);
         break;
+#ifdef MIS_POD
+    case DO_MELT: {
+        char now[28], then[28];
+
+        snprintf(now, sizeof now, "POD SOAKS %u OF A HIT.",
+                 mission_pod_soak(&u->m));
+        if (u->m.melted < MIS_MELT) {
+            snprintf(then, sizeof then, "AFTER THIS ONLY %u.",
+                     mission_pod_next(&u->m));
+        } else {
+            snprintf(then, sizeof then, "THE CREW CAN GET IN.");
+        }
+        body_note(IC_DRUM, C_LGREEN, "MELT", now, then, 0);
+        break;
+    }
+    case DO_COUNTER: {
+        uint8_t up = mission_gear_up(&u->m);
+        const OpGearText *gear = &OP_GEAR[up];
+        char hurts[28];
+
+        snprintf(hurts, sizeof hurts, "DOES %u A TURN IN THERE.",
+                 mission_gas_dmg(&u->m));
+        body_note(gear->icon, gear->color, gear->verb, gear->note[0],
+                  up == GEAR_GAS ? hurts : gear->note[1], 0);
+        break;
+    }
+#endif
     case DO_DUEL:
     case CMD_ACCEPT:
         body_note(IC_CONSOLE, C_LRED, "DUEL", "ONE ROUND. THE LOSER",
@@ -777,6 +820,27 @@ static void body_ground(const MissionUi *u, uint8_t cell)
         ui_tiny(IN_X, y + 11, C_WHITE, safe ? "SEEN BY %d, COVER: %d"
                                          : "SEEN BY %d, NO COVER", seen, safe);
     }
+#ifdef MIS_POD
+    if (mission_gassed(m, cell)) {
+        gfx_rect(IN_X - 1, y + 22, IN_W + 2, 10, C_BROWN);
+        if (mission_gassed(m, cell) == 1) {
+            ui_tiny(IN_X + 1, y + 24, C_YELLOW, "GAS: -%u THIS TURN",
+                    mission_gas_dmg(m));
+        } else {
+            ui_tiny(IN_X + 1, y + 24, C_WHITE, "GAS GETS HERE NEXT");
+        }
+        return;
+    }
+    if (m->lights) {
+        uint8_t lit = mission_lit(m, cell);
+
+        gfx_rect(IN_X - 1, y + 22, IN_W + 2, 10, lit ? C_BROWN : C_BLACK);
+        ui_tiny(IN_X + 1, y + 24, lit ? C_YELLOW : C_LGREEN,
+                lit ? "IN THE LIGHT: AIM -%u%%" : "OUT OF THE LIGHT",
+                MIS_LIGHT_AIM);
+        return;
+    }
+#endif
     for (i = 0; i < FIELD_CELLS; ++i) {
         if (m->ground[i] >= CELL_RIG && RIG_KIND(m->ground[i]) == RIG_FUEL &&
             field_dist((uint8_t)i, cell) <= MIS_BLAST) {
@@ -802,6 +866,12 @@ static void caught_lines(const MissionUi *u, const Campaign *c, int y)
             ++ours;
         }
     }
+#ifdef MIS_POD
+    if (u->hurt & MIS_POD_BIT) {
+        ui_icon(IN_X + 37, y, IC_CONSOLE, 1, C_PURPLE);
+        ++n;
+    }
+#endif
     for (i = MIS_BODY_FOE; i <= MIS_BODIES; ++i) {
         if (u->hurt & (1u << i)) {
             const Foe *f = i < MIS_BODIES ? &m->foe[i - MIS_BODY_FOE] : 0;
@@ -839,6 +909,27 @@ static void body_shot(const MissionUi *u, const Campaign *c)
     const Foe *f = u->target < MIS_FOES ? &m->foe[u->target] : 0;
 
     odds(BODY_Y + 9, pct);
+#ifdef MIS_POD
+    if (u->target == MIS_TGT_POD) {
+        int all = u->signal[GHOST_OP], max = m->signal_max[GHOST_OP];
+        int left = all > dmg ? all - dmg : 0;
+
+        ui_icon(IN_X, BODY_Y - 1, IC_CONSOLE, 1, C_PURPLE);
+        ui_name(IN_X + 12, BODY_Y - 1, IN_W - 12, C_WHITE, "SYS-OP'S POD");
+        ui_text(BY_X, BODY_Y + 11, left ? C_WHITE : C_LGREEN, "-%u", dmg);
+        ui_tiny(BY_X, BODY_Y + 22, left ? C_LGREY : C_LGREEN,
+                left ? "SIGNAL" : "BREAKS");
+        hud_bar(IN_X, BODY_Y + 36, IN_W, 7, all, max, C_YELLOW);
+        if (left && max) {
+            gfx_rect(IN_X, BODY_Y + 36, IN_W * left / max, 7, C_PURPLE);
+        }
+        ui_tiny(IN_X, BODY_Y + 47, C_LGREY, "%d/%d", all, max);
+        ui_icon(IN_X + 45, BODY_Y + 45, IC_ARMOR, 1, C_YELLOW);
+        ui_tiny(IN_X + 56, BODY_Y + 47, C_YELLOW, "SOAKS %u",
+                mission_pod_soak(m));
+        return;
+    }
+#endif
     if (u->target >= MIS_TGT_RIG) {
         uint8_t kind = RIG_KIND(m->ground[u->target - MIS_TGT_RIG]);
 
@@ -894,6 +985,12 @@ static void body_throw(const MissionUi *u, const Campaign *c)
         : "FRAG -%u", emp ? MIS_EMP_DMG : MIS_THROW_DMG);
     ui_tiny(IN_X + 21, BODY_Y + 10, C_LGREY, emp ? "MACHINES ONLY"
                                               : "ALL LIT UP");
+#ifdef MIS_POD
+    if (u->hurt & MIS_POD_BIT) {
+        ui_tiny(IN_X, BODY_Y + 21, C_WHITE, "SYS-OP'S POD: -%u SIGNAL",
+                mission_pod_throw(&u->m, emp ? ORD_EMP : ORD_FRAG));
+    } else
+#endif
     if (emp) {
         ui_tiny(IN_X, BODY_Y + 21, C_LGREY, "FREEZES THEM TOO");
     }
@@ -916,6 +1013,16 @@ static void body_sights(const MissionUi *u, const Campaign *c)
         if (++n > 6) {
             continue;
         }
+#ifdef MIS_POD
+        if (i == MIS_TGT_POD) {
+            ui_icon(IN_X, y, IC_CONSOLE, 1, C_PURPLE);
+            ui_tiny(IN_X + 12, y + 2, C_WHITE, "POD");
+            ui_text(IN_X + IN_W - 23, y, C_YELLOW, "%2u%%",
+                    mission_shot(&u->m, c, u->seat, (uint8_t)i, &dmg));
+            y += n < 6 ? 9 : 0;
+            continue;
+        }
+#endif
         if (i >= MIS_TGT_RIG) {
             kind = RIG_KIND(u->m.ground[i - MIS_TGT_RIG]);
         }
@@ -932,6 +1039,14 @@ static void body_sights(const MissionUi *u, const Campaign *c)
         gfx_rect(IN_X, y, IN_W, 8, C_BLUE);
         ui_tiny(IN_X + 12, y + 2, C_LGREY, "AND %d MORE", n - 5);
     }
+#ifdef MIS_POD
+    if (!n && u->m.sysop && !mission_pod_shot(&u->m, c, u->seat) &&
+        mission_room_quiet(&u->m)) {
+        body_note(IC_ARMOR, C_YELLOW, "TOO TOUGH", "THE POD SOAKS ALL THEIR",
+                  "GUN DOES. MELT IT.", 0);
+        return;
+    }
+#endif
     if (!n) {
         body_note(IC_GUN, C_MGREY, "NO SHOT", "NOBODY IN SIGHT FROM",
                   "HERE. MOVE FIRST.", 0);
@@ -1021,8 +1136,13 @@ static void card_seat(const MissionUi *u, const Campaign *c)
             break;
         }
         if (m->sysop) {
+#ifdef MIS_POD
+            body_note(IC_DECK, C_CYAN, "YOUR GHOST", "ONE THING A TURN: HELP",
+                      "THE CREW WITH A HACK, OR", "GO FOR THE SYS-OP.");
+#else
             body_note(IC_DECK, C_CYAN, "YOUR GHOST", "A TURN: ONE HACK FOR",
                       "THE CREW, ONE ATTACK ON", "THE SYS-OP. SAME RAM.");
+#endif
             break;
         }
 #endif

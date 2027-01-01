@@ -67,7 +67,12 @@ enum RomId {
 #define PG_CORP_UNITS   7    /* two each of ranks 1-3, then one boss        */
 #define PG_BOSS_TIER    4    /* ArchetypeDef.tier of a boss                 */
 #define PG_BLADES       (CORP_COUNT * PG_CORP_UNITS)  /* first blade fighter */
+#ifndef __CC65__
+#define PG_SWARM        (PG_BLADES + CORP_COUNT)      /* Hive's own drones   */
+#define PG_ARCHETYPES   (PG_SWARM + 1)
+#else
 #define PG_ARCHETYPES   (PG_BLADES + CORP_COUNT)
+#endif
 
 typedef struct {
     const char *name;
@@ -79,7 +84,8 @@ typedef struct {
 } ArchetypeDef;
 
 /* Indexed by EnemyUnit.archetype_id: corp * PG_CORP_UNITS + 0..6, then
- * PG_BLADES + corp for each corp's armoured swordsman. */
+ * PG_BLADES + corp for each corp's armoured swordsman. PG_SWARM is never in a
+ * room to begin with. */
 extern const ArchetypeDef CORP_ENEMY_TABLE[PG_ARCHETYPES];
 
 typedef struct {

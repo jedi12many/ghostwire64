@@ -182,7 +182,7 @@ whoever has the trade, and is gone after the job.
 
 | Trade | What they do | Kit |
 | :--- | :--- | :--- |
-| Breacher | +3 damage to turrets, +1 armor pierce | `AP ROUNDS`: +3 more of each |
+| Breacher | +3 damage to turrets, +1 armor pierce, gets through [a Sys-Op's pod](#the-pod) | `AP ROUNDS`: +3 more of each |
 | Techie | +3 damage to machines | `SHOCK ROUNDS`: their hits drop a machine for a turn, bosses excepted |
 | Heavy | A hit on a guard spills 3 onto a second | `FRAG PACK`: two frags of their own |
 | Medic | Runs to one downed merc and gets them back up, at half | `TRAUMA KIT`: a second time |
@@ -283,15 +283,16 @@ which you have:
 
 You are in every room as a ghost, on a wire back to the van, and some rooms have
 a Sys-Op in them who is one too. Ghosts go through walls and guns can't touch
-them. Only a ghost can hurt a ghost, and each has a bar over it: its signal. On a
-turn each ghost drifts up to four spaces and can do two things:
+them. Each has a bar over it: its signal. On a turn a ghost drifts up to four
+spaces and does **one thing**, so it is the crew or the Sys-Op, not both:
 
-* **One in the world.** For you, a quick-hack. From beside its target a slow hack
+* **Help in the world.** For you, a quick-hack. From beside its target a slow hack
   lands a turn sooner. The Sys-Op cuts a hack of yours, gets a turret or a guard
   going again, sets off something that blows up beside the crew, or blinds one of
-  them for a turn. Clear the room while they still have the system, and they let
+  them for a turn. They mostly go for you, and turn on the crew more often when
+  they are ahead. Clear the room while they still have the system, and they let
   another guard in, twice at most.
-* **One in the net**, against the other ghost:
+* **Attack in the net**, against the other ghost or its pod:
 
 | Attack | RAM | Reach | Does |
 | :--- | :--- | :--- | :--- |
@@ -299,9 +300,10 @@ turn each ghost drifts up to four spaces and can do two things:
 | Snare | 6 | 3 spaces | They lose their next turn, and the next jolt does double |
 | Shove | 3 | Beside them | 3, and throws them four spaces |
 | Duel | None | Beside them | One round of the fight below: the loser drops half of a full signal |
+| Melt | 5 | 3 spaces from the pod | The pod soaks 7 less from now on, twice at most |
 
-Yours both come out of the same RAM, at half the price in a mapped room. The
-Sys-Op has the same four. They never turn a duel down. You can turn down theirs
+It all comes out of the same RAM, at half the price in a mapped room. The
+Sys-Op has the first four. They never turn a duel down. You can turn down theirs
 for a tenth of your signal, and then they leave it for a while.
 
 Take their signal to nothing and the system is yours, with 10 MU of their RAM:
@@ -315,16 +317,50 @@ hacks and no payload, two more guards come in, and the Sys-Op has the place to
 themself, every turn. The job pays half and the vault stays shut. The crew fights on, and can still
 win it.
 
+#### The pod
+
+You sit in the van. The Sys-Op sits in the room, in an armored pod at the
+console, and whatever gets through to them in there comes off their signal. The
+pod soaks 15 and the security level of every hit, which is all of a plain round,
+a frag or an EMP. The number is under it.
+
+* A Breacher's gun gets through 13 of that, and with AP rounds 19.
+* Melt it once and EMPs and frags start to tell. Melt it twice and every gun does.
+* Left to themselves the crew deal with the guards first and then turn on the
+  pod. With the crew in hand you can shoot it whenever somebody sees it.
+* Break it while you are locked out and the fight is still on, and you are back
+  in with a quarter of your signal, and back on full pay.
+
+#### What they have in the room
+
+Each Sys-Op has a defense of their own. Setting it off is their whole turn. The first comes from the end of the second turn on, and the next at least
+six turns later; the Architect starts at once and needs only two.
+
+| Sys-Op | What it does | Your answer |
+| :--- | :--- | :--- |
+| Auditor | **Gas**, over as many of the crew as it can reach. It starts small, has spread a turn later and is gone after three. Whoever is in it when a turn ends loses 2 HP and a third of the security level, whatever they wear. The guards have masks. | Walk out of it, which they do by themselves on auto, or `VENT` it |
+| Hive | **Drones**, two at a time and up to three times, in place of more guards. They fly over anything but a wall, so cover is no help. | Shoot them, or an EMP each, or `CRASH` them all at once |
+| Bulwark | **Shields**, round every guard for three turns. Each takes 4 HP and the security level of whatever hits it. | Shoot through them, short them out with an EMP or a battery going up, or `BREAK` them all |
+| Strobe | **Lights**, on the pod, for three turns. Whoever of the crew can see it has 20% off their aim, and the guards hit them 10% more often. Crates are no help. | Get a wall in between, or `DIM` them |
+| The Architect | **All four**, one after another. What is already going keeps going. | `PURGE`, for everything at once |
+
+The answers are all one program, for 5 MU from anywhere, and it is your ghost's
+turn. It is on the menu only while there is something to use it on. Beat
+the Sys-Op and all of it stops anyway. The map in Mission Prep shows what they have
+beside the vault once you have two marks of data, and EMPs get a star for a job
+with Hive, Bulwark or the Architect.
+
 The Sys-Op is one more target: go to them with up and down (or click them) and
-the icons are the four attacks. With the crew in hand they are under GHOST, along
+the icons are the five attacks. With the crew in hand they are under GHOST, along
 with moving your ghost yourself, and happen at once.
 
 On the clock your ghost does nothing by itself, so the clock stops for its turn
-whenever there is an attack it could make. Pick one, or PASS, and it runs on. You
-can upload a hack first. Choose an attack before the turn comes round and it goes
-ahead without stopping.
+whenever there is an attack it could make. Pick one, or PASS, and it runs on. Or
+go to a guard and upload a hack: that is its turn. Choose an attack before the
+turn comes round and it goes ahead without stopping.
 
-The C64 has the same ghosts by the same rules. There yours is cyan, the
+The C64 has the same ghosts, but not the pod or what they have in the room yet: there a ghost still does one
+thing in the world and one in the net, and only ghosts hurt ghosts. Yours is cyan, the
 Sys-Op is purple, and whoever is snared turns yellow.
 
 ### The Sys-Op fight
