@@ -577,6 +577,9 @@ static void build_options(HubApp *app, int selected)
         app->title_track == BJ_SID_SFX_ONLY ? "OFF"
                                             : track_name[app->title_track]);
 #ifndef GW_C64                      /* it has the real thing */
+    add(A_VOLUME, 0, C_WHITE, app->volume ? "VOLUME      < %u%% >"
+                                          : "VOLUME      < OFF >",
+        app->volume * 100u / VOLUME_MAX);
     add(A_SCANLINES, 0, C_WHITE, "SCANLINES   < %s >",
         scan_name[app->scanlines % SCAN_COUNT]);
     add(A_CURVE, 0, C_WHITE, "CRT CURVE   < %s >",
@@ -610,6 +613,10 @@ static void build_options(HubApp *app, int selected)
         info(C_MGREY, "WHAT A NEW GAME STARTS WITH.");
     } else if (menu.row[selected].act == A_TITLE_TRACK) {
         info(C_MGREY, "PLAYS ON THE TITLE SCREEN.");
+#ifndef GW_C64
+    } else if (menu.row[selected].act == A_VOLUME) {
+        info(C_MGREY, "F9 AND F10 CHANGE IT ANYWHERE.");
+#endif
     }
 }
 
@@ -2383,10 +2390,11 @@ static uint8_t filed_track(uint8_t track)
  * since the C64 keeps a byte for each. */
 #define OPT_BEST 8
 #define OPT_LEAD (OPT_BEST + 2 * DIFF_COUNT)
-#ifdef MIS_ORDERS
-#define OPT_COUNT (OPT_LEAD + 1)
+#define OPT_VOLUME (OPT_LEAD + 1)
+#ifdef GW_C64
+#define OPT_COUNT OPT_VOLUME
 #else
-#define OPT_COUNT OPT_LEAD
+#define OPT_COUNT (OPT_VOLUME + 1)
 #endif
 static unsigned filed[OPT_COUNT];
 
@@ -2409,6 +2417,9 @@ static void save_options(const HubApp *app)
     }
 #ifdef MIS_ORDERS
     v[OPT_LEAD] = app->lead;
+#endif
+#ifndef GW_C64
+    v[OPT_VOLUME] = app->volume;
 #endif
     savefile_write_options(app->save_path, v, OPT_COUNT);
 }
@@ -2442,6 +2453,11 @@ static void load_options(HubApp *app)
     }
 #ifdef MIS_ORDERS
     app->lead = got > OPT_LEAD && v[OPT_LEAD] == 1;
+#endif
+#ifndef GW_C64
+    if (got > OPT_VOLUME && v[OPT_VOLUME] <= VOLUME_MAX) {
+        app->volume = (uint8_t)v[OPT_VOLUME];
+    }
 #endif
 }
 
@@ -2718,6 +2734,18 @@ static void load_game(HubApp *app)
     say(app, "WELCOME BACK, %s.", app->c.netrunner.handle);
 }
 
+#ifndef GW_C64
+void hub_ui_volume(HubApp *app, int step)
+{
+    int v = app->volume + step;
+
+    if (v >= 0 && v <= VOLUME_MAX) {
+        app->volume = (uint8_t)v;
+        save_options(app);
+    }
+}
+#endif
+
 /* Left and right change the value on a row; OK steps it forward. */
 static int adjust(HubApp *app, int act, int step)
 {
@@ -2727,6 +2755,18 @@ static int adjust(HubApp *app, int act, int step)
                                       step) % SID_TRACK_ALL);
         save_options(app);
         return 1;
+#ifndef GW_C64
+    case A_VOLUME:
+        /* Past the top comes silence, as a mouse can only step it up; but
+         * nothing below that, or going quieter would end in a bang. */
+        if (step > 0 && app->volume == VOLUME_MAX) {
+            app->volume = 0;
+            save_options(app);
+        } else {
+            hub_ui_volume(app, step);
+        }
+        return 1;
+#endif
     case A_SCANLINES:
         app->scanlines = (uint8_t)((app->scanlines + SCAN_COUNT + step) %
                                    SCAN_COUNT);
@@ -3295,6 +3335,9 @@ void hub_ui_init(HubApp *app, const char *save_path, uint16_t new_seed)
     app->scanlines = SCAN_LIGHT;
     app->window = WINDOW_DEF;
     app->speed = 1;
+#ifndef GW_C64
+    app->volume = VOLUME_DEF;
+#endif
     load_options(app);
     if (savefile_read(save_path, &probe) == CAM_LOAD_OK) {
         summarize(app, &probe);

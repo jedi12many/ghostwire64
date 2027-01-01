@@ -55,6 +55,8 @@ enum Scanlines { SCAN_OFF = 0, SCAN_LIGHT, SCAN_HEAVY, SCAN_COUNT };
 #define WINDOW_MIN  2
 #define WINDOW_MAX  4
 #define WINDOW_DEF  3
+#define VOLUME_MAX  10
+#define VOLUME_DEF  6
 
 typedef struct {
     Campaign c;
@@ -93,6 +95,9 @@ typedef struct {
     uint8_t border;          /* a Commodore border round the picture        */
     uint8_t window;          /* pixels to a pixel: WINDOW_MIN..WINDOW_MAX   */
     uint8_t speed;           /* the mission clock, kept from job to job     */
+#ifndef GW_C64               /* there it is the knob on the monitor         */
+    uint8_t volume;          /* of everything, 0..VOLUME_MAX                */
+#endif
 #ifdef MIS_ORDERS
     uint8_t lead;            /* and whether the player runs the crew        */
 #endif
@@ -125,6 +130,10 @@ const char *hub_ui_objective(uint8_t kind);
 void hub_ui_init(HubApp *app, const char *save_path, uint16_t new_seed);
 /* The next window size, remembered. */
 void hub_ui_next_window(HubApp *app);
+#ifndef GW_C64
+/* Louder or quieter by a step, from any screen. It stops at either end. */
+void hub_ui_volume(HubApp *app, int step);
+#endif
 /* The colour of the border round the picture. It flashes with an alarm. */
 uint8_t hub_ui_border(const HubApp *app);
 /* ch matters only for UI_CHAR. */

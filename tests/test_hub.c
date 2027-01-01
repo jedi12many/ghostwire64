@@ -531,6 +531,25 @@ static void test_title(void)
         hub_ui_init(&app, SAVE, 99);
         CHECK(app.title_track == SID_TRACK_COBALT);
     }
+    /* The volume: a file from before it gets what a new one starts with. It
+     * stops at the quiet end, and comes round to that from the loud one. */
+    CHECK(app.volume == VOLUME_DEF);
+    hub_ui_key(&app, UI_CHAR, '4');
+    CHECK(choose("VOLUME") && app.volume == VOLUME_DEF + 1);
+    hub_ui_draw(&app);
+    CHECK(!hub_ui_clipped(&app));
+    for (style = 0; style < 2 * VOLUME_MAX; ++style) {
+        key(UI_LEFT);
+    }
+    CHECK(!app.volume && strstr(hub_ui_selected(&app), "OFF"));
+    hub_ui_init(&app, SAVE, 99);
+    CHECK(!app.volume);
+    for (style = 0; style < 2 * VOLUME_MAX; ++style) {
+        hub_ui_volume(&app, 1);
+    }
+    CHECK(app.volume == VOLUME_MAX);
+    hub_ui_key(&app, UI_CHAR, '4');
+    CHECK(choose("VOLUME") && !app.volume);
     remove(SAVE_CFG);
     hub_ui_init(&app, SAVE, 99);
 }

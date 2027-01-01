@@ -108,7 +108,8 @@ face, lit. The parts are in `pc_shell/portrait.c`.
 
 **Options** on the title screen sets the look of the window: scanlines (off,
 light or heavy), a curved CRT tube, a Commodore border that flashes with alarms,
-and the size, 2x to 4x (F2 also steps it).
+and the size, 2x to 4x (F2 also steps it). The volume of everything is there too,
+in tenths from 60% to start with; F9 and F10 turn it down and up on any screen.
 
 Everything can be done from a gamepad:
 
@@ -799,7 +800,8 @@ How it differs from the PC:
   `c64_shell/tiles.txt` and `c64_shell/bar.txt`.
 - In the Sys-Op fight the fighters are sprites, and each Sys-Op has a painted
   place of their own behind them. The rules, moves and odds are the same.
-- There are no window, scanline or CRT options.
+- There are no window, scanline or CRT options, and no volume: that is the knob on
+  the monitor.
 - Saves go to the disk the game came from. They are not meant to move between PC
   and C64: the two store text in different character codes.
 

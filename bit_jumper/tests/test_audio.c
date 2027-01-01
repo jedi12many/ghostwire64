@@ -271,7 +271,7 @@ static void test_handshake(void)
 }
 
 /* Loudest sample of a saw note sent through the lowpass at this cutoff. */
-static int filtered_peak(uint8_t note, uint8_t cutoff_hi)
+static int peak_at(uint8_t note, uint8_t cutoff_hi, int gain)
 {
     static int16_t out[SID_SYNTH_RATE];
     SidSynth synth;
@@ -286,6 +286,9 @@ static int filtered_peak(uint8_t note, uint8_t cutoff_hi)
     sid_regs[SID_REG_RESFILT] = 0x01;              /* voice 1, no resonance */
     sid_regs[SID_REG_VOLUME] = 0x1F;
     sid_synth_init(&synth, SID_SYNTH_RATE);
+    if (gain >= 0) {
+        synth.gain = gain;
+    }
     sid_synth_render(&synth, out, SID_SYNTH_RATE, 0);
     for (i = SID_SYNTH_RATE / 2; i < SID_SYNTH_RATE; ++i) {
         if (out[i] > peak) {
@@ -293,6 +296,23 @@ static int filtered_peak(uint8_t note, uint8_t cutoff_hi)
         }
     }
     return peak;
+}
+
+static int filtered_peak(uint8_t note, uint8_t cutoff_hi)
+{
+    return peak_at(note, cutoff_hi, -1);
+}
+
+/* The master volume: all of it, a quarter of it, none of it. */
+static void test_gain(void)
+{
+    int full = filtered_peak(NOTE_A5, 0xFF);
+    int part = peak_at(NOTE_A5, 0xFF, SID_SYNTH_GAIN / 4);
+
+    CHECK(full > 1000 && peak_at(NOTE_A5, 0xFF, SID_SYNTH_GAIN) == full,
+          "full volume is not what it was");
+    CHECK(part >= full / 4 - 1 && part <= full / 4 + 1, "not a quarter");
+    CHECK(!peak_at(NOTE_A5, 0xFF, 0), "not silent");
 }
 
 static void test_filter(void)
@@ -341,5 +361,6 @@ int test_audio(void)
     test_handshake();
     test_synth();
     test_filter();
+    test_gain();
     return failures;
 }

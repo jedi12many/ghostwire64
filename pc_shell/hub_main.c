@@ -87,6 +87,31 @@ static uint8_t wanted_track(void)
                                             : BJ_SID_SFX_ONLY;
 }
 
+#define TOLD_FRAMES 60
+
+static int told;               /* frames left of showing the volume        */
+
+static void volume_key(int step)
+{
+    hub_ui_volume(&app, step);
+    told = TOLD_FRAMES;
+}
+
+/* Over whatever is on, since the keys work anywhere. */
+static void show_volume(void)
+{
+    int i;
+
+    gfx_noclip();
+    gfx_rect(76, 84, 168, 32, C_BLACK);
+    gfx_rect(78, 86, 164, 28, C_DGREY);
+    gfx_rect(79, 87, 162, 26, C_BLACK);
+    gfx_text(88, 96, app.volume ? "VOLUME" : "SILENT", C_WHITE);
+    for (i = 0; i < VOLUME_MAX; ++i) {
+        gfx_rect(144 + i * 9, 95, 7, 10, i < app.volume ? C_LGREEN : C_DGREY);
+    }
+}
+
 static void to_rgba(Color *out)
 {
     int x, y;
@@ -417,6 +442,10 @@ static void present(void)
     };
 
     hub_ui_draw(&app);
+    if (told) {
+        --told;
+        show_volume();
+    }
     to_rgba(pixels);
     UpdateTexture(screen, pixels);
 
@@ -439,6 +468,14 @@ static void run(int ticks)
     if (IsKeyPressed(KEY_F2)) {
         hub_ui_next_window(&app);
     }
+    if (pressed(KEY_F9)) {
+        volume_key(-1);
+    } else if (pressed(KEY_F10)) {
+        volume_key(1);
+    }
+    /* Half the steps should sound half as loud, which takes a quarter of it. */
+    synth.gain = SID_SYNTH_GAIN * app.volume * app.volume /
+                 (VOLUME_MAX * VOLUME_MAX);
     fit_window();
     read_input();
     read_pad();

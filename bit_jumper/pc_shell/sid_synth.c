@@ -18,6 +18,7 @@ void sid_synth_init(SidSynth *s, uint32_t rate)
 
     memset(s, 0, sizeof *s);
     s->rate = rate;
+    s->gain = SID_SYNTH_GAIN;
     for (i = 0; i < 3; ++i) {
         s->voice[i].noise = 0x7FFFF8u;
     }
@@ -158,7 +159,7 @@ void sid_synth_render(SidSynth *s, int16_t *out, int count,
          * can go over, and is clipped. */
         mix = (mix + filtered) * 4 *
               (sid_regs[SID_REG_VOLUME] & 15) / 15;
-        out[i] = (int16_t)(mix > 32767 ? 32767
-                           : mix < -32768 ? -32768 : mix);
+        mix = mix > 32767 ? 32767 : mix < -32768 ? -32768 : mix;
+        out[i] = (int16_t)(mix * s->gain / SID_SYNTH_GAIN);
     }
 }

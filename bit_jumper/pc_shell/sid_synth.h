@@ -11,6 +11,7 @@
 
 #define SID_SYNTH_RATE 44100
 #define SID_PAL_CLOCK  985248u
+#define SID_SYNTH_GAIN 256     /* as loud as it goes, and as it starts out */
 
 typedef struct {
     uint32_t phase;          /* the SID's 24-bit accumulator, scaled up     */
@@ -25,6 +26,7 @@ typedef struct {
     uint32_t rate;
     uint32_t until_frame;    /* samples left before the next 50 Hz frame    */
     int32_t low, band;       /* the filter's two integrators                */
+    int gain;                /* of it all, 0..SID_SYNTH_GAIN                */
 } SidSynth;
 
 void sid_synth_init(SidSynth *s, uint32_t rate);

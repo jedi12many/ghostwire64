@@ -33,7 +33,7 @@ enum {
     A_GO,                    /* arg: screen                                 */
     A_BACK,
     A_NEW, A_LOAD, A_QUIT,
-    A_TITLE_TRACK, A_SCANLINES, A_CURVE, A_BORDER, A_WINDOW, A_STYLE,
+    A_TITLE_TRACK, A_VOLUME, A_SCANLINES, A_CURVE, A_BORDER, A_WINDOW, A_STYLE,
     A_HANDLE, A_SKILL, A_DIFFICULTY, A_START,
     A_SLEEP, A_HEAL, A_TITLE,
     A_FIXER,                 /* arg: FIXER_*                                */
