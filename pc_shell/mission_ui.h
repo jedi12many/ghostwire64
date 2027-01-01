@@ -264,7 +264,8 @@ uint8_t mission_ui_can_hit(const MissionUi *u, const Campaign *c,
                            uint8_t target);
 #endif
 #ifdef MIS_GHOSTS
-/* One of the ghosts, by its middle, on the screen. */
+/* One of the ghosts, by its middle, on the screen. On the C64 it goes to the
+ * nearest cells, and which + 2 is the same one snared. */
 void mission_ghost_draw(int x, int y, int scale, uint8_t which,
                         unsigned clock);
 #endif

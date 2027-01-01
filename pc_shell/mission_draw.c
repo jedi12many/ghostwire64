@@ -618,6 +618,43 @@ static void foe_marks(const MissionUi *u)
 #ifdef MIS_GHOSTS
 static void line(int x0, int y0, int x1, int y1, int from, int to, int color);
 
+#ifdef GW_C64
+/* There they are two cells by two and keep to those, so that they smear nothing
+ * and nothing smears them: a cell at a time, top left, top right, and the same
+ * under that. The two lines left free at the top are for what they have left. */
+void mission_ghost_draw(int x, int y, int scale, uint8_t which,
+                        unsigned clock)
+{
+    static const uint8_t shape[GHOST_COUNT][32] = {
+        {                                    /* a hood and a visor */
+            0x00, 0x00, 0x07, 0x1F, 0x3C, 0x30, 0x27, 0x27,
+            0x00, 0x00, 0xE0, 0xF8, 0x3C, 0x0C, 0xE4, 0xE4,
+            0x30, 0x1F, 0x7F, 0xFF, 0xFF, 0xFF, 0xE7, 0x42,
+            0x0C, 0xF8, 0xFE, 0xFF, 0xFF, 0xFF, 0xE7, 0x42
+        }, {                                 /* horns, two eyes and teeth */
+            0x00, 0x00, 0x40, 0x67, 0x7F, 0x3F, 0x33, 0x39,
+            0x00, 0x00, 0x02, 0xE6, 0xFE, 0xFC, 0xCC, 0x9C,
+            0x3F, 0x35, 0x15, 0x7F, 0xFF, 0xFF, 0xEE, 0x44,
+            0xFC, 0xAC, 0xA8, 0xFE, 0xFF, 0xFF, 0x77, 0x22
+        }
+    };
+    uint8_t cell[8], i, j, gap = (uint8_t)(3 - (clock >> 3 & 3));
+    uint8_t ink = which & 2 ? C_YELLOW : which ? C_PURPLE : C_CYAN;
+    const uint8_t *from = shape[which & 1];
+
+    x = (x - 8 * scale + 4) & ~7;
+    y = (y - 8 * scale + 4) & ~7;
+    gfx_rect(x, y, 16 * scale, 16 * scale, C_BLACK);
+    for (i = 0; i < 4; ++i) {
+        for (j = 0; j < 8; ++j, ++from) {    /* every fourth line is thin */
+            cell[j] = (j & 3) == gap ? (uint8_t)(*from & 0x55) : *from;
+        }
+        gfx_glyph(x + (i & 1 ? 8 * scale : 0), y + (i & 2 ? 8 * scale : 0),
+                  cell, scale, ink);
+    }
+}
+
+#else
 #define GHOST_W 11
 #define GHOST_H 14
 
@@ -665,6 +702,7 @@ void mission_ghost_draw(int x, int y, int scale, uint8_t which,
         }
     }
 }
+#endif
 
 static int ghost_shown(const MissionUi *u, int i)
 {
@@ -681,9 +719,18 @@ static void ghost_wire(const MissionUi *u)
     }
     mission_ui_spot(u, WHO_GHOST + GHOST_YOU, &x, &y);
     len = abs(x - 3) > abs(y - 52) ? abs(x - 3) : abs(y - 52);
+#ifdef GW_C64
+    gfx_polite = 1;                          /* only over the bare floor */
+    for (p = (int)(u->sh.clock / 3 % 8); p < len; p += 8) {
+        gfx_rect(PANE_X + 3 + (x - 3) * p / len,
+                 PANE_Y + 52 + (y - 52) * p / len, 3, 1, C_CYAN);
+    }
+    gfx_polite = 0;
+#else
     for (p = (int)(u->sh.clock / 3 % 6) - 6; p < len; p += 6) {
         line(3, 52, x, y, p, p + 3, C_LBLUE);
     }
+#endif
 }
 
 static void ghosts(const MissionUi *u)
@@ -695,6 +742,21 @@ static void ghosts(const MissionUi *u)
             continue;
         }
         mission_ui_spot(u, (uint8_t)(WHO_GHOST + i), &x, &y);
+#ifdef GW_C64
+        {
+            uint8_t stuck = u->m.held[i] && u->shown >= u->m.events;
+            uint8_t ink = stuck ? C_YELLOW : i ? C_PURPLE : C_CYAN;
+            uint8_t left = (uint8_t)(u->signal[i] * 16u / u->m.signal_max[i]);
+
+            x = (x + PANE_X - 4) & ~7;       /* as mission_ghost_draw() does */
+            y = (y + PANE_Y - 4) & ~7;
+            mission_ghost_draw(x + 8, y + 8, 1,
+                               (uint8_t)(i | (stuck ? 2 : 0)),
+                               u->sh.clock + (i ? 40u : 0u));
+            gfx_rect(x, y + 1, 16, 1, ink);
+            gfx_rect(x, y, left ? left : 1, 1, ink);
+        }
+#else
         y += PANE_Y - 2 - (int)((u->sh.clock / 24 + (unsigned)i) & 1);
         x += PANE_X;
         mission_ghost_draw(x, y, 1, (uint8_t)i, u->sh.clock);
@@ -704,6 +766,7 @@ static void ghosts(const MissionUi *u)
         if (u->m.held[i] && u->shown >= u->m.events) {
             hud_box(x - 9, y - 8, 19, 17, C_YELLOW);
         }
+#endif
     }
 }
 #endif
@@ -758,10 +821,11 @@ static void fixtures(const MissionUi *u)
 static void name_tags(const MissionUi *u, const Campaign *c)
 {
     int x, y;
+#if defined(MIS_GHOSTS) || !defined(GW_C64)
+    int i;
+#endif
 
 #ifndef GW_C64                           /* there they are on the sprites */
-    int i;
-
     for (i = 0; i < CAM_SQUAD_MAX; ++i) {
         char short_name[7];
 
@@ -796,6 +860,12 @@ static void name_tags(const MissionUi *u, const Campaign *c)
     }
 #ifdef MIS_GHOSTS
     for (i = 0; i < GHOST_COUNT; ++i) {
+#ifdef GW_C64                            /* side by side only yours has room */
+        if (i && ghost_shown(u, 0) && u->gy[0] == u->gy[1] &&
+            abs(u->gx[0] - u->gx[1]) < 32) {
+            continue;
+        }
+#endif
         if (ghost_shown(u, i)) {
             char short_name[7];
 
@@ -1513,7 +1583,12 @@ static void draw_cam(const MissionUi *u, const Campaign *c, uint8_t place)
     ghost_wire(u);
     ghosts(u);
 #endif
-    uploads(u);
+    for (i = 0; i < MIS_UPLOADS; ++i) {      /* asked here, so that the C64 need */
+        if (m->up[i].action) {               /* not bring it in to draw nothing  */
+            uploads(u);
+            break;
+        }
+    }
     name_tags(u, c);
     for (i = 0; i < MU_FX; ++i) {
         if (u->fx[i].kind) {
@@ -1525,7 +1600,12 @@ static void draw_cam(const MissionUi *u, const Campaign *c, uint8_t place)
     }
     target_marks(u);
 #ifdef MIS_ICONS
-    verdict(u);
+#ifdef MIS_GHOSTS
+    if (u->rooted)                           /* as with the uploads */
+#endif
+    {
+        verdict(u);
+    }
 #endif
 #ifdef MIS_ORDERS
     if (mission_ui_leading(u)) {
@@ -2189,6 +2269,9 @@ static void mix_pages(const MissionUi *u, const uint8_t sum[4])
     gfx_mix(u, offsetof(MissionUi, sh));
     gfx_mix(&u->view, offsetof(MissionUi, frames) - offsetof(MissionUi, view));
     gfx_mix(u->foe_hp, offsetof(MissionUi, log) - offsetof(MissionUi, foe_hp));
+#ifdef MIS_GHOSTS
+    gfx_mix(u->signal, sizeof u->signal);
+#endif
 }
 
 /* Around the pane, each part only when what it shows has changed. */

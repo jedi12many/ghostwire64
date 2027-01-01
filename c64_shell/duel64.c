@@ -581,7 +581,7 @@ static void draw_bars(const DuelView *v, const Bars *b)
         bar(i, 8, 7, b->w[i], b->was[i], b->ink[i], C_MGREY);
         bar(i, 17, 4, b->power[i], 0,
             i == DU_YOU && b->dry ? C_LRED : C_CYAN, 0);
-        for (k = 0; k < 2; ++k) {        /* rounds, on their own side */
+        for (k = 0; k < 2 && !v->lone; ++k) { /* rounds, on their side */
             uint8_t on = k < b->won[i];
 
             gfx_cell_put(1 + (i ? 14 + k : 11 - k), PANE_Y / 8, pip[on],

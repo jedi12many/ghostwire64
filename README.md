@@ -319,9 +319,8 @@ the icons are the four attacks. With the crew in hand they are under GHOST, alon
 with moving your ghost yourself, and happen at once. On the clock they happen as
 the next turn starts.
 
-The C64 does not have ghosts yet. There a Sys-Op room goes straight to the fight,
-best of three, with the crew holding the door in between, and losing it aborts
-the job.
+The C64 has the same ghosts by the same rules. There yours is cyan, the
+Sys-Op is purple, and whoever is snared turns yellow.
 
 ### The Sys-Op fight
 

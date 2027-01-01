@@ -494,9 +494,13 @@ static void card_job(const MissionUi *u, const Campaign *c)
 static void head_ghost(const MissionUi *u, uint8_t which, const char *who,
                        const char *what)
 {
+#ifdef GW_C64
+    mission_ghost_draw(IN_X + 16, HEAD_1 + 16, 2, which, 0);
+#else
     gfx_rect(IN_X, HEAD_1, 34, 34, C_BLACK);
     hud_box(IN_X, HEAD_1, 34, 34, which ? C_PURPLE : C_LBLUE);
     mission_ghost_draw(IN_X + 17, HEAD_1 + 17, 2, which, u->sh.clock);
+#endif
     ui_name(SIDE_X, HEAD_1, SIDE_W, C_WHITE, who);
     ui_tiny(SIDE_X, HEAD_2, u->m.held[which] ? C_YELLOW : C_CYAN, "%s",
             u->m.held[which] ? "SNARED" : what);
@@ -568,9 +572,9 @@ static void score(const MissionUi *u, int y)
 #ifdef MIS_GHOSTS
     if (!u->drill) {                         /* or what is left of whom */
         for (i = 0; i < 2; ++i) {
-            ui_name(IN_X, y + i * 14, 48, i ? C_LRED : C_LGREEN,
+            ui_name(IN_X, y + i * AT(14, 16), 48, i ? C_LRED : C_LGREEN,
                     i ? "SYS-OP" : "YOU");
-            ui_bar(IN_X + 52, y + 1 + i * 14, IN_W - 52,
+            ui_bar(IN_X + 52, y + 1 + i * AT(14, 16), IN_W - 52,
                    u->m.signal[i ? GHOST_OP : GHOST_YOU],
                    u->m.signal_max[i ? GHOST_OP : GHOST_YOU],
                    i ? C_PURPLE : C_CYAN);

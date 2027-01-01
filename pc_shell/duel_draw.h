@@ -22,9 +22,7 @@ typedef struct {
     uint8_t drill;           /* training: there is no crew, and no job      */
     uint8_t autorun;         /* it is to have the next round as well        */
     uint8_t won, lost;       /* rounds                                      */
-#ifndef GW_C64
     uint8_t lone;            /* DV_*: one round between ghosts, not three   */
-#endif
     uint8_t odds;            /* enum DuelOdds                               */
     uint8_t dry;             /* ticks left of the power bar flashing        */
     uint8_t shake;

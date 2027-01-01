@@ -353,6 +353,55 @@ static QUIET void lead(void)
 }
 #endif
 
+#ifdef MIS_GHOSTS
+static int haunted, dared, dueled;
+
+/* Your ghost at work: each of its attacks in turn, and a walk now and then. In
+ * between there is the rest of the menu to go along. 0 if there is nothing for
+ * it to do. */
+static QUIET int haunt(void)
+{
+    static const uint8_t act[5] = { DO_JOLT, DO_SNARE, DO_SHOVE, CMD_HAUNT,
+                                    DO_JOLT };
+    static int n;
+    MissionUi *u = &app.mission;
+    int i;
+
+    if (!u->m.sysop || mission_locked_out(&u->m)) {
+        return 0;
+    }
+    ++haunted;
+    if (mission_dared(&u->m)) {
+        ++dared;
+        frames(30);
+        if (dared % 3 == 0) {
+            key(UI_RIGHT);
+        }
+        key(UI_OK);
+        return 1;
+    }
+    if (mission_ui_leading(u) && !u->deck) {
+        return 0;
+    }
+    if (u->m.signal[GHOST_YOU] < 9 && n % 4) {       /* make it last */
+        u->m.signal[GHOST_YOU] = u->signal[GHOST_YOU] = 20;
+    }
+    u->target = MIS_TGT_OP;
+    for (i = 0; i < 8 && u->chosen != act[n % 5]; ++i) {
+        key(UI_RIGHT);
+    }
+    ++n;
+    key(UI_OK);
+    if (u->pick) {
+        key(UI_RIGHT);
+        key(UI_UP);
+        key(UI_OK);
+    }
+    frames(40);
+    return 1;
+}
+#endif
+
 static QUIET void fight(void)
 {
     static int jobs;
@@ -362,9 +411,16 @@ static QUIET void fight(void)
 
     for (i = 0; i < 400 && app.mission.view != MV_TALLY; ++i) {
         if (app.mission.view == MV_DUEL) {
+#ifdef MIS_GHOSTS
+            ++dueled;
+#endif
             duel();
         } else if (app.mission.view == MV_HACK) {
             dash();
+#ifdef MIS_GHOSTS
+        } else if (app.mission.m.phase == MIS_COMBAT && i % 3 && haunt()) {
+            continue;
+#endif
 #ifdef MIS_ORDERS
         } else if (mission_ui_leading(&app.mission)) {
             lead();
@@ -508,6 +564,10 @@ QUIET int main(int argc, char **argv)
     for (i = 0; i < PLACE_COUNT; ++i) {
         fprintf(stderr, "place %d: %d times\n", i, been[i]);
     }
+#ifdef MIS_GHOSTS
+    fprintf(stderr, "ghosts at work %d times, dared %d, dueled %d\n", haunted,
+            dared, dueled);
+#endif
     fprintf(stderr, "%u events, %u functions%s\n", events, count,
             events == MAX_EVENTS ? ", cut short" : "");
     remove(SAVE);

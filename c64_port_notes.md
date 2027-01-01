@@ -60,12 +60,14 @@ Where the C64 has to differ, the shared code says `#ifdef GW_C64`.
 
 ## Pages of code
 
-The compiled game is about 499K, far more than a C64 holds, so it is cut into
+The compiled game is about 505K, far more than a C64 holds, so it is cut into
 239 pages that live in the REU. There can be no more than 255. A call to another
 page goes through `farcall` in `start.s`, which copies the page in if it is not
 there. Where each one lies, where it goes and how long it is are in the REU too,
 8 bytes a page from address 256: that table took 1,170 bytes of main memory. Each
-page always goes to the same address in the window. `pager.py` checks at build time the things that
+page always goes to the same address in the window. One copy from the REU cannot
+go over a 512K line, what comes after it would be from 512K further back, so a page
+that would lie across it starts there instead (`REU_WRAP`). `pager.py` checks at build time the things that
 would break this, such as a pointer to a constant on another page.
 
 Text needs care, because it lies on the page of the function that names it. A
@@ -99,6 +101,11 @@ that overlapped threw each other out 45 times a picture, which made the orders
 three times as slow. Copying the small functions they shared into both (`CLONES`
 in `pager.py`) cured it.
 
+What a picture needs when nothing is going on should fit in the window too. The
+ghosts took that from 13.7K to 21K, and a paused room from 17 pictures a second to
+13. So `draw_cam()` asks whether there is anything to draw before it calls for the
+uploads and the banner, and `tell()` is in three parts.
+
 ## Memory
 
 | Address | Use |
@@ -114,14 +121,14 @@ in `pager.py`) cured it.
 | `$C000` | Bitmap being drawn, under the I/O |
 | `$E000` | Variables, under the KERNAL |
 
-Of the REU, 499K is pages, 63K is the pictures for the fight and the dash, and
+Of the REU, 542K is pages, each rounded up to 256 bytes, 63K is the pictures for the fight and the dash, and
 about 127K is kept pictures, 54K of that being faces. The game asks for 1 MB and
-the build stops when that is full. Main memory has about 400 bytes left, and
+the build stops when that is full. Main memory has about 220 bytes left, and
 every function called from another page takes 6 of them.
 
 The cartridge holds the REU's contents packed, 8K at a time (`pack()` in
 `mkcart.py`), and `bootcart.s` unpacks them after it has switched the turbo on.
-That takes 47 of its 64 banks. At stock speed the unpacking takes over half a
+That takes 49 of its 64 banks. At stock speed the unpacking takes over half a
 minute.
 
 The Dead Drop's menu lies in the same memory as the job's data (`JOB` in
@@ -302,6 +309,27 @@ The same rules as on the PC, drawn with tiles (`rigs` in `tiles.txt`). A car tha
 has been hit burns. Its fire has a cheap drawing of its own, `fires()` in
 `scene.c`: half a garage can be alight at once.
 
+## Ghosts
+
+The same rules as on the PC. All eight sprites are taken by the crew and the
+defenders, so a ghost is drawn on the bitmap, two cells by two, and keeps to whole
+cells: a cell has one color, and it would smear whatever it half covered. Its top
+two lines show what signal it has left. Side by side in one row, the Sys-Op goes
+without its name, as there is only room for one.
+
+Pictures a second in VICE at 20 MHz, on 2027-01-01, in the first room of the same job
+(Back Alley, SEC 5):
+
+| | Without ghosts | With |
+| :--- | :--- | :--- |
+| Paused | 17 | 15 |
+| Running, nothing much going on | 13 | 12 |
+| In the thick of it | 4 to 8 | 4 to 8 |
+
+The cartridge of 2026-12-30 is no quicker than that in the thick of it, so this is
+not the ghosts. It copies over 50K of code for each picture then, which is what to
+look at first.
+
 ## Checked, and not
 
 Checked in VICE on both machines: loading, making a netrunner, the dash, fights,
@@ -311,12 +339,13 @@ second room, and on 2026-12-28 the Sys-Op fight: all five of them, the stick,
 from Training. On 2026-12-30, with the picture menus: every tab and most of the
 pages behind them, a job with orders and on auto, pulling out, the ledger, and,
 from the packed cartridge with only the stick, a new game, hiring, saving and
-loading.
+loading. On 2027-01-01, with the ghosts: a jolt, a duel, a dare refused and one
+taken, beating the Sys-Op, being locked out, and both endings of the job.
 
 Not checked:
 
-- The picture menus, the packed cartridge and the things that go off on real
-  hardware. (What came before has been played on a C64 Ultimate, from the
+- The ghosts, the picture menus, the packed cartridge and the things that go off on
+  real hardware. (What came before has been played on a C64 Ultimate, from the
   cartridge.)
 - NTSC.
 

@@ -45,6 +45,8 @@ DUEL = OUT + "/duel.bin"         # the fight's art, after the pages in the REU
 # What draw64.c keeps behind it all, by 256 bytes; the last few of 1M are
 # where start.s tries out how large the REU is.
 KEPT, REU_END = 288 + 24 * 9 + 4, 4088
+REU_WRAP = 2048                  # one copy cannot go over a 512K line: what
+                                 # comes after it is from 512K further back
 
 SOURCES = """
 core/campaign.c core/duel.c core/field.c core/hub.c core/mission.c core/procgen.c
@@ -582,9 +584,14 @@ def write_program(prog, pages):
     sizes = [256 + 8 * 256 - 1] + [prog.size(names) for _, names in pages]
     sizes[1] += int(re.search(r"PAGE1:\s+(\d+)", disk).group(1))
     sizes = [s + 1 if s % 256 == 0 else s for s in sizes]
-    where = [0]                                 # in the REU, by 256 bytes
+    where, at = [], 0                           # in the REU, by 256 bytes
     for s in sizes:
-        where.append(where[-1] + (s + 255) // 256)
+        n = (s + 255) // 256
+        if at // REU_WRAP != (at + n - 1) // REU_WRAP:
+            at = -(-at // REU_WRAP) * REU_WRAP
+        where.append(at)
+        at += n
+    where.append(at)
     duel = where[-1]
     chunks = -(-(duel + os.path.getsize(DUEL) // 256) // 64)
     if chunks * 64 + KEPT > REU_END:

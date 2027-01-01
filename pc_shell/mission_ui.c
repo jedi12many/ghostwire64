@@ -491,7 +491,237 @@ static void tell_ghost(MissionUi *u, const MisEvent *e)
 }
 #endif
 
-/* One thing that happened: the line, the picture and the noise. */
+/* One thing that happened: the line, the picture and the noise. In three parts,
+ * the last of them first, as one would take two thirds of what the C64 keeps of
+ * the program at a time. Here the room and how the job goes. */
+static void tell_room(MissionUi *u, const Campaign *c, const MisEvent *e)
+{
+    char who[10];
+
+    switch (e->type) {
+    case EV_ROOM_CLEAR:
+        say(u, "ROOM CLEAR");
+        break;
+    case EV_SEARCH:
+        say(u, "THE CREW TURNS THE ROOM OVER.");
+        break;
+    case EV_NOTHING:
+        say(u, "%s FINDS NOTHING.", seat_name(c, e->a, who));
+        break;
+    case EV_FOUND:
+        u->finder = e->a;
+        u->stash_mark = STASH_FOUND;
+        say(u, e->v == STASH_SAFE ? "%s FINDS A SAFE! CRACK IT?"
+                                  : "%s FINDS A LOCKER!",
+            seat_name(c, e->a, who));
+        effect_at(u, FX_RING, SCENE_CELL_X(e->b), SCENE_CELL_Y(e->b),
+                  SCENE_CELL_X(e->b), SCENE_CELL_Y(e->b), C_YELLOW);
+        flash(u, C_YELLOW);
+        break;
+    case EV_OPENED: {
+        char what[24];
+
+        u->stash_mark = STASH_OPEN;
+        mission_ui_haul_name(c, &u->m.haul[e->b], what, sizeof what);
+        if (e->a == MIS_NONE) {
+            say(u, "SAFE OPEN: %s", what);
+        } else {
+            say(u, "%s PICKS IT: %s", seat_name(c, e->a, who), what);
+        }
+        sid_audio_sfx(SID_SFX_DASH);
+        flash(u, C_LGREEN);
+        break;
+    }
+    case EV_STUCK:
+        u->stash_mark = STASH_JAMMED;
+        if (e->a == MIS_NONE) {
+            say(u, "THE SAFE SEALS. TRACE %u%%.", c->trace);
+            sid_audio_sfx(SID_SFX_GLITCH);
+            flash(u, C_LRED);
+        } else {
+            say(u, "%s CAN'T BEAT THE LOCK.", seat_name(c, e->a, who));
+        }
+        break;
+    case EV_VAULT:
+        say(u, e->v == 1 ? "VAULT CPU SIPHONED" : "LOOT-MULE HAULS HALF");
+        break;
+#ifdef MIS_ORDERS
+    case EV_THROW: {
+        int x0, y0, emp = e->v == ORD_EMP;
+
+        say(u, "%s: %s", seat_name(c, e->a, who),
+            emp ? "EMP OUT!" : "FRAG OUT!");
+        mission_ui_spot(u, who_seat(e->a), &x0, &y0);
+        booms(u, x0, y0, e->b, emp ? FX_RING : FX_BOOM,
+              emp ? C_LBLUE : C_ORANGE);
+        break;
+    }
+#endif
+    case EV_BLAST:
+        if (e->a >= MIS_BODIES) {
+            say(u, "THE BLAST HITS TURRET -%u", e->v);
+            take_off(&u->turret_hp, e->v);
+        } else if (e->a >= MIS_BODY_FOE) {
+            say(u, "THE BLAST HITS %s -%u", u->names[e->a - MIS_BODY_FOE],
+                e->v);
+            take_off(&u->foe_hp[e->a - MIS_BODY_FOE], e->v);
+        } else {
+            say(u, "%s IS CAUGHT IN IT! -%u", seat_name(c, e->a, who), e->v);
+            take_off(seen_seat(u, e->a), e->v);
+        }
+        hurt(u, e->a, e->v);                /* bodies are numbered as WHO_* */
+        break;
+#ifdef MIS_ORDERS
+    case EV_DOWN:
+        say(u, "%s KEEPS DOWN.", seat_name(c, e->a, who));
+        break;
+#endif
+    case EV_WIPE:
+        say(u, "THE CREW IS DOWN. NO ONE ANSWERS.");
+        flash(u, C_LRED);
+        break;
+    case EV_ABORT:
+        say(u, "PULLING THEM OUT");
+        break;
+    default:
+        break;
+    }
+}
+
+/* What goes off, the net and the ghosts. */
+static void tell_net(MissionUi *u, const Campaign *c, const MisEvent *e)
+{
+    char who[10];
+
+    switch (e->type) {
+    case EV_SHOT_RIG:                       /* a body is numbered as WHO_* */
+        say(u, e->v ? "%s HITS THE %s" : "%s MISSES THE %s",
+            e->a >= WHO_FOE ? u->names[e->a - WHO_FOE]
+                            : seat_name(c, e->a, who),
+            mission_ui_rig_name(u, RIG_KIND(u->ground[e->b])));
+        effect(u, e->v ? FX_SHOT : FX_MISS, e->a, (uint8_t)(WHO_RIG + e->b),
+               !e->v ? C_MGREY : e->a >= WHO_FOE ? C_LRED : C_YELLOW);
+        sid_audio_sfx(SID_SFX_SHOT);
+        break;
+    case EV_RIG:
+        gone(u, e->a, e->b);
+        break;
+    case EV_SHORT:
+        say(u, "%s SHORTS OUT", e->a < MIS_BODIES
+            ? u->names[e->a - MIS_BODY_FOE] : "TURRET");
+        effect(u, FX_HACK, e->a, e->a, C_LBLUE);
+        break;
+    case EV_FOG:
+        say(u, "%s CAN'T SEE!", e->a >= MIS_BODY_FOE
+            ? u->names[e->a - MIS_BODY_FOE] : seat_name(c, e->a, who));
+        break;
+    case EV_SWEEP:
+        say(u, "CORPORATE SWEEPERS! TRACE +%d", MIS_SWEEP_TRACE);
+        flash(u, C_LRED);
+        break;
+    case EV_SURGE: {
+        int i;
+
+        for (i = 0; i < MIS_FOES; ++i) {
+            if (u->foe_hp[i]) {
+                int hp = u->foe_hp[i] + e->v;
+
+                u->foe_hp[i] = (uint8_t)(hp > u->m.foe[i].max_hp
+                                         ? u->m.foe[i].max_hp : hp);
+            }
+        }
+        say(u, "THE VATS KNIT THEM BACK. +%u", e->v);
+        flash(u, C_PURPLE);
+        break;
+    }
+    case EV_ROOTED:
+        say(u, "THE SYS-OP IS BEATEN!");
+        say(u, u->m.rule == RULE_SURGE ? "THE VAT FEED IS CUT."
+                                       : "THE SYSTEM IS YOURS.");
+        if (u->m.phase == MIS_COMBAT) {
+            say(u, "NOW THE CREW HAS TO CLEAR THE ROOM.");
+        }
+#ifdef MIS_GHOSTS
+        say(u, "+%u MU OF THEIR RAM.", e->v);
+        u->signal[GHOST_OP] = 0;
+        effect(u, FX_POP, WHO_GHOST + GHOST_OP, WHO_GHOST + GHOST_OP, C_WHITE);
+#endif
+#ifdef MIS_ICONS
+        u->rooted = ROOTED_FRAMES;
+#endif
+        effect(u, FX_HACK, WHO_CONSOLE, WHO_CONSOLE, C_LGREEN);
+        flash(u, C_LGREEN);
+        break;
+    case EV_LOCKED_OUT:
+#ifdef MIS_GHOSTS
+        say(u, "LOCKED OUT! NO MORE HACKS IN HERE.");
+        say(u, "THEY KEEP HALF THE PAY.");
+        say(u, "THE CREW FIGHTS ON.");
+#ifdef MIS_ORDERS
+        u->deck = 0;                         /* nothing to do from in there */
+        u->chosen = NO_CHOICE;
+#endif
+#ifdef MIS_ICONS
+        u->rooted = ROOTED_FRAMES;
+#endif
+#else
+        say(u, "LOCKED OUT! THE HACK HAS FAILED.");
+        say(u, "NO SYSTEM, NO JOB. THE CREW PULLS OUT.");
+#endif
+#ifdef MIS_GHOSTS
+        u->signal[GHOST_YOU] = 0;
+        effect(u, FX_POP, WHO_GHOST, WHO_GHOST, C_WHITE);
+#endif
+        effect(u, FX_FAIL, WHO_CONSOLE, WHO_CONSOLE, C_LRED);
+        flash(u, C_LRED);
+        sid_audio_sfx(SID_SFX_GLITCH);
+        break;
+#ifdef MIS_GHOSTS
+    case EV_DRIFT:
+    case EV_GHOST:
+    case EV_UNDO:
+    case EV_TAMPER:
+    case EV_DARE:
+    case EV_REFUSE:
+        tell_ghost(u, e);
+        break;
+    case EV_DAZZLE:
+        say(u, "THE SYS-OP BLINDS %s.", seat_name(c, e->a, who));
+        effect(u, FX_HACK, e->a, e->a, C_PURPLE);
+        sid_audio_sfx(SID_SFX_GLITCH);
+        break;
+    case EV_ROUND:
+        say(u, e->a ? "DUEL WON. SYS-OP -%u"
+                    : "DUEL LOST. YOU -%u", e->v);
+        take_off(&u->signal[e->a ? GHOST_OP : GHOST_YOU], e->v);
+        hurt(u, (uint8_t)(WHO_GHOST + (e->a ? GHOST_OP : GHOST_YOU)), e->v);
+        flash(u, e->a ? C_LGREEN : C_LRED);
+        break;
+#else
+    case EV_ROUND:
+        say(u, e->a ? "ROUND TO YOU. THE SYS-OP REBOOTS."
+                    : "ROUND LOST. YOUR DECK REBOOTS.");
+        say(u, "CREW HOLDS THE DOOR: %u TURN%s.", e->v,
+            e->v > 1 ? "S" : "");
+        break;
+#endif
+    case EV_PHASE_TWO:
+#ifdef MIS_GHOSTS
+        u->signal[GHOST_OP] = u->m.signal[GHOST_OP];
+        u->haunt[GHOST_OP] = MIS_CONSOLE_CELL;
+        u->gx[GHOST_OP] = SCENE_CELL_X(MIS_CONSOLE_CELL);
+        u->gy[GHOST_OP] = SCENE_CELL_Y(MIS_CONSOLE_CELL);
+#endif
+        say(u, "BLACK ICE ARCHITECT ON THE LINE: SEC 10");
+        flash(u, C_PURPLE);
+        break;
+    default:
+        tell_room(u, c, e);
+        break;
+    }
+}
+
+/* Who shoots at whom, and how they are. */
 static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
 {
     char who[10];
@@ -694,212 +924,8 @@ static void tell(MissionUi *u, const Campaign *c, const MisEvent *e)
         }
         break;
     }
-    case EV_SHOT_RIG:                       /* a body is numbered as WHO_* */
-        say(u, e->v ? "%s HITS THE %s" : "%s MISSES THE %s",
-            e->a >= WHO_FOE ? u->names[e->a - WHO_FOE]
-                            : seat_name(c, e->a, who),
-            mission_ui_rig_name(u, RIG_KIND(u->ground[e->b])));
-        effect(u, e->v ? FX_SHOT : FX_MISS, e->a, (uint8_t)(WHO_RIG + e->b),
-               !e->v ? C_MGREY : e->a >= WHO_FOE ? C_LRED : C_YELLOW);
-        sid_audio_sfx(SID_SFX_SHOT);
-        break;
-    case EV_RIG:
-        gone(u, e->a, e->b);
-        break;
-    case EV_SHORT:
-        say(u, "%s SHORTS OUT", e->a < MIS_BODIES
-            ? u->names[e->a - MIS_BODY_FOE] : "TURRET");
-        effect(u, FX_HACK, e->a, e->a, C_LBLUE);
-        break;
-    case EV_FOG:
-        say(u, "%s CAN'T SEE!", e->a >= MIS_BODY_FOE
-            ? u->names[e->a - MIS_BODY_FOE] : seat_name(c, e->a, who));
-        break;
-    case EV_SWEEP:
-        say(u, "CORPORATE SWEEPERS! TRACE +%d", MIS_SWEEP_TRACE);
-        flash(u, C_LRED);
-        break;
-    case EV_SURGE: {
-        int i;
-
-        for (i = 0; i < MIS_FOES; ++i) {
-            if (u->foe_hp[i]) {
-                int hp = u->foe_hp[i] + e->v;
-
-                u->foe_hp[i] = (uint8_t)(hp > u->m.foe[i].max_hp
-                                         ? u->m.foe[i].max_hp : hp);
-            }
-        }
-        say(u, "THE VATS KNIT THEM BACK. +%u", e->v);
-        flash(u, C_PURPLE);
-        break;
-    }
-    case EV_ROOTED:
-        say(u, "THE SYS-OP IS BEATEN!");
-        say(u, u->m.rule == RULE_SURGE ? "THE VAT FEED IS CUT."
-                                       : "THE SYSTEM IS YOURS.");
-        if (u->m.phase == MIS_COMBAT) {
-            say(u, "NOW THE CREW HAS TO CLEAR THE ROOM.");
-        }
-#ifdef MIS_GHOSTS
-        say(u, "+%u MU OF THEIR RAM.", e->v);
-        u->signal[GHOST_OP] = 0;
-        effect(u, FX_POP, WHO_GHOST + GHOST_OP, WHO_GHOST + GHOST_OP, C_WHITE);
-#endif
-#ifdef MIS_ICONS
-        u->rooted = ROOTED_FRAMES;
-#endif
-        effect(u, FX_HACK, WHO_CONSOLE, WHO_CONSOLE, C_LGREEN);
-        flash(u, C_LGREEN);
-        break;
-    case EV_LOCKED_OUT:
-#ifdef MIS_GHOSTS
-        say(u, "LOCKED OUT! NO MORE HACKS IN HERE.");
-        say(u, "THEY KEEP HALF THE PAY.");
-        say(u, "THE CREW FIGHTS ON.");
-#ifdef MIS_ORDERS
-        u->deck = 0;                         /* nothing to do from in there */
-        u->chosen = NO_CHOICE;
-#endif
-#ifdef MIS_ICONS
-        u->rooted = ROOTED_FRAMES;
-#endif
-#else
-        say(u, "LOCKED OUT! THE HACK HAS FAILED.");
-        say(u, "NO SYSTEM, NO JOB. THE CREW PULLS OUT.");
-#endif
-#ifdef MIS_GHOSTS
-        u->signal[GHOST_YOU] = 0;
-        effect(u, FX_POP, WHO_GHOST, WHO_GHOST, C_WHITE);
-#endif
-        effect(u, FX_FAIL, WHO_CONSOLE, WHO_CONSOLE, C_LRED);
-        flash(u, C_LRED);
-        sid_audio_sfx(SID_SFX_GLITCH);
-        break;
-#ifdef MIS_GHOSTS
-    case EV_DRIFT:
-    case EV_GHOST:
-    case EV_UNDO:
-    case EV_TAMPER:
-    case EV_DARE:
-    case EV_REFUSE:
-        tell_ghost(u, e);
-        break;
-    case EV_DAZZLE:
-        say(u, "THE SYS-OP BLINDS %s.", seat_name(c, e->a, who));
-        effect(u, FX_HACK, e->a, e->a, C_PURPLE);
-        sid_audio_sfx(SID_SFX_GLITCH);
-        break;
-    case EV_ROUND:
-        say(u, e->a ? "DUEL WON. SYS-OP -%u"
-                    : "DUEL LOST. YOU -%u", e->v);
-        take_off(&u->signal[e->a ? GHOST_OP : GHOST_YOU], e->v);
-        hurt(u, (uint8_t)(WHO_GHOST + (e->a ? GHOST_OP : GHOST_YOU)), e->v);
-        flash(u, e->a ? C_LGREEN : C_LRED);
-        break;
-#else
-    case EV_ROUND:
-        say(u, e->a ? "ROUND TO YOU. THE SYS-OP REBOOTS."
-                    : "ROUND LOST. YOUR DECK REBOOTS.");
-        say(u, "CREW HOLDS THE DOOR: %u TURN%s.", e->v,
-            e->v > 1 ? "S" : "");
-        break;
-#endif
-    case EV_PHASE_TWO:
-#ifdef MIS_GHOSTS
-        u->signal[GHOST_OP] = u->m.signal[GHOST_OP];
-        u->haunt[GHOST_OP] = MIS_CONSOLE_CELL;
-        u->gx[GHOST_OP] = SCENE_CELL_X(MIS_CONSOLE_CELL);
-        u->gy[GHOST_OP] = SCENE_CELL_Y(MIS_CONSOLE_CELL);
-#endif
-        say(u, "BLACK ICE ARCHITECT ON THE LINE: SEC 10");
-        flash(u, C_PURPLE);
-        break;
-    case EV_ROOM_CLEAR:
-        say(u, "ROOM CLEAR");
-        break;
-    case EV_SEARCH:
-        say(u, "THE CREW TURNS THE ROOM OVER.");
-        break;
-    case EV_NOTHING:
-        say(u, "%s FINDS NOTHING.", seat_name(c, e->a, who));
-        break;
-    case EV_FOUND:
-        u->finder = e->a;
-        u->stash_mark = STASH_FOUND;
-        say(u, e->v == STASH_SAFE ? "%s FINDS A SAFE! CRACK IT?"
-                                  : "%s FINDS A LOCKER!",
-            seat_name(c, e->a, who));
-        effect_at(u, FX_RING, SCENE_CELL_X(e->b), SCENE_CELL_Y(e->b),
-                  SCENE_CELL_X(e->b), SCENE_CELL_Y(e->b), C_YELLOW);
-        flash(u, C_YELLOW);
-        break;
-    case EV_OPENED: {
-        char what[24];
-
-        u->stash_mark = STASH_OPEN;
-        mission_ui_haul_name(c, &u->m.haul[e->b], what, sizeof what);
-        if (e->a == MIS_NONE) {
-            say(u, "SAFE OPEN: %s", what);
-        } else {
-            say(u, "%s PICKS IT: %s", seat_name(c, e->a, who), what);
-        }
-        sid_audio_sfx(SID_SFX_DASH);
-        flash(u, C_LGREEN);
-        break;
-    }
-    case EV_STUCK:
-        u->stash_mark = STASH_JAMMED;
-        if (e->a == MIS_NONE) {
-            say(u, "THE SAFE SEALS. TRACE %u%%.", c->trace);
-            sid_audio_sfx(SID_SFX_GLITCH);
-            flash(u, C_LRED);
-        } else {
-            say(u, "%s CAN'T BEAT THE LOCK.", seat_name(c, e->a, who));
-        }
-        break;
-    case EV_VAULT:
-        say(u, e->v == 1 ? "VAULT CPU SIPHONED" : "LOOT-MULE HAULS HALF");
-        break;
-#ifdef MIS_ORDERS
-    case EV_THROW: {
-        int x0, y0, emp = e->v == ORD_EMP;
-
-        say(u, "%s: %s", seat_name(c, e->a, who),
-            emp ? "EMP OUT!" : "FRAG OUT!");
-        mission_ui_spot(u, who_seat(e->a), &x0, &y0);
-        booms(u, x0, y0, e->b, emp ? FX_RING : FX_BOOM,
-              emp ? C_LBLUE : C_ORANGE);
-        break;
-    }
-#endif
-    case EV_BLAST:
-        if (e->a >= MIS_BODIES) {
-            say(u, "THE BLAST HITS TURRET -%u", e->v);
-            take_off(&u->turret_hp, e->v);
-        } else if (e->a >= MIS_BODY_FOE) {
-            say(u, "THE BLAST HITS %s -%u", u->names[e->a - MIS_BODY_FOE],
-                e->v);
-            take_off(&u->foe_hp[e->a - MIS_BODY_FOE], e->v);
-        } else {
-            say(u, "%s IS CAUGHT IN IT! -%u", seat_name(c, e->a, who), e->v);
-            take_off(seen_seat(u, e->a), e->v);
-        }
-        hurt(u, e->a, e->v);                /* bodies are numbered as WHO_* */
-        break;
-#ifdef MIS_ORDERS
-    case EV_DOWN:
-        say(u, "%s KEEPS DOWN.", seat_name(c, e->a, who));
-        break;
-#endif
-    case EV_WIPE:
-        say(u, "THE CREW IS DOWN. NO ONE ANSWERS.");
-        flash(u, C_LRED);
-        break;
-    case EV_ABORT:
-        say(u, "PULLING THEM OUT");
-        break;
     default:
+        tell_net(u, c, e);
         break;
     }
 }
@@ -1881,7 +1907,8 @@ static void open_duel(MissionUi *u, Campaign *c)
     if (first) {
         say(u, "%s IS ON THE LINE.", DUEL_NAME[cfg.style]);
 #ifdef GW_C64
-        say(u, "BEST OF THREE. RUN/STOP HOLDS IT.");
+        say(u, u->drill ? "BEST OF THREE. RUN/STOP HOLDS IT."
+                        : "ONE ROUND. RUN/STOP HOLDS IT.");
 #else
         say(u, u->drill ? "BEST OF THREE. ESC PUTS IT ON HOLD."
                         : "ONE ROUND. ESC PUTS IT ON HOLD.");

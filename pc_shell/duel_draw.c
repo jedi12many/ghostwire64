@@ -657,11 +657,9 @@ static void status(const DuelView *v)
             pct > 50 ? C_LGREEN : pct > 25 ? C_YELLOW : C_LRED);
         bar(i, 18, 2, f->power, 0, du.cfg.power[i],
             i == DU_YOU && v->dry & 4 ? C_LRED : C_CYAN);
-#ifndef GW_C64
         if (v->lone) {
             continue;
         }
-#endif
         n = (i ? v->lost : v->won) + (du.outro && du.winner == i);
         for (k = 0; k < 2; ++k) {        /* rounds, next to the clock */
             int x = i ? BJ_PANE_W - BAR_W - 1 + k * 7 : BAR_W - 5 - k * 7;
@@ -800,12 +798,10 @@ static void card(const DuelView *v)
     }
     if (v->drill) {
         middle(y + CARD_NOTE, "NOTHING HERE COUNTS", C_MGREY);
-#ifndef GW_C64
     } else if (v->lone && !(v->lone & DV_FATAL)) {
         middle(y + CARD_NOTE, "THE LOSER DROPS HALF", C_YELLOW);
     } else if (v->lone) {
         middle(y + CARD_NOTE, "LOSE, AND YOU ARE OUT", C_LRED);
-#endif
     } else {
         middle(y + CARD_NOTE, "LOSE, AND THE JOB IS OVER", C_LRED);
     }
@@ -820,11 +816,9 @@ static void calls(const DuelView *v)
 
     if (du.intro > 18) {
         snprintf(buf, sizeof buf, "ROUND %u", (v->won + v->lost + 1) % 10u);
-#ifndef GW_C64
         if (v->lone) {
             snprintf(buf, sizeof buf, "DUEL");
         }
-#endif
         title(CALL_Y, buf, ice, 3);
     } else if (du.intro || du.ticks < 16) {
         title(CALL_Y, "FIGHT!", gold, 3);
@@ -832,7 +826,6 @@ static void calls(const DuelView *v)
         int won = du.winner == DU_YOU;
 
         title(OVER_Y, du.clock ? "K.O." : "TIME", won ? gold : blood, 3);
-#ifndef GW_C64
         if (v->lone) {
             middle(72, won ? v->lone & DV_ENDS ? "THE SYSTEM IS YOURS"
                                                : "THEY LOSE HALF THEIR SIGNAL"
@@ -841,7 +834,6 @@ static void calls(const DuelView *v)
                    won ? C_LGREEN : C_LRED);
             return;
         }
-#endif
         middle(72, won ? v->won + 1 < MIS_ROUNDS ? "ROUND TO YOU"
                                                  : "YOU BEAT THEM"
                        : v->lost + 1 < MIS_ROUNDS ? "ROUND LOST"
@@ -901,6 +893,7 @@ void duel_draw(const DuelView *v)
         i = (uint8_t)(v->clock & 32);
         gfx_mix(&du.cfg, sizeof du.cfg);
         gfx_mix(&v->odds, 1);
+        gfx_mix(&v->lone, 1);
         gfx_mix(&v->halt, 1);
         gfx_mix(&i, 1);
         if (gfx_panel(PN_PANE)) {

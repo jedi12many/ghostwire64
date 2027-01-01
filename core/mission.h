@@ -34,10 +34,10 @@
 #define MIS_ORDERS
 #endif
 
-/* Whether the netrunner and the Sys-Op are on the floor as ghosts. The C64 does
- * not have them yet: there the Sys-Op is a fight of three rounds, with the crew
- * holding the door in between. */
-#if !defined(__CC65__) && !defined(GW_C64) && !defined(GW_NO_GHOSTS) && \
+/* Whether the netrunner and the Sys-Op are on the floor as ghosts. Without them
+ * the Sys-Op is a fight of three rounds, with the crew holding the door in
+ * between: the comparison with the PC and one of the tests still play that. */
+#if (!defined(__CC65__) || defined(GW_C64)) && !defined(GW_NO_GHOSTS) && \
     !defined(MIS_LIST)
 #define MIS_GHOSTS
 #endif
