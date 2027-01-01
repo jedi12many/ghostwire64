@@ -272,6 +272,9 @@ void sid_audio_set_track(uint8_t track_id)
     sid_audio.frame = 0;
     gate_off(0);
     gate_off(1);
+    if (!sid_audio.sfx_ticks) {              /* an effect lets go by itself */
+        gate_off(2);
+    }
     patch((uint8_t)(sid_audio.track == SID_TRACK_COBALT));
     if (sid_audio.track == SID_TRACK_COBALT) {
         load_song(cobalt_bass, cobalt_lead, cobalt_drums, SID_COBALT_PATTERN);

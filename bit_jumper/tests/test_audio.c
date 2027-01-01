@@ -270,6 +270,57 @@ static void test_handshake(void)
                   "HANDSHAKE_9600.SID"), "handshake name");
 }
 
+static void tick(void)
+{
+    sid_audio_tick(0);
+}
+
+/* A song stopped on any frame leaves silence, and an effect that was on plays
+ * to its end. The hiss in HANDSHAKE_9600 once went on until the next effect. */
+static void test_stop(void)
+{
+    static int16_t out[SID_SYNTH_RATE / 5];
+    SidSynth synth;
+    int track, stop, i, sfx, held, peak;
+
+    for (track = 0; track < SID_TRACK_ALL; ++track) {
+        for (stop = 1; stop <= SID_COBALT_LOOP * 7; ++stop) {
+            for (sfx = 0; sfx < 2; ++sfx) {
+                sid_audio_init((uint8_t)track);
+                for (i = 0; i < stop; ++i) {
+                    if (sfx && i == stop - 1) {
+                        sid_audio_sfx(SID_SFX_GLITCH);
+                    }
+                    sid_audio_tick(0);
+                }
+                sid_audio_set_track(BJ_SID_SFX_ONLY);
+                for (held = 0; held < 20 && sid_audio.sfx_ticks; ++held) {
+                    sid_audio_tick(0);
+                }
+                CHECK(held == (sfx ? 10 : 0), "effect held %d frames", held);
+                sid_audio_tick(0);
+                CHECK(!((V(0, SID_REG_CTRL) | V(1, SID_REG_CTRL) |
+                         V(2, SID_REG_CTRL)) & SID_CTRL_GATE),
+                      "track %d stopped at %d plays on", track, stop);
+            }
+        }
+    }
+
+    /* And by ear, from the middle of the hiss. */
+    sid_audio_init(BJ_SID_HANDSHAKE);
+    sid_synth_init(&synth, SID_SYNTH_RATE);
+    while (sid_audio.step < 118) {
+        sid_synth_render(&synth, out, SID_SYNTH_RATE / 50, tick);
+    }
+    sid_audio_set_track(BJ_SID_SFX_ONLY);
+    sid_synth_render(&synth, out, SID_SYNTH_RATE / 5, tick);
+    sid_synth_render(&synth, out, SID_SYNTH_RATE / 5, tick);
+    for (i = peak = 0; i < SID_SYNTH_RATE / 5; ++i) {
+        peak = out[i] > peak ? out[i] : -out[i] > peak ? -out[i] : peak;
+    }
+    CHECK(peak == 0, "hiss left over: %d", peak);
+}
+
 /* Loudest sample of a saw note sent through the lowpass at this cutoff. */
 static int peak_at(uint8_t note, uint8_t cutoff_hi, int gain)
 {
@@ -359,6 +410,7 @@ int test_audio(void)
     test_effects();
     test_theme();
     test_handshake();
+    test_stop();
     test_synth();
     test_filter();
     test_gain();
