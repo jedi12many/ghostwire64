@@ -136,6 +136,11 @@ uint32_t hub_sell_price(uint8_t gear);          /* half; handouts fetch 0   */
  * those start at 2. */
 #define HUB_FROM_TIER(kind) ((kind) == GEAR_DECK ? 1 : 2)
 uint8_t hub_buy_gear(Campaign *c, uint8_t gear);           /* to the stash  */
+#ifdef CAM_POCKETS
+const char *hub_pocket_brief(uint8_t gear);     /* for a small tile       */
+/* What CAN_* bit n does: on any job, and against a Sys-Op. 26 columns. */
+const char *hub_pocket_what(uint8_t n, uint8_t sysop);
+#endif
 uint8_t hub_sell(Campaign *c, uint8_t stash_index);
 
 const char *hub_item_name(uint8_t item);

@@ -2861,6 +2861,195 @@ static void test_cache(void)
     CHECK(!none && starred * 2 < all);
 }
 
+#ifdef CAM_POCKETS
+/* Buy it, hand it out, take it back, and what happens when it is too much. */
+static void test_pocket_gear(void)
+{
+    Campaign *c = &app.c;
+    SquadMember *s = &c->squad[0];
+    uint8_t mask = PG_GEAR(GEAR_POCKET, POCKET_MASK, BJ_COND_MINT);
+    uint8_t hood = PG_GEAR(GEAR_PROTO, PROTO_HOOD, BJ_COND_MINT);
+    int i, j;
+
+    roll_out(13);
+    c->nuyen = 20000;
+    memset(c->stash, 0, sizeof c->stash);
+    strcpy(s->name, "MASON");                /* no Heavy */
+    s->armor = PG_GEAR(GEAR_ARMOR, 3, BJ_COND_MINT);
+    CHECK(!strcmp(hub_gear_name(mask), "REBREATHER"));
+    CHECK(hub_buy_gear(c, hood) == HUB_NOT_OWNED && !c->stash[0]);
+    CHECK(hub_sell_price(hood) > 2000);
+
+    press('m');
+    CHECK(choose("SHADOW-MARKET"));
+    sweep();
+    CHECK(choose("POCKET GEAR") && app.screen == SCR_GEAR);
+    sweep();
+    CHECK(choose("REBREATHER") && c->stash[0] == mask);
+    CHECK(c->nuyen == 20000 - hub_gear_price(mask) && saved_matches());
+    CHECK(choose("SHIELD TAP") && choose("JAMMER PATCH"));
+    key(UI_BACK);
+    CHECK(app.screen == SCR_MARKET);
+
+    press('1');
+    CHECK(app.screen == SCR_MERC);
+    sweep();
+    CHECK(choose("POCKET 1") && app.screen == SCR_PICK);
+    sweep();
+    CHECK(choose("REBREATHER") && app.screen == SCR_MERC);
+    CHECK(s->pocket[0] == mask && !c->stash[0] && saved_matches());
+    CHECK(choose("POCKET 2") && choose("SHIELD TAP"));
+    CHECK(campaign_load_of(s) == 5);
+    sweep();
+
+    /* No room, and then heavier armor, which makes some in the stash. */
+    c->stash[0] = PG_GEAR(GEAR_ARMOR, 4, BJ_COND_MINT);
+    CHECK(choose(hub_gear_name(s->armor)));
+    CHECK(app.screen == SCR_PICK && choose(hub_gear_name(c->stash[0])));
+    CHECK(app.screen == SCR_MERC && PG_GEAR_TIER(s->armor) == 4);
+    CHECK(s->pocket[0] == mask && !s->pocket[1]);
+    CHECK(choose("POCKET 2") && choose("JAMMER PATCH"));
+    CHECK(app.screen == SCR_PICK && !s->pocket[1]);      /* too heavy */
+    sweep();
+    key(UI_BACK);
+    CHECK(choose("POCKET 1") && choose("TAKE IT OUT"));
+    CHECK(app.screen == SCR_MERC && !s->pocket[0]);
+
+    /* Every piece, in the shop, in the stash and on somebody, fits. */
+    for (i = GEAR_POCKET; i <= GEAR_PROTO; ++i) {
+        for (j = 1; campaign_is_pocket(PG_GEAR(i, j, 0)); ++j) {
+            c->stash[j - 1] = PG_GEAR(i, j, 0);
+            s->armor = PG_GEAR(GEAR_ARMOR, 1, BJ_COND_MINT);
+            s->pocket[0] = s->pocket[1] = PG_GEAR(i, j, 0);
+            app.screen = SCR_MERC;
+            sweep();
+        }
+        s->pocket[1] = 0;
+        app.kind = GEAR_POCKET;
+        app.pocket = 1;
+        app.screen = SCR_PICK;
+        sweep();
+        app.screen = SCR_SELL;
+        sweep();
+        app.screen = SCR_CREW;
+        sweep();
+    }
+    /* A star on what this Sys-Op calls for. */
+    app.screen = SCR_GEAR;
+    app.kind = GEAR_POCKET;
+    c->job.story = 0;
+    c->job.intel = INTEL_DONE;
+    c->job.data = 2;
+    c->job.sec = 5;
+    for (i = j = 0; i < 400; ++i) {
+        c->job.corp = (uint8_t)(i % CORP_COUNT);
+        c->job.seed = (uint16_t)(i * 211 + 1);
+        if (mission_sysop(c->job.corp, 5, c->job.seed, 0, 0)) {
+            ++j;
+            CHECK(hub_ui_stars(&app) == 2);  /* it, and a charge */
+        } else {
+            CHECK(!hub_ui_stars(&app));
+        }
+    }
+    CHECK(j > 50);
+}
+#endif
+
+#ifdef CAM_POCKETS
+static void (*seen)(const char *what);   /* for taking pictures */
+
+static void look(const char *what)
+{
+    hub_ui_draw(&app);
+    CHECK(!hub_ui_clipped(&app));
+    if (seen) {
+        seen(what);
+    }
+}
+
+/* The same in a fight: a charge on the pod, a mask in the gas, a visor in the
+ * lights, and a prototype to take home. */
+static void test_pocket_fight(void)
+{
+    MissionUi *u = &app.mission;
+    SquadMember *s = app.c.squad;
+    int i;
+
+    roll_out(27);
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        while (campaign_specialty(s[i].name) == SPEC_BREACHER) {
+            ++s[i].name[0];
+        }
+        s[i].armor = PG_GEAR(GEAR_ARMOR, 2, BJ_COND_MINT);
+    }
+    s[0].pocket[0] = PG_GEAR(GEAR_POCKET, POCKET_CHARGE, 0);
+    s[0].pocket[1] = PG_GEAR(GEAR_PROTO, PROTO_HOOD, 0);
+    go_in();
+    in_hand(1);
+    haunt_room(DS_STROBE);
+    nobody_falls();
+    told();
+    u->m.at[0] = MIS_CONSOLE_CELL - 2;
+    memset(u->m.ground, 0, sizeof u->m.ground);
+    u->seat = 0;
+    CHECK(mission_ui_can_hit(u, &app.c, MIS_TGT_POD));
+
+    /* Where they stand: gas and light, and neither matters to them. */
+    u->m.gas = u->gas = MIS_GAS_TURNS;
+    u->m.gas_at = u->gas_at = u->m.at[0];
+    CHECK(choose("MOVE"));
+    look("masked");
+    key(UI_BACK);
+    u->m.gas = u->gas = 0;
+    u->m.lights = u->lights = 3;
+    CHECK(choose("MOVE"));
+    look("visor");
+    key(UI_BACK);
+
+    /* The charge. */
+    CHECK(choose("SHOOT"));
+    for (i = 0; i < 12 && u->target != MIS_TGT_POD; ++i) {
+        key(UI_RIGHT);
+    }
+    CHECK(u->target == MIS_TGT_POD);
+    look("charge");
+    u->m.rng = 5;                            /* not a 1 */
+    u->m.signal[GHOST_OP] = u->signal[GHOST_OP] = MIS_CHARGE_DMG;
+    for (i = 1; i; ++i) {                    /* a job that pays out one */
+        uint8_t dice = (uint8_t)((uint16_t)((i + 77u) * 40503u) >> 8);
+
+        if (!(dice % MIS_PROTO_ODDS)) {
+            app.c.job.seed = (uint16_t)i;
+            break;
+        }
+    }
+    key(UI_OK);
+    CHECK(!u->m.sysop && !s[0].pocket[0] && u->m.hauls);
+    frames(30);
+    look("boom");
+    told();
+    look("found");
+
+    /* As many finds as there can be, on their page. */
+    u->m.hauls = MIS_HAULS;
+    for (i = 0; i < MIS_HAULS; ++i) {
+        u->m.haul[i].kind = HAUL_GEAR;
+        u->m.haul[i].item = PG_GEAR(GEAR_PROTO, 1 + i, BJ_COND_MINT);
+    }
+    u->m.phase = MIS_WON;
+    told();
+    for (i = 0; i < 400 && !u->tally.hauls; ++i) {
+        frames(1);
+        key(UI_OK);
+    }
+    CHECK(u->tally.hauls == MIS_HAULS);
+    for (i = 0; i < 6; ++i) {
+        look("ledger");
+        u->page = (uint8_t)i;
+    }
+}
+#endif
+
 /* Every screen inside the frame fits its pane; the tabs and the squad list
  * get you around. */
 static void test_frame(void)
@@ -3520,6 +3709,9 @@ int main(int argc, char **argv)
         test_faces,
         test_garage,
         test_frame,
+#ifdef CAM_POCKETS
+        test_pocket_gear, test_pocket_fight,
+#endif
         test_cache,
         test_replace,
         test_bar_waits,

@@ -535,6 +535,19 @@ static void tell_pod(MissionUi *u, const Campaign *c, const MisEvent *e)
                C_CYAN);
         return;
     }
+    if (e->type == EV_CHARGE) {
+        say(u, "%s PUTS THE CHARGE ON THE POD!", seat_name(c, e->a, who));
+        effect(u, FX_BOOM, WHO_CONSOLE, WHO_CONSOLE, C_ORANGE);
+        sid_audio_sfx(SID_SFX_EXPLODE);
+        return;
+    }
+    if (e->type == EV_PROTO) {
+        say(u, "IN THE POD, A PROTOTYPE: %s",
+            hub_gear_name(u->m.haul[e->b].item));
+        effect(u, FX_RING, WHO_CONSOLE, WHO_CONSOLE, C_YELLOW);
+        sid_audio_sfx(SID_SFX_DASH);
+        return;
+    }
     if (e->type == EV_MELT) {
         say(u, "THE POD'S ARMOR MELTS. IT SOAKS %u NOW.", e->v);
         effect(u, FX_HACK, WHO_CONSOLE, WHO_CONSOLE, C_LGREEN);
@@ -877,6 +890,8 @@ static void tell_net(MissionUi *u, const Campaign *c, const MisEvent *e)
     case EV_POD:
     case EV_MELT:
     case EV_BACK_IN:
+    case EV_CHARGE:
+    case EV_PROTO:
         tell_pod(u, c, e);
         break;
     case EV_GAS:

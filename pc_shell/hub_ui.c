@@ -1329,6 +1329,28 @@ int fits_job(const Campaign *c, const Row *r, char *why, int size)
     }
     s = survey(c);
     bots = s->machines > s->humans;
+#ifdef CAM_POCKETS
+    if ((r->act == A_BUY_GEAR || r->act == A_CATEGORY) &&
+        (r->act == A_CATEGORY ? r->arg == GEAR_POCKET
+                              : campaign_is_pocket(r->arg))) {
+        uint8_t has = mission_gear(s->sysop);
+
+        if (!s->sysop) {
+            return 0;
+        }
+        snprintf(why, size, "THERE IS A SYS-OP IN THERE.");
+        if (r->act == A_CATEGORY) {
+            return 1;
+        }
+        switch (PG_GEAR_TIER(r->arg)) {
+        case POCKET_MASK:   return has == GEAR_GAS || has == GEAR_ALL;
+        case POCKET_VISOR:  return has == GEAR_LIGHTS || has == GEAR_ALL;
+        case POCKET_JAMMER: return has == GEAR_DRONES || has == GEAR_ALL;
+        case POCKET_TAP:    return has == GEAR_WARD || has == GEAR_ALL;
+        default:            return 1;
+        }
+    }
+#endif
     if (r->act == A_CATEGORY) {
         snprintf(why, size, "SOME WEAR ARMOR %d.", s->armor);
         return s->armor >= 2;
@@ -1433,6 +1455,9 @@ static void build_pack(HubApp *app, int selected)
     BLANK();
     add(A_GO, SCR_INTEL, C_WHITE, "READ THE INTEL");
     add(A_CATEGORY, GEAR_WEAPON, C_WHITE, "GUNS");
+#ifdef CAM_POCKETS
+    add(A_CATEGORY, GEAR_POCKET, C_WHITE, "POCKETS");
+#endif
     BACK();
 
     at = &menu.row[selected];
@@ -1445,6 +1470,10 @@ static void build_pack(HubApp *app, int selected)
         if (hub_owns(c, at->arg)) {
             info(C_LGREEN, "ON YOUR DECK.");
         }
+#ifdef CAM_POCKETS
+    } else if (at->act == A_CATEGORY && at->arg == GEAR_POCKET) {
+        info(C_WHITE, "MASKS, VISORS AND THE LIKE, FOR THE CREW'S POCKETS.");
+#endif
     } else if (at->act == A_CATEGORY) {
         for (i = 0, pass = 0; i < CAM_SQUAD_MAX; ++i) {
             pass += c->squad[i].level &&
@@ -1526,6 +1555,9 @@ static void build_market(void)
     add(A_CATEGORY, GEAR_WEAPON, C_WHITE, "WEAPONS");
     add(A_CATEGORY, GEAR_ARMOR, C_WHITE, "ARMOR");
     add(A_CATEGORY, GEAR_DECK, C_WHITE, "CYBERDECKS");
+#ifdef CAM_POCKETS
+    add(A_CATEGORY, GEAR_POCKET, C_WHITE, "POCKET GEAR");
+#endif
     add(A_GO, SCR_ORDNANCE, C_WHITE, "ORDNANCE AND TOOLS");
     add(A_GO, SCR_KIT, C_WHITE, "SPECIALIST KIT");
     add(A_GO, SCR_SELL, C_WHITE, "SELL FROM THE STASH");
@@ -1542,10 +1574,26 @@ HUB_OWN const int gear_prog[5] = { 1, 1, 2, 2, 3 };
 HUB_OWN const int gear_dmg[5] = { 6, 8, 10, 11, 15 };
 HUB_OWN const int gear_pierce[5] = { 0, 0, 1, 2, 5 };
 
+/* What is on sale there. Pocket gear says so itself. */
+HUB_OWN uint8_t ware_of(const HubApp *app, const Row *r)
+{
+#ifdef CAM_POCKETS
+    if (campaign_is_pocket(r->arg)) {
+        return r->arg;
+    }
+#endif
+    return PG_GEAR(app->kind, r->arg, app->cond);
+}
+
 static void gear_info(uint8_t gear)
 {
     int t = PG_GEAR_TIER(gear);
 
+#ifdef CAM_POCKETS
+    if (campaign_is_pocket(gear)) {          /* the card says what it does  */
+        return;
+    }
+#endif
     switch (PG_GEAR_KIND(gear)) {
     case GEAR_WEAPON:
         info(C_WHITE, "DAMAGE %d  PIERCE %d", gear_dmg[t - 1],
@@ -1571,6 +1619,19 @@ static void build_gear(HubApp *app, int selected)
     static const char *title[GEAR_KINDS] = { "WEAPONS", "ARMOR", "CYBERDECKS" };
     int tier;
 
+#ifdef CAM_POCKETS
+    if (app->kind == GEAR_POCKET) {
+        set_title("POCKET GEAR");
+        for (tier = 1; tier < POCKET_END; ++tier) {
+            uint8_t gear = PG_GEAR(GEAR_POCKET, tier, BJ_COND_MINT);
+
+            add(A_BUY_GEAR, gear, C_WHITE, "%-15.15s" YEN "%5lu",
+                hub_gear_name(gear), (unsigned long)hub_gear_price(gear));
+        }
+        BACK();
+        return;
+    }
+#endif
     set_title(title[app->kind]);
     add(A_CONDITION, 0, C_CYAN, "CONDITION  < %s >", cond_name[app->cond]);
     BLANK();
@@ -1637,7 +1698,9 @@ static void build_kit(HubApp *app, int selected)
     }
 }
 
-/* One row per stashed item of the given kind, or of any (GEAR_KINDS). */
+#define ANY_KIND 0xFF
+
+/* One row per stashed item of the given kind, or of ANY_KIND. */
 static int stash_rows(const Campaign *c, int act, int kind, int with_price)
 {
     int i, n = 0;
@@ -1645,7 +1708,11 @@ static int stash_rows(const Campaign *c, int act, int kind, int with_price)
     for (i = 0; i < CAM_STASH_MAX; ++i) {
         uint8_t g = c->stash[i];
 
-        if (!g || (kind != GEAR_KINDS && PG_GEAR_KIND(g) != kind)) {
+        if (!g || (kind != ANY_KIND && PG_GEAR_KIND(g) != kind
+#ifdef CAM_POCKETS
+                   && !(kind == GEAR_POCKET && campaign_is_pocket(g))
+#endif
+                   )) {
             continue;
         }
         if (with_price) {
@@ -1663,7 +1730,7 @@ static int stash_rows(const Campaign *c, int act, int kind, int with_price)
 static void build_sell(HubApp *app, int selected)
 {
     set_title("SELL FROM THE STASH");
-    if (!stash_rows(&app->c, A_SELL, GEAR_KINDS, 1)) {
+    if (!stash_rows(&app->c, A_SELL, ANY_KIND, 1)) {
         TEXT(C_MGREY, "YOUR STASH IS EMPTY.");
     }
     BLANK();
@@ -2153,6 +2220,13 @@ static void build_crew(HubApp *app, int selected)
              cond_name[PG_GEAR_COND(m->weapon)]);
         info(cond_color(m->armor), "%s %s", hub_gear_name(m->armor),
              cond_name[PG_GEAR_COND(m->armor)]);
+#ifdef CAM_POCKETS
+        for (i = 0; i < CAM_POCKETS; ++i) {
+            if (m->pocket[i]) {
+                info(C_YELLOW, "%s", hub_gear_name(m->pocket[i]));
+            }
+        }
+#endif
         info_cyber(campaign_cyber(c, m->name, m->level), CYBER_NAMES);
     } else if (menu.row[selected].act == A_DECK) {
         info(C_WHITE, "SWAP IN A DECK FROM THE STASH");
@@ -2210,6 +2284,12 @@ static void build_merc(HubApp *app)
         hub_gear_name(m->weapon), cond_name[PG_GEAR_COND(m->weapon)]);
     add(A_SWAP, GEAR_ARMOR, cond_color(m->armor), "%s %s",
         hub_gear_name(m->armor), cond_name[PG_GEAR_COND(m->armor)]);
+#ifdef CAM_POCKETS
+    for (i = 0; i < CAM_POCKETS; ++i) {      /* arg: GEAR_POCKET, and on    */
+        add(A_SWAP, GEAR_POCKET + i, C_WHITE, "POCKET %u %s", i + 1,
+            m->pocket[i] ? hub_gear_name(m->pocket[i]) : "EMPTY");
+    }
+#endif
     BLANK();
 #ifdef MIS_ICONS
     add(A_GO, SCR_REPLACE, C_WHITE, "REPLACE THEM");
@@ -2292,6 +2372,20 @@ static void build_pick(HubApp *app)
         "CHOOSE A WEAPON", "CHOOSE ARMOR", "CHOOSE A DECK"
     };
 
+#ifdef CAM_POCKETS
+    if (app->kind == GEAR_POCKET) {
+        set_title("CHOOSE FOR A POCKET");
+        if (!stash_rows(&app->c, A_EQUIP, GEAR_POCKET, 0)) {
+            TEXT(C_MGREY, "NO POCKET GEAR IN YOUR STASH.");
+            TEXT(C_MGREY, "THE SHADOW-MARKET HAS IT.");
+        }
+        if (app->c.squad[app->seat].pocket[app->pocket]) {
+            add(A_UNPOCKET, 0, C_WHITE, "TAKE IT OUT");
+        }
+        BACK();
+        return;
+    }
+#endif
     set_title(title[app->kind]);
     if (!stash_rows(&app->c, A_EQUIP, app->kind, 0)) {
         TEXT(C_MGREY, "NOTHING IN YOUR STASH FITS.");
@@ -2977,10 +3071,15 @@ static void activate(HubApp *app, const Row *r)
         app->gear_from = app->screen;
 #endif
         go(app, SCR_GEAR);
+#ifdef CAM_POCKETS
+        if (app->kind == GEAR_POCKET) {      /* no condition to skip over */
+            break;
+        }
+#endif
         app->cursor[SCR_GEAR] = 2;
         break;
     case A_BUY_GEAR:
-        answer(app, hub_buy_gear(c, PG_GEAR(app->kind, r->arg, app->cond)),
+        answer(app, hub_buy_gear(c, ware_of(app, r)),
                "BOUGHT. IT IS IN YOUR STASH.");
         break;
     case A_BUY_ITEM:
@@ -3052,8 +3151,25 @@ static void activate(HubApp *app, const Row *r)
         break;
     case A_SWAP:
         app->kind = r->arg;
+#ifdef CAM_POCKETS
+        if (app->kind >= GEAR_POCKET) {
+            app->pocket = (uint8_t)(app->kind - GEAR_POCKET);
+            app->kind = GEAR_POCKET;
+        }
+#endif
         go(app, SCR_PICK);
         break;
+#ifdef CAM_POCKETS
+    case A_UNPOCKET:
+        if (campaign_unpocket(c, app->seat, app->pocket)) {
+            say(app, "IT IS IN YOUR STASH.");
+            save(app);
+            back(app);
+        } else {
+            say(app, "MAKE ROOM IN THE STASH FIRST.");
+        }
+        break;
+#endif
     case A_DISMISS:
         if (app->confirm != A_DISMISS) {
             app->confirm = A_DISMISS;
@@ -3090,6 +3206,40 @@ static void activate(HubApp *app, const Row *r)
     }
 #endif
     case A_EQUIP:
+#ifdef CAM_POCKETS
+        if (app->kind == GEAR_POCKET) {
+            switch (campaign_pocket(c, r->arg, app->seat, app->pocket)) {
+            case POCKET_OK:
+                say(app, "EQUIPPED.");
+                save(app);
+                back(app);
+                break;
+            case POCKET_HEAVY:
+                say(app, "TOO HEAVY. LIGHTER ARMOR MAKES ROOM.");
+                break;
+            case POCKET_TWICE:
+                say(app, "THEIR OTHER POCKET DOES THAT.");
+                break;
+            default:
+                break;
+            }
+            break;
+        }
+        if (app->kind == GEAR_ARMOR) {
+            uint8_t *in = c->squad[app->seat].pocket;
+            int had = !!in[0] + !!in[1];
+
+            if (!campaign_equip(c, r->arg, app->seat)) {
+                say(app, "MAKE ROOM IN THE STASH FIRST.");
+                break;
+            }
+            say(app, had > !!in[0] + !!in[1]
+                ? "ON. TOO HEAVY FOR THE REST: TO THE STASH." : "EQUIPPED.");
+            save(app);
+            back(app);
+            break;
+        }
+#endif
         if (campaign_equip(c, r->arg, app->seat)) {
             say(app, "EQUIPPED.");
             save(app);
@@ -3851,6 +4001,11 @@ const char *hub_ui_selected(HubApp *app)
 
 static int gear_icon(int kind)
 {
+#ifdef CAM_POCKETS
+    if (kind >= GEAR_POCKET) {
+        return IC_CRATE;
+    }
+#endif
     return kind == GEAR_WEAPON ? IC_GUN
          : kind == GEAR_ARMOR ? IC_ARMOR : IC_DECK;
 }

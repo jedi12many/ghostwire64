@@ -400,7 +400,8 @@ static void head_seat(const MissionUi *u, const Campaign *c, int seat)
 #ifdef MIS_ORDERS
     if ((u->m.fogged & (1u << seat))
 #ifdef MIS_POD
-        || (hp && mission_lit(&u->m, u->m.at[seat]))
+        || (hp && mission_lit(&u->m, u->m.at[seat]) &&
+            !(campaign_can(s) & CAN_VISOR))
 #endif
         ) {
         ui_tiny(SIDE_X, HEAD_2, C_YELLOW, "CAN'T SEE");
@@ -798,9 +799,12 @@ static int seen_from(const Mission *m, uint8_t cell, int *safe)
 }
 
 /* What standing there is, or would be, like. */
-static void body_ground(const MissionUi *u, uint8_t cell)
+static void body_ground(const MissionUi *u, const Campaign *c, uint8_t cell)
 {
     const Mission *m = &u->m;
+#ifdef MIS_POD
+    uint8_t can = campaign_can(&c->squad[u->seat]);
+#endif
     int i, safe, seen = seen_from(m, cell, &safe);
     int y = BODY_Y + AT(20, 17);
 
@@ -821,6 +825,11 @@ static void body_ground(const MissionUi *u, uint8_t cell)
                                          : "SEEN BY %d, NO COVER", seen, safe);
     }
 #ifdef MIS_POD
+    if (mission_gassed(m, cell) && (can & CAN_MASK)) {
+        gfx_rect(IN_X - 1, y + 22, IN_W + 2, 10, C_BLACK);
+        ui_tiny(IN_X + 1, y + 24, C_LGREEN, "GAS, BUT THEY'RE MASKED");
+        return;
+    }
     if (mission_gassed(m, cell)) {
         gfx_rect(IN_X - 1, y + 22, IN_W + 2, 10, C_BROWN);
         if (mission_gassed(m, cell) == 1) {
@@ -832,11 +841,13 @@ static void body_ground(const MissionUi *u, uint8_t cell)
         return;
     }
     if (m->lights) {
-        uint8_t lit = mission_lit(m, cell);
+        uint8_t lit = mission_lit(m, cell) && !(can & CAN_VISOR);
 
         gfx_rect(IN_X - 1, y + 22, IN_W + 2, 10, lit ? C_BROWN : C_BLACK);
         ui_tiny(IN_X + 1, y + 24, lit ? C_YELLOW : C_LGREEN,
-                lit ? "IN THE LIGHT: AIM -%u%%" : "OUT OF THE LIGHT",
+                lit ? "IN THE LIGHT: AIM -%u%%"
+                : mission_lit(m, cell) ? "LIT, BUT THEY'VE A VISOR"
+                                       : "OUT OF THE LIGHT",
                 MIS_LIGHT_AIM);
         return;
     }
@@ -924,6 +935,11 @@ static void body_shot(const MissionUi *u, const Campaign *c)
             gfx_rect(IN_X, BODY_Y + 36, IN_W * left / max, 7, C_PURPLE);
         }
         ui_tiny(IN_X, BODY_Y + 47, C_LGREY, "%d/%d", all, max);
+        if (mission_charge(m, c, u->seat)) {
+            ui_icon(IN_X + 45, BODY_Y + 45, IC_BOMB, 1, C_ORANGE);
+            ui_tiny(IN_X + 56, BODY_Y + 47, C_YELLOW, "CHARGE");
+            return;
+        }
         ui_icon(IN_X + 45, BODY_Y + 45, IC_ARMOR, 1, C_YELLOW);
         ui_tiny(IN_X + 56, BODY_Y + 47, C_YELLOW, "SOAKS %u",
                 mission_pod_soak(m));
@@ -1090,7 +1106,7 @@ static void card_seat(const MissionUi *u, const Campaign *c)
         return;
     }
     if (u->pick == PICK_MOVE) {
-        body_ground(u, u->spot);
+        body_ground(u, c, u->spot);
         return;
     }
     if (u->pick) {
@@ -1106,7 +1122,7 @@ static void card_seat(const MissionUi *u, const Campaign *c)
         body_sights(u, c);
         break;
     case CMD_MOVE:
-        body_ground(u, m->at[u->seat]);
+        body_ground(u, c, m->at[u->seat]);
         break;
     case CMD_THROW:
         ui_icon(IN_X, BODY_Y, IC_BOMB, 2, C_ORANGE);

@@ -73,6 +73,9 @@ typedef struct {
     uint8_t kind;            /* SCR_GEAR and SCR_PICK: GEAR_*               */
     uint8_t cond;            /* SCR_GEAR: condition on sale                 */
     uint8_t seat;            /* SCR_MERC and SCR_PICK                       */
+#ifdef CAM_POCKETS
+    uint8_t pocket;          /* SCR_PICK: which, if kind is GEAR_POCKET     */
+#endif
     uint8_t fixer;           /* SCR_FIXER and SCR_BRIEF                     */
     uint8_t deck_from;       /* SCR_LOADOUT and a deck pick go back there   */
     uint8_t gear_from;       /* and SCR_GEAR there, if it was the cache     */

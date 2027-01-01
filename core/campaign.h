@@ -115,6 +115,38 @@ enum Cyberware {
 #define CAM_STARTER_WEAPON  PG_GEAR(GEAR_WEAPON, 1, BJ_COND_WORN)
 #define CAM_STARTER_ARMOR   PG_GEAR(GEAR_ARMOR, 1, BJ_COND_WORN)
 
+/* What a merc can carry weighs so much: armor its own number, and what is left
+ * over is for the pockets, two of them. A Heavy manages one more. None of it is
+ * on the C64 yet. */
+#ifndef __CC65__
+#define CAM_POCKETS        2
+#define CAM_CARRY          5
+#define CAM_CARRY_HEAVY    6
+
+enum PocketGear {
+    POCKET_MASK = 1,         /* gas is nothing, blasts are half             */
+    POCKET_VISOR,            /* so are lights, and a better aim             */
+    POCKET_JAMMER,           /* machines miss more, drones most of all      */
+    POCKET_TAP,              /* through shields, and some armor             */
+    POCKET_CHARGE,           /* one go at the pod, and it is gone           */
+    POCKET_END
+};
+enum Prototype {
+    PROTO_HOOD = 1,          /* mask and visor                              */
+    PROTO_DEADZONE,          /* mask and jammer                             */
+    PROTO_LUNG,              /* mask and tap                                */
+    PROTO_NULL,              /* visor and jammer                            */
+    PROTO_HAWK,              /* visor and tap                               */
+    PROTO_STATIC,            /* jammer and tap                              */
+    PROTO_END
+};
+#define CAN_MASK    0x01     /* what somebody has with them                 */
+#define CAN_VISOR   0x02
+#define CAN_JAM     0x04
+#define CAN_TAP     0x08
+#define CAN_CHARGE  0x10
+#endif
+
 typedef struct {
     char handle[CAM_NAME_LEN];
     uint8_t level;               /* 1..5                                    */
@@ -140,6 +172,9 @@ typedef struct {
     uint8_t hp;
     uint8_t weapon;              /* a GEAR_WEAPON byte                      */
     uint8_t armor;               /* a GEAR_ARMOR byte                       */
+#ifdef CAM_POCKETS
+    uint8_t pocket[CAM_POCKETS]; /* GEAR_POCKET or GEAR_PROTO, or 0         */
+#endif
 } SquadMember;
 
 typedef struct {
@@ -163,6 +198,9 @@ typedef struct {
     uint8_t away;                /* jobs before they pick up                */
     uint8_t weapon;              /* what they will turn up with             */
     uint8_t armor;
+#ifdef CAM_POCKETS
+    uint8_t pocket[CAM_POCKETS];
+#endif
 } Contact;
 
 /* The backdoor, planted before the crew is sent in. */
@@ -299,8 +337,25 @@ uint8_t campaign_payroll_pct(const Campaign *c);  /* capped                 */
 int8_t campaign_roll_mod(uint8_t gear);           /* 0, -1 or -3            */
 uint8_t campaign_stash_add(Campaign *c, uint8_t gear);     /* 0 = full      */
 /* Swap a stashed item with the one in use. seat matters only for weapons and
- * armor. 0 if there is nothing to swap. */
+ * armor. 0 if there is nothing to swap, or if the armor is so heavy that
+ * something has to come out of a pocket and the stash is full. */
 uint8_t campaign_equip(Campaign *c, uint8_t stash_index, uint8_t seat);
+#ifdef CAM_POCKETS
+uint8_t campaign_is_pocket(uint8_t gear);         /* either kind            */
+uint8_t campaign_gear_can(uint8_t gear);          /* CAN_* bits             */
+uint8_t campaign_weight(uint8_t gear);            /* weapons weigh nothing  */
+uint8_t campaign_can(const SquadMember *m);       /* both pockets together  */
+uint8_t campaign_load_of(const SquadMember *m);   /* armor and pockets      */
+uint8_t campaign_carry(const SquadMember *m);     /* the most they can have */
+/* Put a stashed piece in a pocket; what was there goes to the stash. */
+enum PocketSays { POCKET_OK = 0, POCKET_HEAVY, POCKET_TWICE, POCKET_NO };
+uint8_t campaign_pocket_try(const Campaign *c, uint8_t stash_index,
+                            uint8_t seat, uint8_t pocket);
+uint8_t campaign_pocket(Campaign *c, uint8_t stash_index, uint8_t seat,
+                        uint8_t pocket);
+/* Empty it into the stash. 0 if that is full, or there is nothing in it. */
+uint8_t campaign_unpocket(Campaign *c, uint8_t seat, uint8_t pocket);
+#endif
 
 /* --- the netrunner's rig ------------------------------------------------- */
 uint8_t campaign_deck_tier(const Campaign *c);

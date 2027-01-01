@@ -35,7 +35,13 @@ enum LootType {
     LOOT_ROM   = 2           /* software: see enum RomId                    */
 };
 
-enum GearKind { GEAR_WEAPON = 0, GEAR_ARMOR = 1, GEAR_DECK = 2, GEAR_KINDS = 3 };
+enum GearKind {
+    GEAR_WEAPON = 0, GEAR_ARMOR = 1, GEAR_DECK = 2, GEAR_KINDS = 3,
+    /* Those come in five tiers. What goes in a pocket does not: in its place is
+     * which one it is, and it is always MINT. */
+    GEAR_POCKET = 3,         /* enum PocketGear                             */
+    GEAR_PROTO = 4           /* two of them in one: enum Prototype          */
+};
 
 /* loot_item_id of LOOT_GEAR packs kind, tier 1..5 and condition (0 MINT,
  * 1 FAIR, 2 JUNK). */

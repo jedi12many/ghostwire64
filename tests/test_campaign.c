@@ -792,6 +792,156 @@ static void test_cyber(void)
     CHECK(campaign_ram(&c) == ram, "gone with them");
 }
 
+#ifdef CAM_POCKETS
+#define POCKET(which) PG_GEAR(GEAR_POCKET, which, BJ_COND_MINT)
+#define PROTO(which)  PG_GEAR(GEAR_PROTO, which, BJ_COND_MINT)
+#define VEST(tier)    PG_GEAR(GEAR_ARMOR, tier, BJ_COND_MINT)
+
+/* Somebody with that trade, or any but a Heavy's. */
+static const char *someone(uint8_t heavy, char *name)
+{
+    strcpy(name, "AA");
+    for (;; ++name[1]) {
+        if ((campaign_specialty(name) == SPEC_HEAVY) == heavy) {
+            return name;
+        }
+    }
+}
+
+static uint8_t on_hand(const Campaign *c, uint8_t gear)
+{
+    uint8_t i, n = 0;
+
+    for (i = 0; i < CAM_STASH_MAX; ++i) {
+        n = (uint8_t)(n + (c->stash[i] == gear));
+    }
+    return n;
+}
+
+/* What somebody can carry, and where it goes when they no longer can. */
+static void test_pockets(void)
+{
+    static Campaign a, b;
+    uint8_t buf[CAM_SAVE_MAX], i, t;
+    char name[CAM_NAME_LEN], big[CAM_NAME_LEN];
+    SquadMember *m = &a.squad[0];
+    uint16_t len;
+
+    campaign_new(&a, "ZERO", BJ_SKILL_CARRIER_STAB, DIFF_NORMAL, 9);
+    memset(a.squad, 0, sizeof a.squad);
+    memset(a.stash, 0, sizeof a.stash);
+    CHECK(campaign_hire(&a, someone(0, name), 2) == 0 &&
+          campaign_hire(&a, someone(1, big), 2) == 1, "two to dress");
+    CHECK(campaign_carry(m) == 5 && campaign_carry(&a.squad[1]) == 6,
+          "a Heavy carries one more");
+
+    /* Armor of 5 leaves no room, 4 leaves one, 3 leaves two. */
+    for (t = 1; t <= 5; ++t) {
+        memset(m->pocket, 0, sizeof m->pocket);
+        memset(a.stash, 0, sizeof a.stash);
+        m->armor = VEST(t);
+        a.stash[0] = POCKET(POCKET_MASK);
+        a.stash[1] = POCKET(POCKET_TAP);
+        CHECK(campaign_pocket(&a, 0, 0, 0) == (t < 5 ? POCKET_OK
+                                                     : POCKET_HEAVY),
+              "the first pocket");
+        CHECK(campaign_pocket(&a, 1, 0, 1) == (t < 4 ? POCKET_OK
+                                                     : POCKET_HEAVY),
+              "the second");
+        CHECK(campaign_load_of(m) <= 5, "never over");
+    }
+    a.squad[1].armor = VEST(5);
+    a.stash[0] = POCKET(POCKET_MASK);
+    a.stash[1] = POCKET(POCKET_TAP);
+    CHECK(campaign_pocket(&a, 0, 1, 0) == POCKET_OK &&
+          campaign_pocket(&a, 1, 1, 1) == POCKET_HEAVY,
+          "a Heavy in the best armor has one");
+
+    /* No use in the same thing twice, but a prototype may overlap. */
+    m->armor = VEST(2);
+    m->pocket[0] = POCKET(POCKET_MASK);
+    m->pocket[1] = 0;
+    a.stash[0] = POCKET(POCKET_MASK);
+    a.stash[1] = PROTO(PROTO_HOOD);
+    a.stash[2] = POCKET(POCKET_CHARGE);
+    CHECK(campaign_pocket(&a, 0, 0, 1) == POCKET_TWICE, "one mask will do");
+    CHECK(campaign_pocket(&a, 1, 0, 1) == POCKET_OK &&
+          campaign_can(m) == (CAN_MASK | CAN_VISOR) &&
+          campaign_load_of(m) == 4, "two things, one weight");
+    CHECK(campaign_pocket(&a, 2, 0, 0) == POCKET_OK &&
+          a.stash[2] == POCKET(POCKET_MASK) && campaign_load_of(m) == 5,
+          "a charge weighs 2, and what was there goes back");
+    CHECK(!campaign_equip(&a, 0, 0), "nor does it go on as armor");
+
+    /* Heavier armor pushes things out, last first, and never loses them. */
+    memset(a.stash, 0, sizeof a.stash);
+    m->armor = VEST(3);
+    m->pocket[0] = POCKET(POCKET_VISOR);
+    m->pocket[1] = POCKET(POCKET_TAP);
+    a.stash[0] = VEST(4);
+    CHECK(campaign_equip(&a, 0, 0) && m->pocket[0] == POCKET(POCKET_VISOR) &&
+          !m->pocket[1] && on_hand(&a, POCKET(POCKET_TAP)) == 1 &&
+          on_hand(&a, VEST(3)) == 1, "one of them out");
+    for (i = 0; i < CAM_STASH_MAX; ++i) {
+        a.stash[i] = VEST(5);
+    }
+    CHECK(!campaign_equip(&a, 0, 0) && m->armor == VEST(4) &&
+          m->pocket[0] == POCKET(POCKET_VISOR), "not with a full stash");
+    CHECK(!campaign_unpocket(&a, 0, 0), "nor by hand");
+
+    /* Letting them go leaves it with you, and so does a stay in the clinic. */
+    memset(a.stash, 0, sizeof a.stash);
+    CHECK(campaign_fire(&a, 0) && on_hand(&a, POCKET(POCKET_VISOR)) == 1,
+          "let go, the visor stays");
+
+    /* The one who takes the seat takes it over, as far as they can. */
+    memset(a.stash, 0, sizeof a.stash);
+    a.squad[1].armor = VEST(5);
+    a.squad[1].pocket[0] = PROTO(PROTO_HAWK);
+    a.squad[1].pocket[1] = 0;
+    CHECK(campaign_replace(&a, 1, CAM_CONTACTS, name, 2), "somebody smaller");
+    CHECK(campaign_load_of(&a.squad[1]) <= campaign_carry(&a.squad[1]),
+          "not more than they can carry");
+    CHECK(on_hand(&a, PROTO(PROTO_HAWK)) +
+          (a.squad[1].pocket[0] == PROTO(PROTO_HAWK)) == 1, "nothing lost");
+
+    /* Saves: as they were without any, and a new kind with. */
+    memset(a.stash, 0, sizeof a.stash);
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        memset(a.squad[i].pocket, 0, CAM_POCKETS);
+    }
+    for (i = 0; i < CAM_CONTACTS; ++i) {
+        memset(a.contacts[i].pocket, 0, CAM_POCKETS);
+    }
+    len = campaign_save(&a, buf, sizeof buf);
+    CHECK(len && buf[4] == 8, "the C64 can read it");
+    memset(&b, 0xFF, sizeof b);
+    CHECK(campaign_load(&b, buf, len) == CAM_LOAD_OK &&
+          !b.squad[0].pocket[0] && !b.contacts[0].pocket[1],
+          "and its pockets are empty");
+    a.squad[1].armor = VEST(3);
+    a.squad[1].pocket[1] = PROTO(PROTO_STATIC);
+    a.stash[3] = POCKET(POCKET_CHARGE);
+    t = (uint8_t)len;
+    len = campaign_save(&a, buf, sizeof buf);
+    CHECK(len && buf[4] == 9 && (uint8_t)(len - t) ==
+          CAM_POCKETS * (CAM_SQUAD_MAX + CAM_CONTACTS), "a new save");
+    CHECK(campaign_load(&b, buf, len) == CAM_LOAD_OK &&
+          b.squad[1].pocket[1] == PROTO(PROTO_STATIC) &&
+          b.stash[3] == POCKET(POCKET_CHARGE), "keeps them");
+
+    /* Nobody gets in with more than they can carry, or with a gun there. */
+    a.squad[1].armor = VEST(5);
+    a.squad[1].pocket[0] = POCKET(POCKET_MASK);
+    len = campaign_save(&a, buf, sizeof buf);
+    CHECK(!len || campaign_load(&b, buf, len) != CAM_LOAD_OK, "too heavy");
+    a.squad[1].armor = VEST(1);
+    a.squad[1].pocket[0] = CAM_STARTER_WEAPON;
+    len = campaign_save(&a, buf, sizeof buf);
+    CHECK(!len || campaign_load(&b, buf, len) != CAM_LOAD_OK, "not a gun");
+}
+#endif
+
 int main(void)
 {
     test_new_game();
@@ -806,6 +956,9 @@ int main(void)
     test_saves();
     test_old_saves();
     test_old_story();
+#ifdef CAM_POCKETS
+    test_pockets();
+#endif
     if (failures) {
         printf("%d checks failed\n", failures);
         return 1;

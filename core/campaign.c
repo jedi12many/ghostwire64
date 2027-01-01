@@ -308,6 +308,9 @@ uint8_t campaign_hire(Campaign *c, const char *name, uint8_t level)
             m->hp = campaign_max_hp(level);
             m->weapon = CAM_STARTER_WEAPON;
             m->armor = CAM_STARTER_ARMOR;
+#ifdef CAM_POCKETS
+            memset(m->pocket, 0, CAM_POCKETS);
+#endif
             return i;
         }
     }
@@ -383,6 +386,7 @@ static void forget(Campaign *c, uint8_t i)
 static void remember(Campaign *c, const SquadMember *m, uint8_t away,
                      uint8_t weapon, uint8_t armor)
 {
+    /* Anything left in a pocket goes along: see empty_pockets(). */
     uint8_t n = campaign_contacts(c), i, worst = 0;
     Contact *to;
 
@@ -402,7 +406,29 @@ static void remember(Campaign *c, const SquadMember *m, uint8_t away,
     to->away = away;
     to->weapon = weapon;
     to->armor = armor;
+#ifdef CAM_POCKETS
+    memcpy(to->pocket, m->pocket, CAM_POCKETS);
+#endif
 }
+
+#ifdef CAM_POCKETS
+/* As far as there is room in the stash. */
+static void empty_pockets(Campaign *c, SquadMember *m)
+{
+    uint8_t i;
+
+    for (i = 0; i < CAM_POCKETS; ++i) {
+        if (m->pocket[i] && campaign_stash_add(c, m->pocket[i])) {
+            m->pocket[i] = 0;
+        }
+    }
+}
+
+static uint8_t pocketed(const SquadMember *m)
+{
+    return (uint8_t)((m->pocket[0] != 0) + (m->pocket[1] != 0));
+}
+#endif
 
 uint8_t campaign_call(Campaign *c, uint8_t i)
 {
@@ -418,6 +444,9 @@ uint8_t campaign_call(Campaign *c, uint8_t i)
         c->squad[seat].xp = k->xp;
         c->squad[seat].weapon = k->weapon;
         c->squad[seat].armor = k->armor;
+#ifdef CAM_POCKETS
+        memcpy(c->squad[seat].pocket, k->pocket, CAM_POCKETS);
+#endif
         forget(c, i);
     }
     return seat;
@@ -471,6 +500,9 @@ void campaign_lay_up(Campaign *c, uint8_t seat)
     if (m->armor != CAM_STARTER_ARMOR && campaign_stash_add(c, m->armor)) {
         m->armor = CAM_STARTER_ARMOR;
     }
+#ifdef CAM_POCKETS
+    empty_pockets(c, m);
+#endif
     remember(c, m, CAM_LAID_UP, m->weapon, m->armor);
     memset(m, 0, sizeof *m);
 }
@@ -497,6 +529,9 @@ uint8_t campaign_fire(Campaign *c, uint8_t seat)
     m = &c->squad[seat];
     keep = (uint8_t)((m->weapon != CAM_STARTER_WEAPON) +
                      (m->armor != CAM_STARTER_ARMOR));
+#ifdef CAM_POCKETS
+    keep = (uint8_t)(keep + pocketed(m));
+#endif
     if (keep > stash_room(c)) {
         return 0;
     }
@@ -506,10 +541,22 @@ uint8_t campaign_fire(Campaign *c, uint8_t seat)
     if (m->armor != CAM_STARTER_ARMOR) {
         campaign_stash_add(c, m->armor);
     }
+#ifdef CAM_POCKETS
+    empty_pockets(c, m);
+#endif
     remember(c, m, 0, CAM_STARTER_WEAPON, CAM_STARTER_ARMOR);
     memset(m, 0, sizeof *m);
     return 1;
 }
+
+#ifdef CAM_POCKETS
+/* What somebody of this name could have on them. */
+static uint8_t carries(const char *name)
+{
+    return campaign_specialty(name) == SPEC_HEAVY ? CAM_CARRY_HEAVY
+                                                  : CAM_CARRY;
+}
+#endif
 
 #if !defined(__CC65__) || defined(GW_C64)    /* no room in the tests */
 /* What the rolls and the damage make of it, near enough. */
@@ -526,6 +573,9 @@ uint8_t campaign_replace(Campaign *c, uint8_t seat, uint8_t i,
 {
     uint8_t known = i < campaign_contacts(c), spare[2], n = 0, k, s;
     SquadMember old, in;
+#ifdef CAM_POCKETS
+    uint8_t load;
+#endif
 
     if (seat >= CAM_SQUAD_MAX || !c->squad[seat].level) {
         return 0;
@@ -555,6 +605,18 @@ uint8_t campaign_replace(Campaign *c, uint8_t seat, uint8_t i,
         n = (uint8_t)(n + (spare[k] != CAM_STARTER_WEAPON &&
                            spare[k] != CAM_STARTER_ARMOR));
     }
+#ifdef CAM_POCKETS
+    /* What was in the pockets stays too, as far as the new one can carry it.
+     * What they bring themselves, if anything, goes to the stash. */
+    load = known ? carries(c->contacts[i].name) : carries(name);
+    for (k = 0; k < CAM_POCKETS; ++k) {
+        if (in.pocket[k] && campaign_load_of(&in) > load) {
+            in.pocket[k] = 0;
+            ++n;
+        }
+        n = (uint8_t)(n + (known && c->contacts[i].pocket[k]));
+    }
+#endif
     if (n > stash_room(c)) {
         return 0;
     }
@@ -570,6 +632,16 @@ uint8_t campaign_replace(Campaign *c, uint8_t seat, uint8_t i,
     }
     c->squad[seat].weapon = in.weapon;
     c->squad[seat].armor = in.armor;
+#ifdef CAM_POCKETS
+    empty_pockets(c, &c->squad[seat]);
+    for (k = 0; k < CAM_POCKETS; ++k) {
+        c->squad[seat].pocket[k] = in.pocket[k];
+        if (old.pocket[k] != in.pocket[k]) {
+            campaign_stash_add(c, old.pocket[k]);
+        }
+        old.pocket[k] = 0;
+    }
+#endif
     for (k = 0; k < 2; ++k) {
         if (spare[k] != CAM_STARTER_WEAPON && spare[k] != CAM_STARTER_ARMOR) {
             campaign_stash_add(c, spare[k]);
@@ -590,6 +662,11 @@ static uint8_t valid_gear(uint8_t gear, uint8_t kind)
 
 static uint8_t any_gear(uint8_t gear)
 {
+#ifdef CAM_POCKETS
+    if (campaign_is_pocket(gear)) {
+        return 1;
+    }
+#endif
     return PG_GEAR_KIND(gear) < GEAR_KINDS &&
            valid_gear(gear, PG_GEAR_KIND(gear));
 }
@@ -638,10 +715,136 @@ uint8_t campaign_equip(Campaign *c, uint8_t stash_index, uint8_t seat)
         slot = kind == GEAR_WEAPON ? &c->squad[seat].weapon
                                    : &c->squad[seat].armor;
     }
+#ifdef CAM_POCKETS
+    if (campaign_is_pocket(item)) {
+        return 0;                        /* it takes a pocket: see below */
+    }
+    if (kind == GEAR_ARMOR) {
+        SquadMember as = c->squad[seat];
+        uint8_t i, out = 0;
+
+        as.armor = item;
+        for (i = CAM_POCKETS; i-- > 0 && campaign_load_of(&as) >
+                                         campaign_carry(&as);) {
+            out = (uint8_t)(out + (as.pocket[i] != 0));
+            as.pocket[i] = 0;
+        }
+        if (out > stash_room(c)) {
+            return 0;
+        }
+        for (i = 0; i < CAM_POCKETS; ++i) {
+            if (!as.pocket[i]) {
+                campaign_unpocket(c, seat, i);
+            }
+        }
+    }
+#endif
     c->stash[stash_index] = *slot;
     *slot = item;
     return 1;
 }
+
+#ifdef CAM_POCKETS
+/* --- pockets -------------------------------------------------------------- */
+
+uint8_t campaign_is_pocket(uint8_t gear)
+{
+    uint8_t which = PG_GEAR_TIER(gear);
+
+    return which && !PG_GEAR_COND(gear) &&
+           ((PG_GEAR_KIND(gear) == GEAR_POCKET && which < POCKET_END) ||
+            (PG_GEAR_KIND(gear) == GEAR_PROTO && which < PROTO_END));
+}
+
+uint8_t campaign_gear_can(uint8_t gear)
+{
+    static const uint8_t one[POCKET_END] = {
+        0, CAN_MASK, CAN_VISOR, CAN_JAM, CAN_TAP, CAN_CHARGE
+    };
+    static const uint8_t two[PROTO_END] = {
+        0, CAN_MASK | CAN_VISOR, CAN_MASK | CAN_JAM, CAN_MASK | CAN_TAP,
+        CAN_VISOR | CAN_JAM, CAN_VISOR | CAN_TAP, CAN_JAM | CAN_TAP
+    };
+
+    if (!campaign_is_pocket(gear)) {
+        return 0;
+    }
+    return PG_GEAR_KIND(gear) == GEAR_PROTO ? two[PG_GEAR_TIER(gear)]
+                                            : one[PG_GEAR_TIER(gear)];
+}
+
+uint8_t campaign_weight(uint8_t gear)
+{
+    if (campaign_is_pocket(gear)) {
+        return campaign_gear_can(gear) == CAN_CHARGE ? 2 : 1;
+    }
+    return PG_GEAR_KIND(gear) == GEAR_ARMOR ? PG_GEAR_TIER(gear) : 0;
+}
+
+uint8_t campaign_can(const SquadMember *m)
+{
+    return (uint8_t)(campaign_gear_can(m->pocket[0]) |
+                     campaign_gear_can(m->pocket[1]));
+}
+
+uint8_t campaign_load_of(const SquadMember *m)
+{
+    return (uint8_t)(campaign_weight(m->armor) +
+                     campaign_weight(m->pocket[0]) +
+                     campaign_weight(m->pocket[1]));
+}
+
+uint8_t campaign_carry(const SquadMember *m)
+{
+    return carries(m->name);
+}
+
+uint8_t campaign_pocket_try(const Campaign *c, uint8_t stash_index,
+                            uint8_t seat, uint8_t pocket)
+{
+    SquadMember as;
+    uint8_t can;
+
+    if (stash_index >= CAM_STASH_MAX || pocket >= CAM_POCKETS ||
+        seat >= CAM_SQUAD_MAX || !c->squad[seat].level ||
+        !campaign_is_pocket(c->stash[stash_index])) {
+        return POCKET_NO;
+    }
+    as = c->squad[seat];
+    as.pocket[pocket] = c->stash[stash_index];
+    if (campaign_load_of(&as) > campaign_carry(&as)) {
+        return POCKET_HEAVY;
+    }
+    /* Nothing it does that the other pocket does not. Two charges are two. */
+    can = campaign_gear_can(as.pocket[pocket]);
+    return can != CAN_CHARGE &&
+           !(can & ~campaign_gear_can(as.pocket[!pocket])) ? POCKET_TWICE
+                                                           : POCKET_OK;
+}
+
+uint8_t campaign_pocket(Campaign *c, uint8_t stash_index, uint8_t seat,
+                        uint8_t pocket)
+{
+    uint8_t was, says = campaign_pocket_try(c, stash_index, seat, pocket);
+
+    if (says == POCKET_OK) {
+        was = c->squad[seat].pocket[pocket];
+        c->squad[seat].pocket[pocket] = c->stash[stash_index];
+        c->stash[stash_index] = was;
+    }
+    return says;
+}
+
+uint8_t campaign_unpocket(Campaign *c, uint8_t seat, uint8_t pocket)
+{
+    if (seat >= CAM_SQUAD_MAX || pocket >= CAM_POCKETS ||
+        !campaign_stash_add(c, c->squad[seat].pocket[pocket])) {
+        return 0;
+    }
+    c->squad[seat].pocket[pocket] = 0;
+    return 1;
+}
+#endif
 
 /* --- rig ------------------------------------------------------------------ */
 
@@ -930,8 +1133,14 @@ uint8_t campaign_story_part_won(Campaign *c, uint8_t parts_in_arc)
  * the fields in the order walk() visits them, low byte first. One routine
  * both writes and reads, so the two cannot drift apart.
  */
-#define SAVE_VERSION 8  /* 2 perks 3 backdoor 4 kit 5 driver 6 phone 7 dash
+#define SAVE_PLAIN   8  /* 2 perks 3 backdoor 4 kit 5 driver 6 phone 7 dash
                         * 8 fixers' trust and their stories */
+#ifdef CAM_POCKETS
+#define SAVE_VERSION 9  /* 9 pockets: only if there is something for them, so
+                         * that the C64 reads every other save */
+#else
+#define SAVE_VERSION SAVE_PLAIN
+#endif
 #define SAVE_HEADER  9
 
 static uint8_t *io_at;
@@ -1078,7 +1287,36 @@ static void walk(Campaign *c)
     if (io_version >= 8) {
         io_bytes(c->trust, CAM_BROKERS);
     }
+#ifdef CAM_POCKETS
+    if (io_version >= 9) {
+        for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+            io_bytes(c->squad[i].pocket, CAM_POCKETS);
+        }
+        for (i = 0; i < CAM_CONTACTS; ++i) {
+            io_bytes(c->contacts[i].pocket, CAM_POCKETS);
+        }
+    }
+#endif
 }
+
+#ifdef CAM_POCKETS
+/* Whether there is a piece of pocket gear anywhere. */
+static uint8_t any_pocket(const Campaign *c)
+{
+    uint8_t i, any = 0;
+
+    for (i = 0; i < CAM_STASH_MAX; ++i) {
+        any |= campaign_is_pocket(c->stash[i]);
+    }
+    for (i = 0; i < CAM_SQUAD_MAX; ++i) {
+        any |= pocketed(&c->squad[i]);
+    }
+    for (i = 0; i < CAM_CONTACTS; ++i) {
+        any |= c->contacts[i].pocket[0] | c->contacts[i].pocket[1];
+    }
+    return any;
+}
+#endif
 
 /* CRC-16/CCITT. */
 static uint16_t crc16(const uint8_t *p, uint16_t n)
@@ -1107,7 +1345,11 @@ uint16_t campaign_save(const Campaign *c, uint8_t *buf, uint16_t cap)
         return 0;
     }
     memcpy(&io_campaign, c, sizeof io_campaign);
+#ifdef CAM_POCKETS
+    io_version = any_pocket(c) ? SAVE_VERSION : SAVE_PLAIN;
+#else
     io_version = SAVE_VERSION;
+#endif
     io_loading = 0;
     io_wheel = io_mishap = 0;
     io_at = buf + SAVE_HEADER;
@@ -1120,7 +1362,7 @@ uint16_t campaign_save(const Campaign *c, uint8_t *buf, uint16_t cap)
     buf[1] = 0x57;
     buf[2] = 0x36;
     buf[3] = 0x34;
-    buf[4] = SAVE_VERSION;
+    buf[4] = io_version;
     buf[5] = (uint8_t)(len & 0xFFu);
     buf[6] = (uint8_t)(len >> 8);
     buf[7] = (uint8_t)(crc & 0xFFu);
@@ -1167,6 +1409,14 @@ static uint8_t sane_driver(const Driver *d)
            !(d->hidden & (uint16_t)~DRV_FLAWS) && !(d->traits & d->hidden);
 }
 
+#ifdef CAM_POCKETS
+static uint8_t sane_pockets(const uint8_t *pocket)
+{
+    return (!pocket[0] || campaign_is_pocket(pocket[0])) &&
+           (!pocket[1] || campaign_is_pocket(pocket[1]));
+}
+#endif
+
 /* Reject anything the game could not have produced, so that a bad save can
  * never index outside a table. */
 static uint8_t sane(const Campaign *c)
@@ -1205,6 +1455,12 @@ static uint8_t sane(const Campaign *c)
                          !valid_gear(m->armor, GEAR_ARMOR))) {
             return 0;
         }
+#ifdef CAM_POCKETS
+        if (!sane_pockets(m->pocket) ||
+            (m->level && campaign_load_of(m) > campaign_carry(m))) {
+            return 0;
+        }
+#endif
     }
     for (i = 0; i < CAM_STASH_MAX; ++i) {
         if (c->stash[i] && !any_gear(c->stash[i])) {
@@ -1221,6 +1477,11 @@ static uint8_t sane(const Campaign *c)
                           !valid_gear(k->armor, GEAR_ARMOR)))) {
             return 0;
         }
+#ifdef CAM_POCKETS
+        if (!sane_pockets(k->pocket)) {
+            return 0;
+        }
+#endif
     }
     for (i = 0; i < CAM_DRIVERS; ++i) {
         if (!sane_driver(&c->drivers[i]) ||

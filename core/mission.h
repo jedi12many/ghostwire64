@@ -122,6 +122,13 @@ enum StashState {
 };
 enum HaulKind { HAUL_CASH = 0, HAUL_GEAR, HAUL_ITEM, HAUL_ROM };
 
+/* One a room, and one off a Sys-Op. */
+#ifdef MIS_POD
+#define MIS_HAULS   (MIS_ROOMS + 1)
+#else
+#define MIS_HAULS   MIS_ROOMS
+#endif
+
 /* One thing out of a locker or a safe. */
 typedef struct {
     uint8_t kind;            /* enum HaulKind                               */
@@ -237,7 +244,9 @@ enum MisEventType {
     EV_WARD,             /* every guard has a shield that takes v           */
     EV_BLOCK,            /* foe b's takes v of a hit by seat a (MIS_NONE:
                           * by something else)                              */
-    EV_LIGHTS            /* the lights on the pod come on                   */
+    EV_LIGHTS,           /* the lights on the pod come on                   */
+    EV_CHARGE,           /* seat a throws the charge they brought at the pod */
+    EV_PROTO             /* haul b is off the Sys-Op just beaten            */
 };
 
 enum Ghost { GHOST_YOU = 0, GHOST_OP, GHOST_COUNT };
@@ -347,6 +356,7 @@ typedef struct {
     uint8_t gas_at;      /* the cell in the middle of it                    */
     uint8_t ward;        /* turns the shields have left                     */
     uint8_t lights;      /* and the lights                                  */
+    uint8_t charged;     /* somebody has used a charge on the pod           */
     uint8_t gear_next;   /* what the Architect reaches for, from 0          */
 #endif
 #endif
@@ -362,7 +372,7 @@ typedef struct {
     uint8_t stash_cell;
     Haul stash_loot;     /* what is in it                                   */
     uint8_t hauls;
-    Haul haul[MIS_ROOMS];/* carried out so far, paid when the job ends      */
+    Haul haul[MIS_HAULS];/* carried out so far, paid when the job ends      */
     uint16_t loot_rng;   /* its own dice, so searching changes no fight     */
 
     uint16_t rng;
@@ -463,7 +473,15 @@ enum Dare {
 uint8_t mission_pod_soak(const Mission *m);
 /* And what it would, melted once more. */
 uint8_t mission_pod_next(const Mission *m);
-/* What a shot, or a throw (ORD_FRAG, ORD_EMP), does to them in there. */
+/* A Sys-Op has a prototype on them one time in so many, and so, rarely, does a
+ * safe. */
+#define MIS_PROTO_ODDS  4
+#define MIS_CHARGE_DMG  14   /* a charge, whatever the pod is made of: one  */
+                             /* to a pod, there is only so much door         */
+/* Whether a merc has one, and is near enough to use it. */
+uint8_t mission_charge(const Mission *m, const Campaign *c, uint8_t seat);
+/* What a shot, or a throw (ORD_FRAG, ORD_EMP), does to them in there. With a
+ * charge to throw, that is what a shot is. */
 uint8_t mission_pod_shot(const Mission *m, const Campaign *c, uint8_t seat);
 uint8_t mission_pod_throw(const Mission *m, uint8_t order);
 /* Whether anybody standing has something that would. */
@@ -673,7 +691,7 @@ typedef struct {
     uint8_t prize_kits;          /* trauma kits handed over                 */
     /* out of lockers and safes: kept if the job is won or the crew pulled */
     uint8_t hauls;
-    Haul haul[MIS_ROOMS];
+    Haul haul[MIS_HAULS];
     uint32_t found;              /* cash from them, and from what was sold  */
     /* progress */
     uint8_t xp;          /* to the netrunner and everyone on the crew       */

@@ -260,10 +260,16 @@ void tiles_lay(HubApp *app, const Menu *m)
         }
         break;
     case SCR_MARKET:
-        grid(app, m, L_SHELF, TOP + AT(9, 8), 3, AT(53, 55), A_CATEGORY, A_GO,
-             0);
+        grid(app, m, L_SHELF, TOP + AT(9, 8), AT(4, 3), AT(53, 55), A_CATEGORY,
+             A_GO, 0);
         break;
     case SCR_GEAR:
+#ifdef CAM_POCKETS
+        if (app->kind == GEAR_POCKET) {
+            grid(app, m, L_GEAR, TOP, 3, 49, A_BUY_GEAR, 0, 0);
+            break;
+        }
+#endif
         put(0, L_COND, PANE_X, TOP, WIDE, AT(15, 8));
         grid(app, m, L_GEAR, TOP + AT(17, 8), app->kind == GEAR_DECK ? 3 : 2,
              AT(49, 55), A_BUY_GEAR, 0, 0);
@@ -275,7 +281,11 @@ void tiles_lay(HubApp *app, const Menu *m)
         break;
     case SCR_SELL:
     case SCR_PICK:
+#ifdef CAM_POCKETS
+        grid(app, m, L_SPARE, TOP, 4, 38, A_SELL, A_EQUIP, A_UNPOCKET);
+#else
         grid(app, m, L_SPARE, TOP, 4, AT(38, 39), A_SELL, A_EQUIP, 0);
+#endif
         break;
     case SCR_REPAIR:
         grid(app, m, L_SPARE, TOP + AT(9, 8), 4, AT(34, 39), A_REPAIR, 0, 0);
@@ -361,7 +371,8 @@ void tiles_lay(HubApp *app, const Menu *m)
     case SCR_MERC:
         for (i = next_of(m, 0, A_SWAP, 0, 0), j = 0; i >= 0;
              i = next_of(m, i, A_SWAP, 0, 0), ++j) {
-            put(i, L_WORN, AT_X(j, 2, 105), WORN_Y, 103, WORN_H);
+            put(i, L_WORN, AT(PANE_X + j * 52, AT_X(j, 2, 105)), WORN_Y,
+                AT(51, 103), WORN_H);
         }
         break;
     case SCR_RUNNER:
@@ -711,6 +722,56 @@ static void draw_deck(int x, int y, int tier, int s, int a, int b)
     }
 }
 
+#ifdef CAM_POCKETS
+/* What goes in a pocket, from the 14th column to the 34th: a CAN_* bit. */
+static void draw_can(int x, int y, uint8_t can, int s, int a, int b)
+{
+    switch (can) {
+    case CAN_MASK:                           /* a snout and two filters */
+        G(17, 1, 14, 9, a); G(19, 3, 4, 3, C_CYAN); G(25, 3, 4, 3, C_CYAN);
+        G(20, 9, 8, 5, b); G(22, 10, 4, 3, C_BLACK);
+        G(14, 9, 5, 5, C_ORANGE); G(29, 9, 5, 5, C_ORANGE);
+        break;
+    case CAN_VISOR:                          /* one dark band */
+        G(14, 4, 20, 2, b); G(14, 6, 20, 5, a); G(16, 6, 16, 4, C_BLACK);
+        G(18, 7, 5, 1, C_YELLOW); G(17, 11, 5, 1, a); G(26, 11, 5, 1, a);
+        break;
+    case CAN_JAM:                            /* a patch and its aerial */
+        G(16, 6, 16, 9, a); G(18, 8, 8, 5, C_BLACK); G(28, 1, 1, 5, b);
+        G(26, 0, 5, 1, C_LGREEN); G(25, 2, 1, 1, C_LGREEN);
+        G(31, 2, 1, 1, C_LGREEN); G(19, 10, 2, 1, C_LGREEN);
+        G(21, 9, 2, 1, C_LGREEN); G(23, 11, 2, 1, C_LGREEN);
+        G(28, 9, 2, 2, C_LRED);
+        break;
+    case CAN_TAP:                            /* a round with a coil on it */
+        G(14, 6, 11, 5, a); G(25, 7, 5, 3, b); G(30, 8, 4, 1, C_WHITE);
+        G(16, 5, 2, 7, C_LBLUE); G(20, 5, 2, 7, C_LBLUE);
+        G(27, 3, 1, 3, C_LBLUE); G(27, 11, 1, 3, C_LBLUE);
+        break;
+    default:                                 /* three sticks and a timer */
+        G(15, 3, 18, 3, C_RED); G(15, 7, 18, 3, C_RED);
+        G(15, 11, 18, 3, C_RED); G(20, 2, 8, 13, a); G(22, 5, 4, 3, C_BLACK);
+        G(23, 6, 2, 1, C_LRED); G(22, 10, 4, 1, b);
+        break;
+    }
+}
+
+/* A prototype is two of them, side by side and wired together. */
+static void draw_pocket(int x, int y, uint8_t gear, int s, int a, int b)
+{
+    uint8_t can = campaign_gear_can(gear), first = (uint8_t)(can & -can);
+
+    if (can == first) {
+        draw_can(x, y, can, s, a, b);
+        return;
+    }
+    draw_can(x - 12 * s, y, first, s, a, b);
+    draw_can(x + 12 * s, y, (uint8_t)(can & ~first), s, a, b);
+    G(22, 8, 4, 1, C_PURPLE);
+    G(4, 15, 40, 1, C_PURPLE);
+}
+#endif
+
 static void draw_gear(int x, int y, uint8_t gear, int s, int on)
 {
     static const uint8_t vest[5] = {
@@ -719,6 +780,12 @@ static void draw_gear(int x, int y, uint8_t gear, int s, int on)
     int t = PG_GEAR_TIER(gear);
     int a = on ? C_LGREY : C_MGREY, b = on ? C_WHITE : C_LGREY;
 
+#ifdef CAM_POCKETS
+    if (campaign_is_pocket(gear)) {
+        draw_pocket(x, y, gear, s, a, b);
+        return;
+    }
+#endif
     switch (PG_GEAR_KIND(gear)) {
     case GEAR_WEAPON: draw_gun(x, y, t, s, a, b); break;
     case GEAR_ARMOR:  draw_vest(x, y, t, s, vest[(t + 4) % 5], b); break;
@@ -805,7 +872,11 @@ static const char *word_for(const HubApp *app, const Row *r)
     case A_ROLL:       return "ROLL OUT";
     case A_DECK:       return "DECK";
     case A_TRACK:      return r->text;
+#ifdef CAM_POCKETS
+    case A_CATEGORY:   return r->arg == GEAR_POCKET ? "POCKETS" : "GUNS";
+#else
     case A_CATEGORY:   return "GUNS";
+#endif
     default:
         snprintf(days, sizeof days, "BACK");
         return days;
@@ -1100,16 +1171,25 @@ static void draw_place(const HubApp *app, const Row *r, const Tile *t, int on)
 
 static void draw_shelf(const HubApp *app, const Row *r, const Tile *t, int on)
 {
+#ifdef CAM_POCKETS
+    static const char *const word[] = { "GUNS", "ARMOR", "DECKS", "POCKETS" };
+#else
     static const char *const word[] = { "GUNS", "ARMOR", "DECKS" };
+#endif
     int x = t->x + AT((t->w - 48) / 2, 8);
     int y = t->y + AT(12, 8), i;
 
     back_of(t, on, C_DGREY);
     gfx_rect(t->x + 3, t->y + AT(34, 27), t->w - 6, 2, on ? C_LBLUE : C_DGREY);
     if (r->act == A_CATEGORY) {
+#ifdef CAM_POCKETS
+        draw_gear(x, y, PG_GEAR(r->arg, r->arg == GEAR_POCKET ? POCKET_MASK : 3,
+                                BJ_COND_MINT), 1, on);
+#else
         draw_gear(x, y, PG_GEAR(r->arg, 3, BJ_COND_MINT), 1, on);
+#endif
         middle(t->x + 2, t->y + 42, t->w - 4, on ? C_WHITE : C_CYAN,
-               word[r->arg % 3]);
+               word[r->arg % (sizeof word / sizeof word[0])]);
         return;
     }
     for (i = 0; i < 2; ++i) {
@@ -1128,8 +1208,8 @@ static void draw_shelf(const HubApp *app, const Row *r, const Tile *t, int on)
         middle(t->x + 2, t->y + 42, t->w - 4, on ? C_WHITE : C_CYAN, buf);
     } else {
         middle(t->x + 2, t->y + 42, t->w - 4, on ? C_WHITE : C_CYAN,
-               r->arg == SCR_KIT ? AT("SPECIALIST KIT", "SPECIAL KIT")
-                                 : "BOMBS + TOOLS");
+               r->arg == SCR_KIT ? "SPECIAL KIT"
+                                 : AT("BOMBS+TOOLS", "BOMBS + TOOLS"));
     }
 }
 
@@ -1164,7 +1244,7 @@ static uint8_t rig(const HubApp *app, const Row *r)
 static void draw_ware(const HubApp *app, const Row *r, const Tile *t, int on)
 {
     int free = r->act == A_RIG, in = free && r->arg == app->loaner;
-    uint8_t gear = free ? rig(app, r) : PG_GEAR(app->kind, r->arg, app->cond);
+    uint8_t gear = free ? rig(app, r) : ware_of(app, r);
     uint32_t cost = hub_gear_price(gear);
     int big = t->w >= 98, can = app->c.nuyen >= cost;
     char buf[12];
@@ -1175,6 +1255,17 @@ static void draw_ware(const HubApp *app, const Row *r, const Tile *t, int on)
 #endif
     draw_gear(t->x + AT((t->w - (big ? 96 : 48)) / 2, 8),
               t->y + (big ? AT(3, 8) : AT(12, 16)), gear, big ? 2 : 1, on);
+#ifdef CAM_POCKETS
+    if (campaign_is_pocket(gear)) {
+        char why[INFO_COLS + 1];
+
+        middle(t->x + 2, t->y + 29, t->w - 4, on ? C_WHITE : C_CYAN,
+               hub_gear_name(gear));
+        if (fits_job(&app->c, r, why, sizeof why)) {
+            ui_icon(t->x + 3, t->y + 3, IC_STAR, 1, C_YELLOW);
+        }
+    } else
+#endif
     ui_tiny(t->x + AT(5, 8), t->y + 40, on ? C_WHITE : C_LGREY, "T%u",
             PG_GEAR_TIER(gear));
     if (free) {
@@ -1201,6 +1292,30 @@ static void draw_spare(const HubApp *app, const Row *r, const Tile *t, int on)
     int where = r->arg >> 4;
 
     back_of(t, on, C_DGREY);
+#ifdef CAM_POCKETS
+    if (r->act == A_UNPOCKET) {
+        ui_icon(t->x + (t->w - 16) / 2, t->y + 4, IC_CROSS, 2,
+                on ? C_WHITE : C_LGREY);
+        middle(t->x + 2, t->y + 29, t->w - 4, C_LGREY, "TAKE OUT");
+        return;
+    }
+    if (campaign_is_pocket(gear)) {
+        int fits = r->act == A_SELL ||
+                   !campaign_pocket_try(c, r->arg, app->seat, app->pocket);
+
+        draw_gear(t->x + 1, t->y + 2, gear, 1, on);
+        middle(t->x + 2, t->y + 20, t->w - 4, on ? C_WHITE : C_LGREY,
+               hub_pocket_brief(gear));
+        if (r->act == A_SELL) {
+            price(t->x + 2, t->y + 29, t->w - 4, C_YELLOW,
+                  hub_sell_price(gear));
+        } else {
+            middle(t->x + 2, t->y + 29, t->w - 4, fits ? C_LGREEN : C_ORANGE,
+                   fits ? "FITS" : "WON'T FIT");
+        }
+        return;
+    }
+#endif
     draw_gear(t->x + AT(1, 0), t->y + AT(2, 0), gear, 1, on);
     ui_tiny(t->x + 4, t->y + AT(19, 17), on ? C_WHITE : C_LGREY, "T%u",
             PG_GEAR_TIER(gear));
@@ -1444,6 +1559,9 @@ static void draw_member(const HubApp *app, const Row *r, const Tile *t, int on)
 {
     const SquadMember *s;
     int x = t->x + AT(5, 8), y = t->y, max;
+#ifdef CAM_POCKETS
+    int i;
+#endif
     Who w;
 
     back_of(t, on, C_DGREY);
@@ -1479,8 +1597,28 @@ static void draw_member(const HubApp *app, const Row *r, const Tile *t, int on)
     ui_pips(x + AT(11, 9), y + AT(67, 73), PG_GEAR_TIER(s->weapon), 5,
             AT(6, 5), C_WHITE);
     ui_icon(x, y + AT(76, 80), IC_ARMOR, 1, cond_color(s->armor));
+#ifdef CAM_POCKETS                           /* armor, gear, and room for more */
+    i = campaign_carry(s);
+    ui_pips(x + 11, y + 77, campaign_load_of(s), i, i > 5 ? 5 : 6, C_YELLOW);
+    i = i > 5 ? 5 : 6;
+    ui_pips(x + 11, y + 77, PG_GEAR_TIER(s->armor), PG_GEAR_TIER(s->armor), i,
+            C_WHITE);
+#else
     ui_pips(x + AT(11, 9), y + AT(77, 81), PG_GEAR_TIER(s->armor), 5, AT(6, 5),
             C_WHITE);
+#endif
+}
+
+/* What a pick on somebody's page is about: the deck, or what they have on. */
+static uint8_t worn(const HubApp *app, const Row *r)
+{
+    const SquadMember *s = &app->c.squad[app->seat];
+
+    return r->act == A_DECK ? app->c.deck.gear
+#ifdef CAM_POCKETS
+         : r->arg >= GEAR_POCKET ? s->pocket[r->arg - GEAR_POCKET]
+#endif
+         : r->arg == GEAR_WEAPON ? s->weapon : s->armor;
 }
 
 /* What somebody has in hand. */
@@ -1497,9 +1635,33 @@ static void draw_worn(const HubApp *app, const Row *r, const Tile *t, int on)
         ui_tiny(t->x + 52, t->y + AT(21, 25), C_LGREY, "ATTACK");
         return;
     }
-    gear = r->act == A_DECK ? c->deck.gear
-         : r->arg == GEAR_WEAPON ? c->squad[app->seat].weapon
-                                 : c->squad[app->seat].armor;
+    gear = worn(app, r);
+#ifdef CAM_POCKETS
+    if (r->act == A_SWAP) {                  /* four to a row */
+        const SquadMember *s = &c->squad[app->seat];
+
+        if (gear) {
+            draw_gear(t->x + 1, t->y + 3, gear, 1, on);
+        }
+        if (r->arg >= GEAR_POCKET) {
+            int room = campaign_load_of(s) < campaign_carry(s);
+
+            if (!gear) {
+                hud_box(t->x + 17, t->y + 4, 17, 14, room ? C_LGREY : C_DGREY);
+            }
+            middle(t->x + 2, t->y + 22, t->w - 4,
+                   on ? C_WHITE : gear ? C_YELLOW : room ? C_LGREY : C_MGREY,
+                   gear ? hub_pocket_brief(gear) : room ? "EMPTY" : "NO ROOM");
+            return;
+        }
+        ui_tiny(t->x + 7, t->y + 22, on ? C_WHITE : C_LGREY, "T%u",
+                PG_GEAR_TIER(gear));
+        ui_tiny(t->x + 24, t->y + 22,
+                PG_GEAR_COND(gear) ? cond_color(gear) : C_LGREEN, "%s",
+                cond_name[PG_GEAR_COND(gear)]);
+        return;
+    }
+#endif
     draw_gear(t->x + AT(2, 0), t->y + AT(7, 8), gear, 1, on);
     ui_para(t->x + AT(52, 48), t->y + AT(5, 9), t->w - 54, LINE, t->y + AT(12, 17),
             on ? C_WHITE : C_LGREY, hub_gear_name(gear));
@@ -2268,6 +2430,17 @@ static void card_gear(const HubApp *app, uint8_t gear, uint8_t now, int shop)
             say_card(y + GAP, spare ? C_LGREEN : C_LGREY,
                      spare ? buf : "NOTHING IN THE STASH TO SWAP IT FOR.");
         } else {
+#ifdef CAM_POCKETS
+            SquadMember s = c->squad[app->seat];
+
+            s.armor = gear;
+            if (kind == GEAR_ARMOR &&
+                campaign_load_of(&s) > campaign_carry(&s)) {
+                say_card(y + GAP, C_ORANGE, "TOO HEAVY FOR ALL THAT IS IN "
+                         "THEIR POCKETS");
+                return;
+            }
+#endif
             say_card(y + GAP, C_LGREY, "WHAT IS IN USE GOES TO THE STASH.");
         }
         return;
@@ -2296,6 +2469,86 @@ static void card_gear(const HubApp *app, uint8_t gear, uint8_t now, int shop)
         y += LINE;
     }
 }
+
+#ifdef CAM_POCKETS
+/* Something for a pocket: what it does, and who could carry it. */
+static void card_pocket(const HubApp *app, const Row *r, uint8_t gear)
+{
+    const Campaign *c = &app->c;
+    const SquadMember *s = &c->squad[app->seat];
+    int y = CARD_Y + 4, i, spare = 0;
+    uint8_t can = campaign_gear_can(gear);
+
+    for (i = 0; i < CAM_STASH_MAX; ++i) {
+        spare += gear ? c->stash[i] == gear : campaign_is_pocket(c->stash[i]);
+    }
+    if (!gear) {                             /* an empty pocket */
+        int left = campaign_carry(s) - campaign_load_of(s);
+        char buf[COLS + 1];
+
+        y = card_name(y, C_YELLOW, left ? "EMPTY POCKET" : "NO ROOM");
+        ui_rule(y);
+        snprintf(buf, sizeof buf, "THEY CARRY %u OF %u. ARMOR WEIGHS %u.",
+                 campaign_load_of(s), campaign_carry(s),
+                 campaign_weight(s->armor));
+        y = say_card(y + 4, C_WHITE, buf) + GAP;
+        if (!left) {
+            say_card(y, C_LGREY, "LIGHTER ARMOR MAKES ROOM FOR A MASK, A VISOR "
+                     "AND THE LIKE.");
+        } else {
+            snprintf(buf, sizeof buf, "%d IN THE STASH.", spare);
+            say_card(y, spare ? C_LGREEN : C_LGREY, spare ? buf
+                     : "NONE IN THE STASH. THE SHADOW-MARKET HAS POCKET GEAR.");
+        }
+        return;
+    }
+    y = card_name(y, C_YELLOW, hub_gear_name(gear));
+    ui_tiny(IN_X, y, C_WHITE, "WEIGHS %u", campaign_weight(gear));
+    if (PG_GEAR_KIND(gear) == GEAR_PROTO) {
+        ui_tiny(IN_X + 42, y, C_CYAN, "PROTOTYPE");
+    }
+    y += 8;
+    ui_rule(y);
+    y += 4;
+    for (i = 0; i < 5; ++i) {
+        if (can & (1u << i)) {
+            y = say_card(y, C_WHITE, hub_pocket_what((uint8_t)i, 0));
+            y = say_card(y, C_LGREEN, hub_pocket_what((uint8_t)i, 1));
+        }
+    }
+    y += GAP;
+    if (r->act == A_EQUIP) {
+        uint8_t says = campaign_pocket_try(c, r->arg, app->seat, app->pocket);
+
+        if (says == POCKET_HEAVY) {
+            say_card(y, C_ORANGE, "TOO HEAVY FOR THEM");
+        } else if (says == POCKET_TWICE) {
+            say_card(y, C_ORANGE, "THEY HAVE ONE");
+        }
+        return;
+    }
+    if (r->act != A_BUY_GEAR) {
+        return;
+    }
+    if (spare) {
+        ui_tiny(IN_X, y, C_LGREEN, "%d IN THE STASH", spare);
+        y += LINE;
+    }
+    for (i = 0; i < CAM_SQUAD_MAX && y <= CARD_END; ++i) {
+        s = &c->squad[i];
+        if (!s->level) {
+            continue;
+        }
+        can = campaign_can(s) & campaign_gear_can(gear);
+        spare = campaign_load_of(s) + campaign_weight(gear) <=
+                campaign_carry(s) && !(s->pocket[0] && s->pocket[1]);
+        ui_tiny(IN_X, y, C_WHITE, "%s", s->name);
+        ui_tiny(IN_X + 50, y, can || spare ? C_LGREEN : C_LGREY, "%s",
+                can ? "HAS ONE" : spare ? "HAS ROOM" : "NO ROOM");
+        y += LINE;
+    }
+}
+#endif
 
 /* A job: what it is, how hard, and what is in it for you. */
 static void card_job(const HubApp *app, const Offer *o)
@@ -2485,6 +2738,25 @@ static void draw_card(const HubApp *app, const Menu *m, const Row *r)
         card_job(app, &o);
         return;
     }
+#ifdef CAM_POCKETS
+    if (r->act == A_BUY_GEAR && campaign_is_pocket(r->arg)) {
+        card_pocket(app, r, r->arg);
+        return;
+    }
+    if (r->act == A_SWAP && r->arg >= GEAR_POCKET) {
+        card_pocket(app, r, worn(app, r));
+        return;
+    }
+    if ((r->act == A_SELL || r->act == A_EQUIP) &&
+        campaign_is_pocket(c->stash[r->arg])) {
+        card_pocket(app, r, c->stash[r->arg]);
+        return;
+    }
+    if (r->act == A_UNPOCKET) {
+        card_pocket(app, r, c->squad[app->seat].pocket[app->pocket]);
+        return;
+    }
+#endif
     if (r->act == A_BUY_GEAR) {
         card_gear(app, PG_GEAR(app->kind, r->arg, app->cond),
                   app->kind == GEAR_DECK ? c->deck.gear : 0, 1);
@@ -2503,9 +2775,7 @@ static void draw_card(const HubApp *app, const Menu *m, const Row *r)
         return;
     }
     if (r->act == A_DECK || r->act == A_SWAP) {
-        card_gear(app, r->act == A_DECK ? c->deck.gear
-                  : r->arg == GEAR_WEAPON ? c->squad[app->seat].weapon
-                                          : c->squad[app->seat].armor, 0, 0);
+        card_gear(app, worn(app, r), 0, 0);
         return;
     }
     if (app->screen == SCR_INTEL) {

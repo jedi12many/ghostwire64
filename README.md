@@ -184,7 +184,7 @@ whoever has the trade, and is gone after the job.
 | :--- | :--- | :--- |
 | Breacher | +3 damage to turrets, +1 armor pierce, gets through [a Sys-Op's pod](#the-pod) | `AP ROUNDS`: +3 more of each |
 | Techie | +3 damage to machines | `SHOCK ROUNDS`: their hits drop a machine for a turn, bosses excepted |
-| Heavy | A hit on a guard spills 3 onto a second | `FRAG PACK`: two frags of their own |
+| Heavy | A hit on a guard spills 3 onto a second; [carries 6](#what-they-carry), not 5 | `FRAG PACK`: two frags of their own |
 | Medic | Runs to one downed merc and gets them back up, at half | `TRAUMA KIT`: a second time |
 | Face | Halves damage to a story captive; +20% pay on VIP extractions | `ARMOR CLOAK`: 3 armor for the captive |
 
@@ -207,6 +207,36 @@ up** page shows what just came in.
 | Arm Blades | 9 damage, through any armor, to whoever attacks them hand to hand |
 | Nano Blood | Back to full HP between rooms, not just a quarter more |
 | Relay Port | +3 MU for your deck while they are on the crew |
+
+### What they carry
+
+A merc carries 5, and a Heavy 6. Armor weighs its own number, weapons weigh
+nothing, and what is left is for two pockets. So armor 5 leaves no room, armor 4
+leaves room for one piece, and 3 or less for two. The pips by the vest on the crew
+page show it: white is armor, yellow is what is in the pockets, grey is room.
+
+The Shadow-Market sells pocket gear, which always works like new:
+
+| Piece | Weighs | On any job | Against a Sys-Op | Price |
+| :--- | :--- | :--- | :--- | :--- |
+| Rebreather | 1 | Half damage from blasts | Gas does nothing | 800 |
+| Smoked visor | 1 | +5% aim | The lights do nothing, and nor do Aether's strobes | 1,300 |
+| Jammer patch | 1 | Machines hit them 10% less often | Drones hit them 30% less often | 1,400 |
+| Shield tap | 1 | +1 armor pierce | Their shots ignore shields | 1,500 |
+| Breach charge | 2 | | 14 through any pod, from 5 spaces with a clear throw. Used up, and a pod takes only one | 900 |
+
+**Prototypes** do the work of two of the first four and weigh 1. Nobody sells
+them. One Sys-Op in four has one on them when they are beaten, and now and then
+there is one in a safe on a job of SEC 4 and up. You get one you do not have yet
+while there is one: Blackout Hood (mask and visor), Deadzone Mask (mask and
+jammer), Iron Lung (mask and tap), Null Visor (visor and jammer), Hawk Lens (visor
+and tap) and Static Lance (jammer and tap).
+
+Heavier armor pushes out what no longer fits, into the stash. The same goes for
+whoever takes over a seat. With two marks of data, the market stars what suits the
+Sys-Op on your job. A crew on auto uses a charge at the first chance; with the crew
+in hand, shoot at the pod. None of this is on the C64 yet, and a save with pocket
+gear in it does not load there.
 
 ### The fight
 
@@ -325,6 +355,7 @@ pod soaks 15 and the security level of every hit, which is all of a plain round,
 a frag or an EMP. The number is under it.
 
 * A Breacher's gun gets through 13 of that, and with AP rounds 19.
+* A [breach charge](#what-they-carry) does 14, whatever the pod soaks.
 * Melt it once and EMPs and frags start to tell. Melt it twice and every gun does.
 * Left to themselves the crew deal with the guards first and then turn on the
   pod. With the crew in hand you can shoot it whenever somebody sees it.
@@ -333,12 +364,14 @@ a frag or an EMP. The number is under it.
 
 #### What they have in the room
 
-Each Sys-Op has a defense of their own. Setting it off is their whole turn. The first comes from the end of the second turn on, and the next at least
-six turns later; the Architect starts at once and needs only two.
+Each Sys-Op has a defense of their own. Setting it off is their whole turn. The
+first comes from the end of the second turn on, and the next at least six turns
+later; the Architect starts at once and needs only two. There is
+[gear](#what-they-carry) against each of them.
 
 | Sys-Op | What it does | Your answer |
 | :--- | :--- | :--- |
-| Auditor | **Gas**, over as many of the crew as it can reach. It starts small, has spread a turn later and is gone after three. Whoever is in it when a turn ends loses 2 HP and a third of the security level, whatever they wear. The guards have masks. | Walk out of it, which they do by themselves on auto, or `VENT` it |
+| Auditor | **Gas**, over as many of the crew as it can reach. It starts small, has spread a turn later and is gone after three. Whoever is in it when a turn ends loses 2 HP and a third of the security level, whatever their armor. The guards have masks. | Walk out of it, which they do by themselves on auto, or `VENT` it |
 | Hive | **Drones**, two at a time and up to three times, in place of more guards. They fly over anything but a wall, so cover is no help. | Shoot them, or an EMP each, or `CRASH` them all at once |
 | Bulwark | **Shields**, round every guard for three turns. Each takes 4 HP and the security level of whatever hits it. | Shoot through them, short them out with an EMP or a battery going up, or `BREAK` them all |
 | Strobe | **Lights**, on the pod, for three turns. Whoever of the crew can see it has 20% off their aim, and the guards hit them 10% more often. Crates are no help. | Get a wall in between, or `DIM` them |
@@ -359,9 +392,10 @@ whenever there is an attack it could make. Pick one, or PASS, and it runs on. Or
 go to a guard and upload a hack: that is its turn. Choose an attack before the
 turn comes round and it goes ahead without stopping.
 
-The C64 has the same ghosts, but not the pod or what they have in the room yet: there a ghost still does one
-thing in the world and one in the net, and only ghosts hurt ghosts. Yours is cyan, the
-Sys-Op is purple, and whoever is snared turns yellow.
+The C64 has the same ghosts, but not the pod or what they have in the room yet:
+there a ghost still does one thing in the world and one in the net, and only ghosts
+hurt ghosts. Yours is cyan, the Sys-Op is purple, and whoever is snared turns
+yellow.
 
 ### The Sys-Op fight
 
@@ -599,7 +633,7 @@ nothing and a search that missed read the same.
 | Found | Opened by | What it holds |
 | :--- | :--- | :--- |
 | Locker (about two in three) | The best Locks standing, d20 + Locks, needing 11. One try | Cash, a fair gun or vest, or a grenade, kit or battery |
-| Safe | You: **Crack the safe**, 6 MU (3 if the site is mapped), at your quick-hack odds. One try; a miss leaves more trace | More cash, mint gear, software, and now and then, past the first room, gear a tier above the job |
+| Safe | You: **Crack the safe**, 6 MU (3 if the site is mapped), at your quick-hack odds. One try; a miss leaves more trace | More cash, mint gear, software, and now and then, past the first room, gear a tier above the job, or [a prototype](#what-they-carry) |
 
 What comes out is yours when the job is won, or if you pull the crew out. If
 they all go down, it goes down with them. A job hides the same things in the
@@ -715,6 +749,7 @@ The design documents do not cover these, so they are stand-ins:
 | Driver perks and flaws | The two tables under The driver |
 | Selling gear | Half price; handout kit is worth nothing |
 | Cyberware | The table under Cyberware; the numbers are in `core/mission.c` and `core/campaign.h` |
+| Pocket gear | Weights in `core/campaign.c`, prices in `core/hub.c`, what each does in `core/mission.c`. `test_mission --balance 9 SEC 2` (3 for Cyberpsychosis) prints jobs won with each |
 | Recruit and driver levels | 1 or 2, then one or two below the netrunner from level 4 |
 | Districts | The second after Dead Man's Tape, the third after Vex's story, the fourth after Zera's |
 | Fixer cut on story jobs | The broker's usual cut |

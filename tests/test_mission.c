@@ -88,6 +88,8 @@ static BitJumperResult play(const BitJumperConfig *cfg)
 
 /* --- crews ---------------------------------------------------------------- */
 
+#define POCKET(which) PG_GEAR(GEAR_POCKET, which, BJ_COND_MINT)
+
 /* A crew of this level and gear tier, the van kitted to suit. */
 static void crew(Campaign *c, uint8_t level, uint8_t tier, uint8_t kit,
                  uint16_t seed)
@@ -1750,6 +1752,214 @@ static void sit(Mission *m, Campaign *c)
     mission_close_turn(m, c);
 }
 
+/* What is in their pockets, each against somebody who has nothing. */
+static void test_pockets(void)
+{
+    static Campaign c, d;
+    static Mission m, k, w;
+    uint8_t i, pct[2], lit[2], dmg[2], who;
+    int n, hits[2], lost[2];
+
+    haunted(&m, &c);
+    memset(m.ground, 0, sizeof m.ground);
+    memset(m.foe, 0, sizeof m.foe);
+    memset(m.cyber, 0, sizeof m.cyber);
+    m.turret_hp = m.hearts = m.kit = 0;
+    m.foe[0].hp = m.foe[0].max_hp = 200;
+    m.foe[0].archetype = PG_SWARM;
+    m.foe[0].armor = 6;
+    m.foe[0].atk = 3;
+    m.foe[0].dmg = 5;
+    m.foe[0].is_tech = 1;
+    m.foe[0].frozen = 200;
+    m.at[MIS_BODY_FOE] = FIELD_CELL(6, 1);
+    m.signal[GHOST_OP] = m.signal_max[GHOST_OP] = 200;
+    m.signal[GHOST_YOU] = m.signal_max[GHOST_YOU] = 200;
+    m.op_wait = m.gear_wait = 200;
+    m.held[GHOST_OP] = 200;
+    for (i = 0; i < 4; ++i) {
+        m.at[i] = FIELD_CELL(2, i);
+        memcpy(&c.squad[i], &c.squad[0], sizeof c.squad[i]);
+        c.squad[i].level = 1;
+        c.squad[i].weapon = PG_GEAR(GEAR_WEAPON, 2, BJ_COND_MINT);
+        c.squad[i].armor = PG_GEAR(GEAR_ARMOR, 2, BJ_COND_MINT);
+    }
+    k = m;
+    d = c;
+
+    /* A mask: gas is air, and a blast is half of one. */
+    c.squad[0].pocket[1] = POCKET(POCKET_MASK);
+    m.sysop = 1 + DS_AUDITOR;
+    m.gas = MIS_GAS_TURNS;
+    m.gas_at = FIELD_CELL(2, 0);
+    CHECK(mission_gassed(&m, m.at[0]) == 1 && mission_gassed(&m, m.at[1]) == 1);
+    sit(&m, &c);
+    CHECK(c.squad[0].hp == d.squad[0].hp);
+    CHECK(c.squad[1].hp == d.squad[1].hp - mission_gas_dmg(&k));
+    m = k;
+    m.at[0] = FIELD_CELL(4, 0);
+    m.at[1] = FIELD_CELL(4, 2);
+    c.items[ITEM_FRAG] = 1;
+    mission_open_turn(&m, &c, DO_WATCH);
+    CHECK(mission_order(&m, &c, 3, ORD_FRAG, FIELD_CELL(4, 1)));
+    for (i = 0, lost[0] = lost[1] = 0; i < m.events; ++i) {
+        if (m.event[i].type == EV_BLAST && m.event[i].a < 2) {
+            lost[m.event[i].a] = m.event[i].v;
+        }
+    }
+    CHECK(lost[1] && lost[0] == (lost[1] + 1) / 2);
+
+    /* A visor: a better aim, and the lights take nothing off it. */
+    c = d;
+    c.squad[0].pocket[0] = POCKET(POCKET_VISOR);
+    m = k;
+    m.foe[0].frozen = 0;                     /* or they never miss */
+    for (i = 0; i < 2; ++i) {
+        m.at[i] = FIELD_CELL(2, 1);
+        pct[i] = mission_shot(&m, &c, i, 0, &dmg[i]);
+    }
+    CHECK(pct[1] < 90 && pct[0] == pct[1] + 5 && dmg[0] == dmg[1]);
+    m.sysop = 1 + DS_STROBE;
+    m.lights = 3;
+    CHECK(mission_lit(&m, m.at[0]));
+    for (i = 0; i < 2; ++i) {
+        lit[i] = mission_shot(&m, &c, i, 0, &dmg[i]);
+    }
+    CHECK(lit[0] == pct[0] && lit[1] == pct[1] - MIS_LIGHT_AIM);
+
+    /* A tap: one more through armor, and nothing stays on a shield. */
+    c = d;
+    c.squad[0].pocket[0] = POCKET(POCKET_TAP);
+    m = k;
+    for (i = 0; i < 2; ++i) {
+        m.at[i] = FIELD_CELL(2, 1);
+        mission_shot(&m, &c, i, 0, &dmg[i]);
+    }
+    CHECK(dmg[0] == dmg[1] + 1);
+    for (who = 0; who < 2; ++who) {
+        for (n = hits[who] = 0; n < 50; ++n) {
+            m = k;
+            m.rng = (uint16_t)(n * 977 + 1);
+            m.ward = 3;
+            m.foe[0].shield = 30;
+            mission_open_turn(&m, &c, DO_WATCH);
+            CHECK(mission_order(&m, &c, who, ORD_SHOOT, 0));
+            CHECK(who ? m.foe[0].hp == 200 : m.foe[0].shield == 30);
+            hits[who] += m.foe[0].hp < 200;
+        }
+    }
+    CHECK(hits[0] && !hits[1]);
+
+    /* A jammer: a drone hits them much less, and another machine a bit. */
+    c = d;
+    for (w = k, i = 0; i < 2; ++i) {
+        w.foe[0].archetype = i ? PG_SWARM : k.foe[0].archetype;
+        w.foe[0].frozen = 0;
+        for (who = 0; who < 2; ++who) {
+            d = c;
+            d.squad[1].hp = d.squad[2].hp = d.squad[3].hp = 0;
+            d.squad[0].pocket[0] = who ? 0 : POCKET(POCKET_JAMMER);
+            for (n = hits[who] = 0; n < 1500; ++n) {
+                m = w;
+                m.rng = (uint16_t)(n * 977 + 1);
+                d.squad[0].hp = 200;
+                mission_open_turn(&m, &d, DO_WATCH);
+                mission_order(&m, &d, 0, ORD_KEEP_DOWN, 0);
+                mission_close_turn(&m, &d);
+                hits[who] += d.squad[0].hp < 200;
+            }
+        }
+        CHECK(hits[1] > hits[0] + n / 20);
+    }
+
+    /* A charge: through a pod that soaks their guns, and then it is gone. One
+     * is all a pod will take. */
+    m = k;
+    c.squad[0].pocket[0] = c.squad[0].pocket[1] = POCKET(POCKET_CHARGE);
+    c.squad[1].pocket[1] = POCKET(POCKET_CHARGE);
+    m.at[0] = FIELD_CELL(0, 0);
+    CHECK(!mission_pod_shot(&m, &c, 2));
+    CHECK(!mission_charge(&m, &c, 0) && !mission_pod_shot(&m, &c, 0));
+    m.at[0] = FIELD_CELL((MIS_CONSOLE_CELL % FIELD_COLS) - 2,
+                         MIS_CONSOLE_CELL / FIELD_COLS);
+    m.at[1] = FIELD_CELL((MIS_CONSOLE_CELL % FIELD_COLS) - 3,
+                         MIS_CONSOLE_CELL / FIELD_COLS);
+    CHECK(mission_charge(&m, &c, 0) && mission_charge(&m, &c, 1));
+    CHECK(mission_shot(&m, &c, 0, MIS_TGT_POD, &dmg[0]) >= 95 &&
+          dmg[0] == MIS_CHARGE_DMG);
+    for (n = 0; n < 20 && !m.charged; ++n) {     /* but for a 1 */
+        m.spent = 0;
+        mission_open_turn(&m, &c, DO_WATCH);
+        CHECK(mission_order(&m, &c, 0, ORD_SHOOT, MIS_TGT_POD));
+    }
+    CHECK(m.charged && told(&m, EV_CHARGE) == 1);
+    CHECK(m.signal[GHOST_OP] == 200 - MIS_CHARGE_DMG);
+    CHECK(!c.squad[0].pocket[0] && c.squad[0].pocket[1]);
+    CHECK(!mission_charge(&m, &c, 0) && !mission_charge(&m, &c, 1));
+    CHECK(!mission_pod_shot(&m, &c, 1));
+
+    /* Left to themselves they use it, guards or no guards. */
+    m = k;
+    m.at[1] = FIELD_CELL((MIS_CONSOLE_CELL % FIELD_COLS) - 3,
+                         MIS_CONSOLE_CELL / FIELD_COLS);
+    for (n = 0; n < 6 && !m.charged; ++n) {
+        mission_turn(&m, &c, DO_WATCH);
+    }
+    CHECK(m.charged);
+}
+
+/* One Sys-Op in four leaves a prototype, never the same one twice while there
+ * is another, and it goes to the stash with the rest of the finds. */
+static void test_prototypes(void)
+{
+    static Campaign c, d;
+    static Mission m, k;
+    Tally t;
+    uint8_t i, gear;
+    int n, got = 0, kinds = 0;
+
+    haunted(&m, &c);
+    m.signal[GHOST_OP] = 1;
+    m.haunt[GHOST_YOU] = m.haunt[GHOST_OP];
+    memset(c.stash, 0, sizeof c.stash);
+    k = m;
+    d = c;
+    for (n = 0; n < 2000; ++n) {
+        m = k;
+        c.job.seed = (uint16_t)(n * 31 + 7);
+        CHECK(mission_strike(&m, &c, DO_JOLT) && !m.sysop);
+        CHECK(told(&m, EV_PROTO) == m.hauls);
+        if (!m.hauls) {
+            continue;
+        }
+        ++got;
+        gear = m.haul[0].item;
+        CHECK(m.haul[0].kind == HAUL_GEAR && campaign_is_pocket(gear) &&
+              PG_GEAR_KIND(gear) == GEAR_PROTO);
+        kinds |= 1 << PG_GEAR_TIER(gear);
+        /* With that one in a pocket, the next is another. */
+        d = c;
+        d.squad[1].pocket[0] = gear;
+        m = k;
+        CHECK(mission_strike(&m, &d, DO_JOLT) && m.haul[0].item != gear);
+    }
+    CHECK(got > n / 5 && got < n * 3 / 10 && kinds == 0x7E);
+
+    /* Paid out with five finds to show for it. */
+    m.hauls = MIS_HAULS;
+    for (i = 0; i < MIS_HAULS; ++i) {
+        m.haul[i].kind = HAUL_GEAR;
+        m.haul[i].item = PG_GEAR(GEAR_PROTO, 1 + i, BJ_COND_MINT);
+    }
+    m.phase = MIS_WON;
+    mission_settle(&m, &c, &t);
+    CHECK(t.hauls == MIS_HAULS);
+    for (i = gear = 0; i < CAM_STASH_MAX; ++i) {
+        gear = (uint8_t)(gear + campaign_is_pocket(c.stash[i]));
+    }
+    CHECK(gear == MIS_HAULS);
+}
+
 /* Bulwark's shields, Strobe's lights, and the Architect with all of it. */
 static void test_more_gear(void)
 {
@@ -2772,6 +2982,71 @@ static void print_gear(int only)
         }
     }
     unarmed = 0;
+}
+#endif
+
+#ifdef CAM_POCKETS
+/* What to wear: on-level crews, all four dressed alike, in the best armor that
+ * leaves room for what is in their pockets. Only one of them has a charge, as
+ * a pod takes only one. Ordinary jobs, then each corp's with its Sys-Op. */
+static void print_pockets(uint8_t sec, uint8_t difficulty)
+{
+    static const struct { const char *what; uint8_t a, b; } wear[] = {
+        { "nothing", 0, 0 },
+        { "mask", PG_GEAR(GEAR_POCKET, POCKET_MASK, 0), 0 },
+        { "visor", PG_GEAR(GEAR_POCKET, POCKET_VISOR, 0), 0 },
+        { "jammer", PG_GEAR(GEAR_POCKET, POCKET_JAMMER, 0), 0 },
+        { "tap", PG_GEAR(GEAR_POCKET, POCKET_TAP, 0), 0 },
+        { "charge", PG_GEAR(GEAR_POCKET, POCKET_CHARGE, 0), 0 },
+        { "visor, tap", PG_GEAR(GEAR_POCKET, POCKET_VISOR, 0),
+          PG_GEAR(GEAR_POCKET, POCKET_TAP, 0) },
+        { "jammer, tap", PG_GEAR(GEAR_POCKET, POCKET_JAMMER, 0),
+          PG_GEAR(GEAR_POCKET, POCKET_TAP, 0) },
+        { "hawk", PG_GEAR(GEAR_PROTO, PROTO_HAWK, 0), 0 },
+        { "all four", PG_GEAR(GEAR_PROTO, PROTO_DEADZONE, 0),
+          PG_GEAR(GEAR_PROTO, PROTO_HAWK, 0) }
+    };
+    static Campaign c;
+    static Mission m;
+    uint8_t w, job, s, armor;
+
+    printf("\nSEC %u, %s: armor, then jobs won\n"
+           "%-12s  armor  plain  bulwark  strobe  hive  auditor\n", sec,
+           difficulty == DIFF_HARD ? "hard" : "cyberpsychosis", "wearing");
+    for (w = 0; w < sizeof wear / sizeof wear[0]; ++w) {
+        armor = (uint8_t)(CAM_CARRY - campaign_weight(wear[w].a) -
+                          campaign_weight(wear[w].b));
+        if (armor > on_level(sec)) {
+            armor = on_level(sec);
+        }
+        printf("%-12s    %u  ", wear[w].what, armor);
+        for (job = 0; job < 5; ++job) {
+            uint16_t seed = 5;
+            int i, won = 0;
+
+            for (i = 0; i < 400; ++i, seed += 31) {
+                uint8_t corp = (uint8_t)(job ? job - 1 : i % CORP_COUNT);
+
+                while (!mission_sysop(corp, sec, seed, 0, 0) != !job) {
+                    seed += 7;
+                }
+                crew(&c, on_level(sec), on_level(sec), 1,
+                     (uint16_t)(i * 7 + 1));
+                for (s = 0; s < (wear[w].a == POCKET(POCKET_CHARGE)
+                                     ? 1 : CAM_SQUAD_MAX); ++s) {
+                    c.squad[s].armor = PG_GEAR(GEAR_ARMOR, armor,
+                                               BJ_COND_MINT);
+                    c.squad[s].pocket[0] = wear[w].a;
+                    c.squad[s].pocket[1] = wear[w].b;
+                }
+                c.difficulty = difficulty;
+                take(&c, corp, sec, seed);
+                won += run(&m, &c, 1);
+            }
+            printf("  %5d", won / 4);
+        }
+        printf("\n");
+    }
 }
 #endif
 
@@ -4063,6 +4338,8 @@ int main(int argc, char **argv)
     test_pod();
     test_gear();
     test_more_gear();
+    test_pockets();
+    test_prototypes();
 #endif
 #endif
     test_sysop_jobs();
@@ -4108,7 +4385,7 @@ int main(int argc, char **argv)
     CHECK(winrate(3, 3, 5, 1, 0, 0) >= 72);
     CHECK(winrate(5, 5, 9, 1, 0, 0) >= 72);
 
-    /* All of it, or a part, 1 to 8. They can run side by side. */
+    /* All of it, or a part, 1 to 8; and 9 apart. They can run side by side. */
     if (argc > 1 && !strcmp(argv[1], "--balance")) {
         int part = argc > 2 ? atoi(argv[2]) : 0;
 
@@ -4127,6 +4404,12 @@ int main(int argc, char **argv)
 #ifdef MIS_POD
         if (!part || part == 8) {
             print_gear(argc > 3 ? atoi(argv[3]) : -1);
+        }
+#endif
+#ifdef CAM_POCKETS                       /* 9 SEC difficulty, one at a time */
+        if (part == 9) {
+            print_pockets(argc > 3 ? (uint8_t)atoi(argv[3]) : 8,
+                          argc > 4 ? (uint8_t)atoi(argv[4]) : DIFF_HARD);
         }
 #endif
     }

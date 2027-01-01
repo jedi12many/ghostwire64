@@ -56,6 +56,9 @@ enum {
 #ifdef MIS_ICONS
     , A_STEP_IN              /* arg: hub_replace()'s who                    */
 #endif
+#ifdef CAM_POCKETS
+    , A_UNPOCKET             /* empty the pocket                            */
+#endif
 };
 
 typedef struct {
@@ -118,6 +121,7 @@ int cond_color(uint8_t gear);
 int stash_count(const Campaign *c);
 int crew_count(const Campaign *c);
 uint8_t gear_at(const Campaign *c, uint8_t arg);
+uint8_t ware_of(const HubApp *app, const Row *r);
 int row_offer(const Campaign *c, int slot, Offer *o);
 int same_job(const Campaign *c, const Offer *o);
 int sysop_line(const Campaign *c, const Offer *o, uint8_t marks, char *buf,

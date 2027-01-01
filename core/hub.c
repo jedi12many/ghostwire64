@@ -11,6 +11,39 @@ static const uint16_t gear_price[GEAR_KINDS][6] = {
 };
 static const uint8_t cond_pct[3] = { 100, 65, 35 };
 
+#ifdef CAM_POCKETS
+/* What goes in a pocket, by enum PocketGear and enum Prototype. Nobody sells a
+ * prototype, but there is always somebody who would buy one. */
+static const uint16_t pocket_price[POCKET_END] = {
+    0, 800, 1300, 1400, 1500, 900
+};
+static const uint16_t proto_price[PROTO_END] = {
+    0, 4200, 4400, 4600, 5400, 5600, 5800
+};
+static const char *const pocket_names[POCKET_END] = {
+    "", "REBREATHER", "SMOKED VISOR", "JAMMER PATCH", "SHIELD TAP",
+    "BREACH CHARGE"
+};
+static const char *const proto_names[PROTO_END] = {
+    "", "BLACKOUT HOOD", "DEADZONE MASK", "IRON LUNG", "NULL VISOR",
+    "HAWK LENS", "STATIC LANCE"
+};
+static const char *const pocket_brief[POCKET_END] = {
+    "", "REBREATHER", "VISOR", "JAMMER", "SHIELD TAP", "CHARGE"
+};
+static const char *const proto_brief[PROTO_END] = {
+    "", "BLACKOUT", "DEADZONE", "IRON LUNG", "NULL VISOR", "HAWK LENS",
+    "STATIC"
+};
+static const char *const pocket_what[5][2] = {
+    { "HALF DAMAGE FROM BLASTS.", "GAS DOES NOTHING." },
+    { "AIM +5%.", "LIGHTS DO NOTHING." },
+    { "MACHINES HIT 10% LESS.", "DRONES HIT 30% LESS." },
+    { "PIERCE +1.", "SHOTS IGNORE SHIELDS." },
+    { "THERE IS ONLY ONE IN IT.", "14 THROUGH ANY POD, ONCE." }
+};
+#endif
+
 static const char *gear_names[GEAR_KINDS][5] = {
     { "10MM PISTOL", "VIPER SMG", "KUROGANE AR-47", "SMART-CARBINE",
       "RAIL-LANCE" },
@@ -557,12 +590,24 @@ uint16_t hub_garage_price(const Campaign *c, uint16_t price)
 
 static uint8_t real_gear(uint8_t gear)
 {
+#ifdef CAM_POCKETS
+    if (campaign_is_pocket(gear)) {
+        return 1;
+    }
+#endif
     return PG_GEAR_KIND(gear) < GEAR_KINDS && PG_GEAR_TIER(gear) >= 1 &&
            PG_GEAR_TIER(gear) <= 5 && PG_GEAR_COND(gear) <= BJ_COND_JUNK;
 }
 
 const char *hub_gear_name(uint8_t gear)
 {
+#ifdef CAM_POCKETS
+    if (campaign_is_pocket(gear)) {
+        return PG_GEAR_KIND(gear) == GEAR_PROTO
+            ? proto_names[PG_GEAR_TIER(gear)]
+            : pocket_names[PG_GEAR_TIER(gear)];
+    }
+#endif
     return real_gear(gear)
         ? gear_names[PG_GEAR_KIND(gear)][PG_GEAR_TIER(gear) - 1] : "-";
 }
@@ -572,6 +617,13 @@ uint32_t hub_gear_price(uint8_t gear)
     if (!real_gear(gear)) {
         return 0;
     }
+#ifdef CAM_POCKETS
+    if (campaign_is_pocket(gear)) {
+        return PG_GEAR_KIND(gear) == GEAR_PROTO
+            ? proto_price[PG_GEAR_TIER(gear)]
+            : pocket_price[PG_GEAR_TIER(gear)];
+    }
+#endif
     return (uint32_t)gear_price[PG_GEAR_KIND(gear)][PG_GEAR_TIER(gear)] *
            cond_pct[PG_GEAR_COND(gear)] / 100u;
 }
@@ -591,7 +643,14 @@ uint8_t hub_buy_gear(Campaign *c, uint8_t gear)
     uint8_t i;
 
     if (!real_gear(gear) ||
-        PG_GEAR_TIER(gear) < HUB_FROM_TIER(PG_GEAR_KIND(gear))) {
+#ifdef CAM_POCKETS
+        PG_GEAR_KIND(gear) == GEAR_PROTO ||
+        (PG_GEAR_KIND(gear) != GEAR_POCKET &&
+         PG_GEAR_TIER(gear) < HUB_FROM_TIER(PG_GEAR_KIND(gear)))
+#else
+        PG_GEAR_TIER(gear) < HUB_FROM_TIER(PG_GEAR_KIND(gear))
+#endif
+        ) {
         return HUB_NOT_OWNED;
     }
     for (i = 0; i < CAM_STASH_MAX && c->stash[i]; ++i) {
@@ -605,6 +664,20 @@ uint8_t hub_buy_gear(Campaign *c, uint8_t gear)
     c->stash[i] = gear;
     return HUB_OK;
 }
+
+#ifdef CAM_POCKETS
+const char *hub_pocket_brief(uint8_t gear)
+{
+    return !campaign_is_pocket(gear) ? ""
+         : PG_GEAR_KIND(gear) == GEAR_PROTO ? proto_brief[PG_GEAR_TIER(gear)]
+                                            : pocket_brief[PG_GEAR_TIER(gear)];
+}
+
+const char *hub_pocket_what(uint8_t n, uint8_t sysop)
+{
+    return n < 5 ? pocket_what[n][sysop != 0] : "";
+}
+#endif
 
 uint8_t hub_sell(Campaign *c, uint8_t stash_index)
 {

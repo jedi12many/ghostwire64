@@ -1999,6 +1999,11 @@ static void ledger_money(const MissionUi *u, const Campaign *c)
 
 static int gear_icon(uint8_t gear)
 {
+#ifdef CAM_POCKETS
+    if (campaign_is_pocket(gear)) {
+        return PG_GEAR_KIND(gear) == GEAR_PROTO ? IC_STAR : IC_CRATE;
+    }
+#endif
     return PG_GEAR_KIND(gear) == GEAR_WEAPON ? IC_GUN
          : PG_GEAR_KIND(gear) == GEAR_ARMOR ? IC_ARMOR : IC_DECK;
 }
@@ -2067,6 +2072,9 @@ static void ledger_finds(const MissionUi *u, const Campaign *c)
 
     icon(y, IC_STAR, C_YELLOW);
     textf(2, y, C_YELLOW, "OUT OF HIDING");
+    if (t->hauls > 4) {                      /* no gap, or the menu is on it */
+        y -= 8;
+    }
     for (i = 0; i < t->hauls; ++i) {
         const Haul *h = &t->haul[i];
         char what[24];
