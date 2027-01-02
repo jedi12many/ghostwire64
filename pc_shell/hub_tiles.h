@@ -117,6 +117,7 @@ typedef struct {
 
 /* --- from hub_ui.c -------------------------------------------------------- */
 
+const char *fixer_pays(const Campaign *c, uint8_t f);
 extern const char *corp_name[], *short_corp[], *fixer_face[], *district_name[];
 extern const char *objective_name[], *cond_name[], *item_what[], *spec_what[];
 extern const int gear_ram[], gear_prog[], gear_dmg[], gear_pierce[];

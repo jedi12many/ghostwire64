@@ -4621,7 +4621,7 @@ void mission_settle(const Mission *m, Campaign *c, Tally *out)
     }
 
     if (out->won) {
-        out->pay = hub_pay(c, c->job.sec);
+        out->pay = hub_pay(c, c->job.fixer, c->job.sec);
         /* A face on a live extraction talks the client up a fifth. */
         if (!c->job.story && m->def.objective_type == OBJ_VIP_EXTRACT &&
             campaign_has_specialty(c, SPEC_FACE)) {
@@ -4640,13 +4640,11 @@ void mission_settle(const Mission *m, Campaign *c, Tally *out)
 #endif
     } else if (m->aborted && campaign_driver_has(c, DRV_EXTRACT)) {
         out->hot = 1;
-        out->pay = hub_pay(c, c->job.sec) / 4;
+        out->pay = hub_pay(c, c->job.fixer, c->job.sec) / 4;
     }
     if (out->won || out->hot) {
-        out->fixer_pct = hub_cut(c, c->job.fixer);
         out->crew_pct = campaign_payroll_pct(c);
         out->driver_pct = campaign_driver_cut(c);
-        out->fixer = out->pay * out->fixer_pct / 100u;
         out->crew = out->pay * out->crew_pct / 100u;
         out->driver = out->pay * out->driver_pct / 100u;
     }
@@ -4659,8 +4657,7 @@ void mission_settle(const Mission *m, Campaign *c, Tally *out)
     }
 
     income = c->nuyen + out->pay + out->vault + out->bonus + out->found;
-    costs = out->fixer + out->crew + out->driver + out->expenses +
-            out->medivac;
+    costs = out->crew + out->driver + out->expenses + out->medivac;
     c->nuyen = income > costs ? income - costs : 0;
 
     if (out->won) {

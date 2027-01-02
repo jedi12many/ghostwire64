@@ -63,7 +63,9 @@ Each tab has its own things:
 
 The phone is where the game starts you and brings you back after a job.
 
-**Fixers** offer work when you ring them, up to three jobs each a day. Each has
+**Fixers** offer work when you ring them, up to three jobs each a day. The jobs
+are their own and they pay for them: one price, out of which you pay the crew and
+the driver. Mr. Zero pays best for the same work and Mama Zera least. Each has
 a face, a way of talking and a story of their own:
 
 | Fixer | Picks up at | Their jobs | Story, after their trust |
@@ -516,9 +518,9 @@ Each fixer's last one ends in a choice, and Esc does not get you out of it:
 
 | Fixer | The kind way | The other way |
 | :--- | :--- | :--- |
-| Vex | Let it go: takes 10% from then on, not 15% | Make him pay: 3000 nuyen now |
-| Mama Zera | Lay it to rest: takes 13%, not 18% | Take the rig: 2 more MU on every job |
-| Mr. Zero | Open it: takes 5%, not 10% | Keep the key: 8000 nuyen now |
+| Vex | Let it go: his jobs pay 6% more from then on | Make him pay: 3000 nuyen now |
+| Mama Zera | Lay it to rest: her jobs pay 6% more | Take the rig: 2 more MU on every job |
+| Mr. Zero | Open it: its jobs pay 6% more | Keep the key: 8000 nuyen now |
 
 What they say on the phone follows it from then on, and Last Orders and Morning
 go the way you chose with each of them. The choices are in the save. **Scenes**
@@ -682,7 +684,7 @@ joins them when something came out of hiding, and one of faces when anyone goes
 up a level. Enter reads through them, and Left and Right turn them.
 
 * **The money.** Contract pay, the vault, any story bonus and siphon, less the
-  fixer, the crew's cut (never over 75%) and Medivac. The fixer has something to
+  crew's cut and the driver's (never over 75% together) and Medivac. The fixer has something to
   say about it, in the log.
 * **The spoils.** The vault rack holds one thing, fixed when the contract is
   rolled: cash (60%), salvaged gear (25%) or software (15%). Gear goes to the
@@ -752,10 +754,10 @@ better deck is to be had it leaves jobs with bad odds against the Sys-Op. It nev
 
 | Difficulty | Finished | Jobs won | Days to finish | Story missions it loses most |
 | :--- | :--- | :--- | :--- | :--- |
-| Easy | 100% | 99% | 27 | None |
-| Normal | 100% | 97% | 30 | Iron Manifest 11% |
-| Hard | 100% | 91% | 34 | Iron Manifest 49%, Doctor Thorne's Lab 13%, Pier Zero Burn 7%, the finale 7% |
-| Cyberpsychosis | 100% | 74% | 59 | Iron Manifest 87%, Pier Zero Burn 30%, the finale 24% |
+| Easy | 100% | 99% | 26 | None |
+| Normal | 100% | 97% | 29 | Iron Manifest 12% |
+| Hard | 100% | 90% | 33 | Iron Manifest 52%, Doctor Thorne's Lab 28%, the finale 11%, Pier Zero Burn 6% |
+| Cyberpsychosis | 100% | 74% | 57 | Iron Manifest 87%, the finale 41%, Doctor Thorne's Lab 27%, Pier Zero Burn 22% |
 
 Leaving every duel to `AUTORUN.SH` works too. On Normal, V1 and V2 finish in 31
 days and V3 in 30. On Cyberpsychosis they take 64, 61 and 57.
@@ -788,7 +790,7 @@ The design documents do not cover these, so they are stand-ins:
 | Pocket gear | Weights in `core/campaign.c`, prices in `core/hub.c`, what each does in `core/mission.c`. `test_mission --balance 9 SEC 2` (3 for Cyberpsychosis) prints jobs won with each |
 | Recruit and driver levels | 1 or 2, then one or two below the netrunner from level 4 |
 | Districts | The second after Dead Man's Tape, the third after Vex's story, the fourth after Zera's |
-| Fixer cut on story jobs | The broker's usual cut |
+| What a fixer offers | Vex 85%, Mama Zera 82% and Mr. Zero 90% of what a job of that security level is worth, in `core/hub.c`, for story jobs too |
 | Story sites | The ground in each room, and the trimmed guards, in `core/story_maps.c` |
 | Ground and breathers | Cover is +4 to hit one of the crew and +1 to hit a defender; in the open is +3 for the crew and +1 for defenders; high ground +2; mercs recover a quarter of their HP between rooms (the simulator has none of this). The maps are in `core/field.c` |
 | Enemy strength | A per-security-level percentage evens out the simulator's swings |

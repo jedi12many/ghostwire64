@@ -1935,7 +1935,7 @@ static void ledger_money(const MissionUi *u, const Campaign *c)
 {
     const Tally *t = &u->tally;
     uint32_t in = t->pay + t->vault + t->bonus + t->siphon + t->found;
-    uint32_t out = t->fixer + t->crew + t->driver + t->expenses + t->medivac;
+    uint32_t out = t->crew + t->driver + t->expenses + t->medivac;
     char what[20];
     int y = t->found ? 16 : 24;
 
@@ -1964,10 +1964,8 @@ static void ledger_money(const MissionUi *u, const Campaign *c)
         y += 8;
     }
     if (t->won || t->hot) {
-        snprintf(what, sizeof what, "FIXER CUT %u%%", t->fixer_pct);
-        money(y, IC_GLASS, what, t->fixer, '-', C_MGREY);
         snprintf(what, sizeof what, "CREW CUTS %u%%", t->crew_pct);
-        money(y += 8, IC_CREW, what, t->crew, '-', C_MGREY);
+        money(y, IC_CREW, what, t->crew, '-', C_MGREY);
         snprintf(what, sizeof what, "DRIVER CUT %u%%", t->driver_pct);
         money(y += 8, IC_VAN, what, t->driver, '-', C_MGREY);
         y += 8;

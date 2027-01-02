@@ -157,10 +157,9 @@ static void job(uint8_t n)
     }
     mission_settle(&m, &c, &t);
     printf("hauls %u found %lu\n", t.hauls, (unsigned long)t.found);
-    printf("won %u pay %lu %lu %lu cuts %lu %lu %lu nuyen %lu\n", t.won,
+    printf("won %u pay %lu %lu %lu cuts %lu %lu nuyen %lu\n", t.won,
            (unsigned long)t.pay, (unsigned long)t.vault,
-           (unsigned long)t.bonus, (unsigned long)t.fixer,
-           (unsigned long)t.crew, (unsigned long)t.medivac,
+           (unsigned long)t.bonus, (unsigned long)t.crew, (unsigned long)t.medivac,
            (unsigned long)c.nuyen);
 }
 

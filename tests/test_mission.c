@@ -2349,7 +2349,7 @@ static void test_driver_pay(void)
     mission_settle(&m, &c, &t);
     CHECK(t.driver_pct == 4 && t.driver == t.pay * 4u / 100u &&
           t.expenses == DRV_EXPENSE && !t.hot);
-    CHECK(c.nuyen == 10000 + t.pay + t.vault - t.fixer - t.crew - t.driver -
+    CHECK(c.nuyen == 10000 + t.pay + t.vault - t.crew - t.driver -
                      t.expenses - t.medivac);
     CHECK(c.driver.xp == 3);
 
@@ -2370,7 +2370,7 @@ static void test_driver_pay(void)
     mission_turn(&m, &c, DO_ABORT);
     c.nuyen = 10000;
     mission_settle(&m, &c, &t);
-    CHECK(t.hot && !t.won && t.pay == hub_pay(&c, 3) / 4 && t.fixer &&
+    CHECK(t.hot && !t.won && t.pay == hub_pay(&c, c.job.fixer, 3) / 4 &&
           !c.driver.xp);
 }
 
@@ -2392,9 +2392,9 @@ static void test_settle(void)
     c.squad[1].hp = 0;
     mission_settle(&m, &c, &t);
     CHECK(t.won && t.downs == 1 && !t.act_done && !t.bonus);
-    CHECK(t.pay == hub_pay(&c, 3) && t.vault > 0 && t.crew > 0 && t.fixer > 0);
+    CHECK(t.pay == hub_pay(&c, FIXER_VEX, 3) && t.vault > 0 && t.crew > 0);
     CHECK(t.driver > 0);
-    CHECK(c.nuyen == 10000 + t.pay + t.vault - t.fixer - t.crew - t.driver -
+    CHECK(c.nuyen == 10000 + t.pay + t.vault - t.crew - t.driver -
                      t.medivac);
     CHECK(!c.job.active && c.day == 2 && c.contracts_won == 1);
     /* Whoever went down has gone home, for a week from today, and the ledger
@@ -2495,7 +2495,7 @@ static void test_vault(void)
     before = c.nuyen;
     ledger(&c, &t, 1, LOOT_ROM, ROM_CLOCK_SLIP);
     CHECK(t.cache == CACHE_ROM_SPARE && t.vault == cash);
-    CHECK(c.nuyen == before + t.pay + cash - t.fixer - t.crew - t.driver);
+    CHECK(c.nuyen == before + t.pay + cash - t.crew - t.driver);
 
     /* Every drop procgen can roll is one the ledger can hand over. */
     for (i = 0; i < 200; ++i) {

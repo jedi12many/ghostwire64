@@ -22,7 +22,7 @@ int main(void)
                 continue;
             }
             printf("%u %u %u %u %u %u\n", o.fixer, o.corp, o.sec, o.seed,
-                   hub_pay(&c, o.sec), (unsigned)c.day);
+                   hub_pay(&c, o.fixer, o.sec), (unsigned)c.day);
         }
         for (i = 0; i < HUB_RECRUITS; ++i) {
             hub_recruit(&c, i, &r);

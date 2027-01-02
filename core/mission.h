@@ -660,7 +660,6 @@ typedef struct {
     uint8_t new_fixer;   /* one who picks up from now on, + 1, or 0         */
     uint8_t downs;
     uint8_t free_care;   /* nothing to pay the doctor                       */
-    uint8_t fixer_pct;
     uint8_t crew_pct;
     uint8_t driver_pct;
     uint8_t hot;         /* pulled out, and the driver got them paid        */
@@ -676,7 +675,6 @@ typedef struct {
     uint32_t pay;
     uint32_t vault;      /* cash from the vault, whatever it held           */
     uint32_t bonus;      /* a story mission's reward                        */
-    uint32_t fixer;
     uint32_t crew;
     uint32_t medivac;
     uint16_t siphon;

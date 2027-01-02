@@ -114,13 +114,17 @@ static void test_board(void)
     hub_offer(&c, 1, &b);
     CHECK(!memcmp(&a, &b, sizeof a));
 
-    CHECK(hub_fixer_cut(FIXER_VEX) == 15);
-    CHECK(hub_fixer_cut(FIXER_ZERA) == 18);
-    CHECK(hub_fixer_cut(FIXER_ZERO) == 10);
-    CHECK(hub_pay(&c, 1) == 1200);
-    CHECK(hub_pay(&c, 10) == 22000);
+    CHECK(hub_pay(&c, FIXER_VEX, 1) == 1020);
+    CHECK(hub_pay(&c, FIXER_ZERA, 6) == 5580);   /* 5576, and to the ten */
+    CHECK(hub_pay(&c, FIXER_ZERO, 10) == 19800);
+    for (i = 1; i <= PG_MAX_SEC; ++i) {
+        CHECK(hub_pay(&c, FIXER_ZERA, (uint8_t)i) <
+                  hub_pay(&c, FIXER_VEX, (uint8_t)i) &&
+              hub_pay(&c, FIXER_VEX, (uint8_t)i) <
+                  hub_pay(&c, FIXER_ZERO, (uint8_t)i));
+    }
     c.difficulty = DIFF_EASY;
-    CHECK(hub_pay(&c, 1) == 1440);
+    CHECK(hub_pay(&c, FIXER_VEX, 1) == 1220);
 }
 
 static void test_jobs_and_story(void)
@@ -2646,7 +2650,7 @@ static void test_reels(void)
     reel_seen(&c, REEL_VEX_TRUST);
     CHECK(reel_on_call(&c, FIXER_VEX) == REEL_NONE);
     reel_choose(&c, REEL_VEX_TRUTH, VOW_LET_GO);     /* not before he says */
-    CHECK(!c.vows && hub_cut(&c, FIXER_VEX) == 15);
+    CHECK(!c.vows && hub_pay(&c, FIXER_VEX, 10) == 18700);
 
     /* A game from before there were any: nobody introduces himself twice, and
      * a story that is over still has its ending. */
@@ -2685,8 +2689,12 @@ static void test_reels(void)
         reel_choose(&c, tells[f], (uint8_t)(3 - pick));          /* too late */
         CHECK(reel_chosen(&c, tells[f]) == pick);
         for (j = 0; j < 3; ++j) {
-            CHECK(hub_cut(&c, j) == hub_fixer_cut((uint8_t)j) -
-                  (j == f && pick == VOW_LET_GO ? CAM_FAVOR : 0));
+            static const uint16_t most[3][2] = {
+                { 18700, 19800 }, { 18040, 19140 }, { 19800, 20900 }
+            };
+
+            CHECK(hub_pay(&c, (uint8_t)j, 10) ==
+                  most[j][j == f && pick == VOW_LET_GO]);
             CHECK(!reel_talk(&c, (uint8_t)j, 0) == (j != f));
         }
         CHECK(c.nuyen == had + (pick == VOW_TOOK ? pays[f] : 0u));
@@ -2953,7 +2961,7 @@ static void test_scenes(void)
     CHECK(app.screen == SCR_SCENE && app.scene.reel == REEL_VEX_TRUTH);
     keep_scenes = 0;
     skip_scene();
-    CHECK(app.screen == SCR_FIXER && hub_cut(&app.c, FIXER_VEX) == 10);
+    CHECK(app.screen == SCR_FIXER && hub_pay(&app.c, FIXER_VEX, 10) == 19800);
     CHECK(!hub_ui_clipped(&app) && hub_ui_all_visible(&app));
     remove(SAVE);
     remove(SAVE_CFG);

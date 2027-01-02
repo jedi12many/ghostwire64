@@ -46,6 +46,15 @@ static const char *fixer_what[HUB_FIXERS] = {
     "SHADOW-DOC.",
     "ONLY A TERMINAL."
 };
+/* How they pay, next to each other, and once you have done right by them. */
+HUB_OWN const char *fixer_pays(const Campaign *c, uint8_t f)
+{
+    static const char *how[HUB_FIXERS] = { "FAIR", "LITTLE", "BEST" };
+
+    (void)c;
+    return campaign_favor(c, f) ? "YOU EXTRA" : how[f % HUB_FIXERS];
+}
+
 /* The names their portraits go by. */
 HUB_OWN const char *fixer_face[HUB_FIXERS] = { "VEX", "ZERA", "ZERO" };
 HUB_OWN const char *district_name[CORP_COUNT] = {
@@ -316,17 +325,15 @@ HUB_OWN int same_job(const Campaign *c, const Offer *o)
 /* Contract details under the list: what it is and what you keep. */
 static void money_info(const Campaign *c, const Offer *o)
 {
-    uint32_t pay = hub_pay(c, o->sec);
-    unsigned fixer = hub_cut(c, o->fixer);
+    uint32_t pay = hub_pay(c, o->fixer, o->sec);
     unsigned crew = campaign_payroll_pct(c);
     unsigned driver = campaign_driver_cut(c);
     uint32_t bill = campaign_driver_has(c, DRV_EXPENSES) ? DRV_EXPENSE : 0;
-    uint32_t keep = pay - pay * fixer / 100 - pay * crew / 100 -
-                    pay * driver / 100;
+    uint32_t keep = pay - pay * crew / 100 - pay * driver / 100;
 
     info(C_YELLOW, "PAY " YEN "%lu  KEEP " YEN "%lu", (unsigned long)pay,
          (unsigned long)(keep > bill ? keep - bill : 0));
-    info(C_MGREY, "FIXER %u%% CREW %u%% DRV %u%%", fixer, crew, driver);
+    info(C_MGREY, "CREW %u%% DRIVER %u%%", crew, driver);
 }
 
 /* Say so when the crew is not up to a job. 1 if it did. */
@@ -826,7 +833,7 @@ static void build_fixer(HubApp *app, int selected)
 
     set_title(hub_fixer_name(f));
     /* Beside the face: the terms, and where you stand. */
-    TEXT(C_MGREY, "     TAKES %u%% OF THE PAY.", hub_cut(c, f));
+    TEXT(C_MGREY, "     PAYS %s.", fixer_pays(c, f));
     TEXT(C_MGREY, "     %s", fixer_what[f]);
     if (!answers) {
         TEXT(C_LRED, "     ANSWERS AT LEVEL %u.", campaign_fixer_level(f));
@@ -871,7 +878,8 @@ static void build_fixer(HubApp *app, int selected)
             add(A_OFFER, slot, same_job(c, &o) ? C_LGREEN
                 : risk == RISK_TOO_HARD ? C_LRED
                 : risk == RISK_RISKY ? C_ORANGE : C_WHITE,
-                "%3u %-8s %8u", o.sec, short_corp[o.corp], hub_pay(c, o.sec));
+                "%3u %-8s %8u", o.sec, short_corp[o.corp],
+                hub_pay(c, o.fixer, o.sec));
         }
     }
     BACK();
@@ -2809,8 +2817,7 @@ static void after_scene(HubApp *app, uint8_t pick)
         f = (uint8_t)((app->scene.reel - REEL_VEX_TRUTH) /
                       (REEL_ZERA_TRUTH - REEL_VEX_TRUTH));
         if (pick == VOW_LET_GO) {
-            say(app, "%s TAKES %u%% FROM NOW ON.", hub_fixer_name(f),
-                hub_cut(c, f));
+            say(app, "%s PAYS YOU MORE FROM NOW ON.", hub_fixer_name(f));
         } else if (f == FIXER_ZERA) {
             say(app, "ISAAC'S RIG: +%u MU ON EVERY JOB.", CAM_RIG_MU);
         } else {
@@ -3514,9 +3521,8 @@ static void debug_win(HubApp *app)
         say(app, "[DEBUG] NO JOB TO WIN.");
         return;
     }
-    pay = hub_pay(c, c->job.sec);
-    share = pay - pay * hub_cut(c, c->job.fixer) / 100 -
-            pay * campaign_payroll_pct(c) / 100;
+    pay = hub_pay(c, c->job.fixer, c->job.sec);
+    share = pay - pay * campaign_payroll_pct(c) / 100;
     c->nuyen += share;
     campaign_contract_won(c, c->job.sec);
     say(app, "[DEBUG] JOB WON, " YEN "%lu.", (unsigned long)share);

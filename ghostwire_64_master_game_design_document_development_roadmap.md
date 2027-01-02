@@ -29,7 +29,7 @@
    * **Tactical Consumables & Anti-Tech Hardware:** `EMP Pulse Grenades`, `Thermal-Melter Frag Grenades`, `Portable RAM Batteries (+10 MU)`, `Physical Breach-Tap Spikes` (mid-run subnet tap for air-gapped entries), and `Squad Jammer Beacons` + `Breacher Auto-Splicers` (`-2` Robot Armor) for low-hacking muscle builds.
    * **Running the Crew:** By default the squad fights on its own. `[O]` hands it to the player, turn by turn: each merc gets one move (`2` cells) and one action (`SHOOT` a target cycled from those in sight, `THROW` a frag or EMP with a lit `3x3` blast that also hurts your own, `KEEP DOWN`, or `LET THEM DECIDE`), then the defenders go. Some cover goes off when hit: cars, fuel drums and batteries explode (`3x3`), fuse boxes freeze machines and turrets, coolant blinds; one can set off another, and defenders use them too. Next: balance.
 4. **Step 5 — Extraction, Payroll & After-Action:**
-   * Extract to the van, resolve Fixer cut, **Squad Payroll** (capped at `75%` max revenue share so veteran squads stay profitable; `Salvage Loot-Mule` drone recovers `50%` vault paydata for non-hacker squads), `[CPU]` Vault loot drops (Nuyen, salvaged `FAIR/JUNK` hardware, or rare `.SID` / daemon ROMs), Medivac/Trauma fees, and XP progression.
+   * Extract to the van, resolve the Fixer's offer (one price; no cut is named), **Squad Payroll** (capped at `75%` max revenue share so veteran squads stay profitable; `Salvage Loot-Mule` drone recovers `50%` vault paydata for non-hacker squads), `[CPU]` Vault loot drops (Nuyen, salvaged `FAIR/JUNK` hardware, or rare `.SID` / daemon ROMs), Medivac/Trauma fees, and XP progression.
 
 ---
 

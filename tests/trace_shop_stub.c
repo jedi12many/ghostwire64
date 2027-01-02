@@ -25,15 +25,10 @@ void hub_drop_job(Campaign *c)
     c->job.active = 0;
 }
 
-uint16_t hub_pay(const Campaign *c, uint8_t sec)
+uint16_t hub_pay(const Campaign *c, uint8_t fixer, uint8_t sec)
 {
     (void)c;
-    return sec;
-}
-
-uint8_t hub_fixer_cut(uint8_t fixer)
-{
-    return fixer;
+    return (uint16_t)(sec + fixer);
 }
 
 void hub_next_day(Campaign *c)

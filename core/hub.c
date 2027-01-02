@@ -150,7 +150,10 @@ uint8_t hub_install(Campaign *c, uint8_t payload)
 static const char *fixer_names[CAM_FIXERS] = {
     "VEX", "MAMA ZERA", "MR. ZERO", "STORY"
 };
-static const uint8_t fixer_cuts[CAM_FIXERS] = { 15, 18, 10, 15 };
+/* The job is theirs and so is the money: what each can pay for one, out of a
+ * hundred of what it is worth. The clinic eats most of Mama Zera's, and Mr.
+ * Zero has no use for it. */
+static const uint8_t fixer_rates[CAM_FIXERS] = { 85, 82, 90, 85 };
 
 /* The levels each district fields, by enum CorpId. */
 static const uint8_t district_lo[CORP_COUNT] = { 1, 3, 5, 7 };
@@ -217,11 +220,6 @@ const char *hub_fixer_name(uint8_t fixer)
     return fixer < CAM_FIXERS ? fixer_names[fixer] : "";
 }
 
-uint8_t hub_fixer_cut(uint8_t fixer)
-{
-    return fixer < CAM_FIXERS ? fixer_cuts[fixer] : 0;
-}
-
 uint8_t hub_districts(const Campaign *c)
 {
     if (c->story_done >= 2) {
@@ -278,9 +276,13 @@ uint8_t hub_offer(const Campaign *c, uint8_t i, Offer *out)
     return 1;
 }
 
-uint16_t hub_pay(const Campaign *c, uint8_t sec)
+uint16_t hub_pay(const Campaign *c, uint8_t fixer, uint8_t sec)
 {
-    return campaign_contract_pay(c, procgen_base_pay(sec));
+    uint32_t worth = campaign_contract_pay(c, procgen_base_pay(sec));
+
+    worth *= (uint8_t)(fixer_rates[fixer % CAM_FIXERS] +
+                       campaign_favor(c, fixer));
+    return (uint16_t)((worth / 100u + 5u) / 10u * 10u);      /* in tens */
 }
 
 uint8_t hub_accept(Campaign *c, const Offer *offer)

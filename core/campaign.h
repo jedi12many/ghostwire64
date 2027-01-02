@@ -277,7 +277,7 @@ enum { VOW_NONE = 0, VOW_LET_GO, VOW_TOOK };
 #define CAM_SAW_LAST      0x40   /* the night of the finale                 */
 #define CAM_SAW_MORNING   0x80   /* and the morning after                   */
 #define CAM_VOW(c, f)     (uint8_t)((c)->vows >> (2 * (f)) & 3u)
-#define CAM_FAVOR         5      /* percent off their cut, if you let it go */
+#define CAM_FAVOR         5      /* out of 100, more on their jobs, if you let it go */
 #define CAM_VEX_PAYS      3000   /* nuyen, if you made him                  */
 #define CAM_RIG_MU        2      /* more on every job, if you took the rig  */
 #define CAM_ZERO_PAYS     8000   /* and for not letting Mr. Zero out        */

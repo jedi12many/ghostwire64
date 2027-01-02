@@ -37,9 +37,6 @@ typedef struct {
 } Offer;
 
 const char *hub_fixer_name(uint8_t fixer);
-uint8_t hub_fixer_cut(uint8_t fixer);           /* percent                  */
-/* And what they take from you, in particular. */
-#define hub_cut(c, f) ((uint8_t)(hub_fixer_cut(f) - campaign_favor(c, f)))
 /* Districts open (1..4): one to start, one more after the first story
  * mission, after Vex's story and after Mama Zera's. */
 uint8_t hub_districts(const Campaign *c);
@@ -47,8 +44,9 @@ uint8_t hub_districts(const Campaign *c);
  * f * HUB_PER_FIXER. 0 if the fixer is not picking up yet, or nothing that
  * hard is in the open districts, and then *out is left alone. */
 uint8_t hub_offer(const Campaign *c, uint8_t i, Offer *out);
-/* Contract pay before the fixer and the squad take theirs. */
-uint16_t hub_pay(const Campaign *c, uint8_t sec);
+/* What a fixer offers for a job. The crew and the driver are paid out of it,
+ * and the rest is yours. */
+uint16_t hub_pay(const Campaign *c, uint8_t fixer, uint8_t sec);
 /* How this crew would do on a job of this security level; story is 0 for an
  * ordinary one. Risky is a coin toss, too hard is won one time in 25. */
 enum Risk { RISK_NONE = 0, RISK_RISKY, RISK_TOO_HARD };

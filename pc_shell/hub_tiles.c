@@ -2099,19 +2099,18 @@ static void page_pack(const Campaign *c)
 /* Where the money goes: a strip of it, and what each part is. */
 static void draw_split(const Campaign *c, const Offer *o, int y)
 {
-    uint32_t pay = hub_pay(c, o->sec);
-    int part[4], i, x = PANE_X, cx = PANE_X;
-    static const char *const who[4] = { "YOU", "FIXER", "CREW", "DRIVER" };
-    static const uint8_t shade[4] = { C_YELLOW, C_ORANGE, C_LGREEN, C_LBLUE };
+    uint32_t pay = hub_pay(c, o->fixer, o->sec);
+    int part[3], i, x = PANE_X, cx = PANE_X;
+    static const char *const who[3] = { "YOU", "CREW", "DRIVER" };
+    static const uint8_t shade[3] = { C_YELLOW, C_LGREEN, C_LBLUE };
 
-    part[1] = hub_cut(c, o->fixer);
-    part[2] = campaign_payroll_pct(c);
-    part[3] = campaign_driver_cut(c);
-    part[0] = 100 - part[1] - part[2] - part[3];
+    part[1] = campaign_payroll_pct(c);
+    part[2] = campaign_driver_cut(c);
+    part[0] = 100 - part[1] - part[2];
     part[0] = part[0] < 0 ? 0 : part[0];
-    ui_tiny(PANE_X, y, C_LGREY, "THE PAY, " GLYPH_YEN "%lu",
+    ui_tiny(PANE_X, y, C_LGREY, "THE OFFER, " GLYPH_YEN "%lu",
             (unsigned long)pay);
-    for (i = 0; i < 4; ++i) {
+    for (i = 0; i < 3; ++i) {
         x = seg(x, y + 8, WIDE, part[i], 100, shade[i]);
         gfx_rect(cx, y + 17, AT(5, 6), 5, shade[i]);
         ui_tiny(cx + 8, y + 17, C_LGREY, "%s %d%%", who[i], part[i]);
@@ -2579,8 +2578,7 @@ static void card_job(const HubApp *app, const Offer *o)
 {
     const Campaign *c = &app->c;
     static MissionDef def;
-    uint32_t pay = hub_pay(c, o->sec), keep;
-    unsigned took = hub_cut(c, o->fixer);
+    uint32_t pay = hub_pay(c, o->fixer, o->sec), keep;
     int y = card_name(CARD_Y + AT(4, 0), C_YELLOW, corp_name[o->corp]), color;
     char buf[COLS + 1];
 
@@ -2594,7 +2592,7 @@ static void card_job(const HubApp *app, const Offer *o)
             o->sec >= 7 ? C_LRED : o->sec >= 4 ? C_YELLOW : C_LGREEN);
     y += AT(10, 8);
     ui_rule(y);
-    keep = pay - pay * took / 100 - pay * campaign_payroll_pct(c) / 100 -
+    keep = pay - pay * campaign_payroll_pct(c) / 100 -
            pay * campaign_driver_cut(c) / 100;
     if (campaign_driver_has(c, DRV_EXPENSES)) {
         keep = keep > DRV_EXPENSE ? keep - DRV_EXPENSE : 0;
@@ -2637,8 +2635,8 @@ static void card_who(const HubApp *app, const Menu *m, const Row *r,
     face(app, w, IN_X, y, 1, C_LGREEN);
     ui_name(SIDE_X, y + AT(1, 0), SIDE_W, C_WHITE, name);
     if (r->act == A_FIXER) {
-        ui_tiny(SIDE_X, y + AT(12, 9), C_CYAN, "TAKES %u%%",
-                hub_cut(c, r->arg));
+        ui_tiny(SIDE_X, y + AT(12, 9), C_CYAN, "PAYS %s",
+                fixer_pays(c, r->arg));
         ui_tiny(SIDE_X, y + AT(20, 17), C_LGREY, "TRUST");
         ui_pips(SIDE_X, y + AT(27, 25), c->trust[r->arg],
                 campaign_fixer_needs(r->arg), 7, C_LGREEN);
