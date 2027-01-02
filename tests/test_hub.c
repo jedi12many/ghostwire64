@@ -2594,6 +2594,7 @@ static void test_reels(void)
         const Reel *r = &REELS[i];
 
         CHECK(strlen(r->title) <= 14 && r->beats);
+        CHECK(reel_says(r->beat[0].voice, 0));
         CHECK(!r->pick[0] == !r->then[0] && !r->pick[1] == !r->then[1]);
         for (b = 0; b < 3; ++b) {
             const Beat *beat = b ? r->then[b - 1] : r->beat;
@@ -2602,7 +2603,10 @@ static void test_reels(void)
             for (j = 0; j < beats; ++j) {
                 k = cut_lines(&beat[j], widest, line);
                 CHECK(k > 0);
-                CHECK(beat[j].shot < SHOT_COUNT && beat[j].voice < SAY_COUNT);
+                CHECK(beat[j].shot < SHOT_COUNT &&
+                      SAY_WHO(beat[j].voice) < SAY_COUNT);
+                /* What hangs on a choice comes after all three of them. */
+                CHECK(beat[j].voice < 16 || i >= REEL_LAST);
                 shown[beat[j].shot] = 1;
                 for (s = beat[j].text; *s; ++s) {
                     CHECK(*s >= ' ' && *s <= '_');
@@ -2622,6 +2626,14 @@ static void test_reels(void)
     fresh(&c);
     CHECK(reel_on_call(&c, FIXER_VEX) == REEL_VEX_MEET);
     CHECK(reel_on_call(&c, 1) == REEL_NONE && reel_on_call(&c, 2) == REEL_NONE);
+    c.netrunner.level = CAM_LEVEL_MAX;       /* those two pick up now */
+    CHECK(reel_on_call(&c, 1) == REEL_ZERA_MEET &&
+          reel_on_call(&c, 2) == REEL_ZERO_MEET);
+    c.trust[1] = campaign_fixer_needs(1);    /* but Vex's story is first */
+    CHECK(reel_on_call(&c, 1) == REEL_NONE);
+    c.story_done = 1;
+    CHECK(reel_on_call(&c, 1) == REEL_ZERA_TRUST);
+    c.story_done = 0;
     CHECK(reel_known(&c, REEL_OPENING) && !reel_known(&c, REEL_VEX_MEET));
     reel_seen(&c, REEL_VEX_MEET);
     CHECK(reel_on_call(&c, FIXER_VEX) == REEL_NONE);
@@ -2647,43 +2659,118 @@ static void test_reels(void)
     CHECK(reel_on_call(&c, FIXER_VEX) == REEL_NONE);
     c.story_done = 3;
     CHECK(reel_on_call(&c, FIXER_VEX) == REEL_VEX_TRUTH);
+    CHECK(reel_on_arc(&c, 0) == REEL_NONE);
     CHECK(reel_on_arc(&c, 1) == REEL_VEX_TRUTH && reel_on_arc(&c, 2) ==
-          REEL_NONE);
+          REEL_ZERA_TRUTH && reel_on_arc(&c, 3) == REEL_ZERO_TRUTH &&
+          reel_on_arc(&c, 4) == REEL_MORNING);
 
     /* What comes of each choice, and that it is kept. */
-    for (i = VOW_LET_GO; i <= VOW_PAID; ++i) {
+    for (i = 0; i < 3 * 2; ++i) {
+        static const uint8_t tells[3] = {
+            REEL_VEX_TRUTH, REEL_ZERA_TRUTH, REEL_ZERO_TRUTH
+        };
+        static const uint16_t pays[3] = { CAM_VEX_PAYS, 0, CAM_ZERO_PAYS };
+        uint8_t f = (uint8_t)(i / 2), pick = (uint8_t)(1 + i % 2), ram;
         uint32_t had;
 
         fresh(&c);
-        c.story_done = 1;
+        c.netrunner.level = CAM_FINALE_LEVEL - 1;
+        c.story_done = f;
+        reel_choose(&c, tells[f], pick);                 /* too early */
+        CHECK(!c.vows);
+        c.story_done = (uint8_t)(f + 1);
         had = c.nuyen;
-        reel_choose(&c, REEL_VEX_TRUTH, (uint8_t)i);
-        reel_choose(&c, REEL_VEX_TRUTH, (uint8_t)(3 - i));       /* too late */
-        CHECK(reel_chosen(&c, REEL_VEX_TRUTH) == i);
-        CHECK(hub_cut(&c, FIXER_VEX) == (i == VOW_LET_GO ? 10 : 15));
-        CHECK(hub_cut(&c, 1) == hub_fixer_cut(1) &&
-              hub_cut(&c, 2) == hub_fixer_cut(2));
-        CHECK(c.nuyen == had + (i == VOW_PAID ? CAM_VEX_PAYS : 0u));
-        CHECK(reel_on_call(&c, FIXER_VEX) == REEL_NONE &&
-              reel_on_arc(&c, 1) == REEL_NONE);
+        ram = campaign_ram(&c);
+        reel_choose(&c, tells[f], pick);
+        reel_choose(&c, tells[f], (uint8_t)(3 - pick));          /* too late */
+        CHECK(reel_chosen(&c, tells[f]) == pick);
+        for (j = 0; j < 3; ++j) {
+            CHECK(hub_cut(&c, j) == hub_fixer_cut((uint8_t)j) -
+                  (j == f && pick == VOW_LET_GO ? CAM_FAVOR : 0));
+            CHECK(!reel_talk(&c, (uint8_t)j, 0) == (j != f));
+        }
+        CHECK(c.nuyen == had + (pick == VOW_TOOK ? pays[f] : 0u));
+        CHECK(campaign_ram(&c) ==
+              ram + (f == 1 && pick == VOW_TOOK ? CAM_RIG_MU : 0));
+        CHECK(reel_on_call(&c, f) == REEL_NONE &&
+              reel_on_arc(&c, (uint8_t)(f + 1)) == REEL_NONE);
         for (j = 0; j < TALK_WAYS; ++j) {
-            const char *const *t = reel_talk(&c, FIXER_VEX, (uint16_t)j);
+            const char *const *t = reel_talk(&c, f, (uint16_t)j);
 
             CHECK(t && strlen(t[0]) <= 26 && strlen(t[1]) <= 26);
         }
-        CHECK(!reel_talk(&c, 1, 0));
-        reel_seen(&c, REEL_VEX_TRUTH);
+        reel_seen(&c, tells[f]);
+        CHECK(reel_known(&c, tells[f]) && reel_known(&c, tells[f] - 1) &&
+              reel_known(&c, tells[f] - 2));
+        CHECK(!reel_known(&c, REEL_LAST) && !reel_known(&c, REEL_MORNING));
         n = campaign_save(&c, buf, sizeof buf);
         CHECK(n && campaign_load(&d, buf, n) == CAM_LOAD_OK);
         CHECK(d.vows == c.vows && d.scenes == c.scenes && c.scenes);
     }
-    c.story_done = 0;                        /* he has not told you yet */
+    c.story_done = 0;                        /* it has not told you yet */
     n = campaign_save(&c, buf, sizeof buf);
     CHECK(campaign_load(&d, buf, n) == CAM_LOAD_DAMAGED);
     c.story_done = 1;
     c.vows = 3;
     n = campaign_save(&c, buf, sizeof buf);
     CHECK(campaign_load(&d, buf, n) == CAM_LOAD_DAMAGED);
+
+    /* The night of it: once the finale is open, from Vex, and only once. Then
+     * the morning, straight after it or from Vex if that was missed. */
+    fresh(&c);
+    c.netrunner.level = CAM_FINALE_LEVEL - 1;
+    c.story_done = 3;
+    c.vows = 0x19;
+    c.scenes = 0x3F;
+    CHECK(reel_on_call(&c, FIXER_VEX) == REEL_NONE);
+    c.netrunner.level = CAM_FINALE_LEVEL;
+    CHECK(reel_on_call(&c, FIXER_VEX) == REEL_LAST);
+    CHECK(reel_on_call(&c, 1) == REEL_NONE && reel_on_call(&c, 2) == REEL_NONE);
+    reel_seen(&c, REEL_LAST);
+    CHECK(reel_on_call(&c, FIXER_VEX) == REEL_NONE &&
+          reel_known(&c, REEL_LAST) && !reel_known(&c, REEL_MORNING));
+    n = campaign_save(&c, buf, sizeof buf);
+    CHECK(campaign_load(&d, buf, n) == CAM_LOAD_OK && d.scenes == c.scenes);
+    c.story_done = 4;
+    CHECK(reel_on_call(&c, FIXER_VEX) == REEL_MORNING);
+    c.vows = 0x01;                           /* with two still to tell you */
+    CHECK(reel_on_call(&c, FIXER_VEX) == REEL_NONE &&
+          reel_on_call(&c, 1) == REEL_ZERA_TRUTH);
+    reel_seen(&c, REEL_MORNING);
+    CHECK(reel_on_arc(&c, 4) == REEL_NONE && reel_known(&c, REEL_MORNING));
+    n = campaign_save(&c, buf, sizeof buf);
+    CHECK(campaign_load(&d, buf, n) == CAM_LOAD_OK && d.scenes == c.scenes);
+    c.story_done = 3;                        /* before the night of it */
+    n = campaign_save(&c, buf, sizeof buf);
+    CHECK(campaign_load(&d, buf, n) == CAM_LOAD_DAMAGED);
+
+    /* Each of the three is in the morning once, whichever way they went. */
+    for (i = 0; i < 3; ++i) {
+        int kind = 0, hard = 0;
+
+        for (j = 0; j < REELS[REEL_MORNING].beats; ++j) {
+            uint8_t v = REELS[REEL_MORNING].beat[j].voice;
+
+            kind += v >= 16 && reel_says(v, (uint8_t)(VOW_LET_GO << 2 * i));
+            hard += v >= 16 && reel_says(v, (uint8_t)(VOW_TOOK << 2 * i));
+        }
+        CHECK(kind == 2 && hard == 2);
+    }
+}
+
+/* How many beats of a scene somebody sees who chose like this. */
+static int beats_of(int reel, uint8_t vows)
+{
+    const Reel *r = &REELS[reel];
+    int i, n = 0;
+
+    for (i = 0; i < r->beats; ++i) {
+        n += reel_says(r->beat[i].voice, vows);
+    }
+    if (r->pick[0]) {
+        n += r->thens[(vows >> (reel - REEL_VEX_TRUTH) / 3 * 2 & 3) - 1];
+    }
+    return n;
 }
 
 static void wait_ticks(int n)
@@ -2792,13 +2879,58 @@ static void test_scenes(void)
     hub_ui_draw(&app);
     CHECK(memcmp(was, gfx_fb, sizeof was));
     hub_ui_click(&app, 250, 170);
-    CHECK(CAM_VOW(&app.c, FIXER_VEX) == VOW_PAID &&
+    CHECK(CAM_VOW(&app.c, FIXER_VEX) == VOW_TOOK &&
           app.c.nuyen == had + CAM_VEX_PAYS && saved_matches());
     CHECK(app.screen == SCR_SCENE && app.scene.branch == 2);
     CHECK(read_scene() == REELS[REEL_VEX_TRUTH].thens[1]);
     CHECK(app.screen == SCR_PHONE);
 
-    /* All four can be seen again, as they went, and that changes nothing. */
+    /* Mama Zera's rig is worth something to you, and it says so. */
+    app.c.story_done = 2;
+    wait_ticks(20);
+    CHECK(choose("ZERA") && app.scene.reel == REEL_ZERA_TRUTH);
+    key(UI_BACK);
+    wait_ticks(CUT_GUARD);
+    key(UI_RIGHT);
+    i = campaign_ram(&app.c);
+    key(UI_OK);
+    CHECK(campaign_ram(&app.c) == i + CAM_RIG_MU);
+    CHECK(strstr(app.log[HUB_LOG - 1], "RIG") ||
+          strstr(app.log[HUB_LOG - 2], "RIG"));
+    key(UI_BACK);
+    CHECK(app.screen == SCR_FIXER && app.c.nuyen == had + CAM_VEX_PAYS);
+    key(UI_BACK);
+
+    /* The last night comes before the finale's page does. */
+    app.c.story_done = 3;
+    reel_choose(&app.c, REEL_ZERO_TRUTH, VOW_LET_GO);
+    app.c.scenes = 0x3F;
+    wait_ticks(20);
+    CHECK(choose("VEX") && app.scene.reel == REEL_LAST);
+    CHECK(read_scene() == beats_of(REEL_LAST, app.c.vows));
+    CHECK(app.screen == SCR_FIXER && app.c.scenes & CAM_SAW_LAST);
+    wait_ticks(20);
+    CHECK(choose("1/1 "));
+    CHECK(choose("TAKE THE JOB"));
+    go_in();
+    app.mission.m.phase = MIS_WON;
+    for (i = 0; i < 9 && app.mission.view != MV_TALLY; ++i) {
+        frames(400);
+        if (choose_quietly("DEBRIEF")) {
+            key(UI_OK);
+        }
+    }
+    CHECK(app.mission.tally.act_done == 4);
+    for (i = 0; i < 9 && app.screen == SCR_MISSION; ++i) {
+        frames(60);
+        key(UI_OK);
+    }
+    CHECK(app.screen == SCR_SCENE && app.scene.reel == REEL_MORNING);
+    CHECK(read_scene() == beats_of(REEL_MORNING, app.c.vows));
+    CHECK(app.screen == SCR_PHONE && app.c.scenes == 0xFF && saved_matches());
+    had = app.c.nuyen - CAM_VEX_PAYS;
+
+    /* All of them can be seen again, as they went, and that changes nothing. */
     wait_ticks(20);
     CHECK(choose("SCENES") && app.screen == SCR_REELS);
     for (i = 0; i < REEL_COUNT; ++i) {
@@ -2806,8 +2938,7 @@ static void test_scenes(void)
         wait_ticks(20);
         CHECK(choose(REELS[i].title));
         CHECK(app.screen == SCR_SCENE && app.scene.reel == i);
-        CHECK(read_scene() == REELS[i].beats +
-                              (REELS[i].pick[0] ? REELS[i].thens[1] : 0));
+        CHECK(read_scene() == beats_of(i, app.c.vows));
         CHECK(app.screen == SCR_REELS);
     }
     CHECK(app.c.nuyen == had + CAM_VEX_PAYS);
@@ -3880,7 +4011,7 @@ static void test_random_play(void)
     hub_ui_init(&app, SAVE, 3);
     app.debug = 1;
     srand(1);
-    for (i = 0; i < 100000; ++i) {  /* the shops are three doors in */
+    for (i = 0; i < 140000; ++i) {  /* the shops are three doors in */
         int k = keys[rand() % (sizeof keys / sizeof keys[0])];
 
         if (rand() % 20 == 0 && app.screen != SCR_CREATE) {

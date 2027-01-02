@@ -785,6 +785,70 @@ static void sato(void)
     box(12, 4, 8, 1, C_WHITE);
     box(11, 6, 8, 1, C_WHITE);
 }
+
+static Look boss_thorne = {
+    "", HEAD_SLIM, SKIN_PALE, HAIR_BALD, HC_WHITE, EYE_NARROW, MOUTH_FLAT, 0
+};
+static Look boss_vance = {
+    "", HEAD_OVAL, SKIN_FAIR, HAIR_BOB, HC_WHITE, EYE_WIDE, MOUTH_LIPS, 0
+};
+static Look boss_vane = {
+    "", HEAD_SQUARE, SKIN_PALE, HAIR_SLICK, HC_BLACK, EYE_PLAIN, MOUTH_FLAT, 0
+};
+
+static void thorne(void)
+{
+    const Look *l = &boss_thorne;
+
+    body(l, C_LGREY, C_WHITE, 0);
+    box(11, 24, 10, 5, C_WHITE);             /* buttoned to the chin */
+    box(15, 25, 1, 7, C_MGREY);
+    face(l, C_LGREY, C_LGREY, C_MGREY);
+    mouth(l, C_LGREY, C_LGREY, C_MGREY);
+    box(10, 12, 5, 4, C_GREEN);              /* two lenses, lit from below */
+    box(17, 12, 5, 4, C_GREEN);
+    box(11, 13, 3, 2, C_LGREEN);
+    box(18, 13, 3, 2, C_LGREEN);
+    box(15, 13, 2, 1, C_DGREY);
+    box(13, 7, 5, 1, C_WHITE);
+}
+
+static void vance(void)
+{
+    const Look *l = &boss_vance;
+
+    hair_behind(l, C_WHITE, C_LGREY);
+    body(l, C_PURPLE, C_LRED, 0);
+    box(13, 25, 6, 4, C_LRED);
+    face(l, C_LGREY, C_LRED, C_ORANGE);
+    mouth(l, C_LGREY, C_LRED, C_ORANGE);
+    hair_front(l, C_WHITE, C_WHITE, C_LGREY);
+    box(11, 12, 4, 1, C_PURPLE);
+    box(17, 12, 4, 1, C_PURPLE);
+    put(8, 20, C_CYAN);
+    put(23, 20, C_CYAN);
+}
+
+/* Nobody: a face a set of accounts puts on. */
+static void vane(void)
+{
+    const Look *l = &boss_vane;
+    int x, y;
+
+    body(l, C_DGREY, C_MGREY, 0);
+    box(13, 26, 6, 6, C_LGREY);
+    box(15, 27, 2, 5, C_BLUE);
+    face(l, C_DGREY, C_LGREY, C_MGREY);
+    mouth(l, C_DGREY, C_LGREY, C_MGREY);
+    hair_front(l, C_DGREY, C_MGREY, C_MGREY);
+    for (y = 1; y < W; y += 3) {
+        for (x = 0; x < W; ++x) {
+            if (art[y][x] != SKY) {
+                art[y][x] = (x * 7 + y * 5) % 11 < 4 ? C_LGREEN : C_GREEN;
+            }
+        }
+    }
+}
 #endif
 
 static void fixer_figure(int which)
@@ -792,8 +856,10 @@ static void fixer_figure(int which)
     int x, y;
 
 #ifdef CAM_SCENES
-    if (which == 3) {
-        sato();
+    if (which >= 3) {
+        static void (*const boss[4])(void) = { sato, thorne, vance, vane };
+
+        boss[which - 3]();
         return;
     }
 #endif
@@ -866,7 +932,7 @@ static void fixer_figure(int which)
 static void fixer_extras(int which)
 {
 #ifdef CAM_SCENES
-    if (which == 3) {
+    if (which >= 3) {
         return;
     }
 #endif
@@ -1009,11 +1075,22 @@ void portrait_draw(int x, int y, const char *name, int kind, int scale,
     memset(art, SKY, sizeof art);
 
     if (kind == FACE_FIXER) {
-        static const uint8_t room[4] = { C_BLACK, C_BLUE, C_BLACK, C_RED };
+        static const uint8_t room[7] = {
+            C_BLACK, C_BLUE, C_BLACK, C_RED, C_GREEN, C_BLUE, C_BLACK
+        };
         int which = !strcmp(name, "VEX") ? 0 : !strcmp(name, "ZERA") ? 1 : 2;
 
 #ifdef CAM_SCENES
-        which = !strcmp(name, "SATO") ? 3 : which;
+        {
+            static const char *const boss[4] = {
+                "SATO", "THORNE", "VANCE", "VANE"
+            };
+            int i;
+
+            for (i = 0; i < 4; ++i) {
+                which = !strcmp(name, boss[i]) ? 3 + i : which;
+            }
+        }
 #endif
         fixer_figure(which);
         outline(room[which]);

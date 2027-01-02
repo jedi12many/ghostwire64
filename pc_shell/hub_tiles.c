@@ -359,7 +359,7 @@ void tiles_lay(HubApp *app, const Menu *m)
         break;
 #ifdef CAM_SCENES
     case SCR_REELS:
-        grid(app, m, L_BIG, TOP, 2, 38, A_REEL, 0, 0);
+        grid(app, m, L_KEY, TOP, 3, 22, A_REEL, 0, 0);
         break;
 #endif
     case SCR_REPLACE:
@@ -1078,9 +1078,11 @@ static void draw_key(const HubApp *app, const Row *r, const Tile *t, int on)
         cut = 1;
     }
     if (t->look == L_KEY) {
+        int y = t->y + (t->h - FOOT_H) / 2;
+
         w = t->x + (t->w - w - 10) / 2;
-        hud_icon(w, t->y + 4, icon, 1, ink);
-        ui_loose(w + 11, t->y + 5, ink, word);
+        hud_icon(w, y + 4, icon, 1, ink);
+        ui_loose(w + 11, y + 5, ink, word);
         return;
     }
     hud_icon(t->x + (t->w - 16) / 2, t->y + (t->h > 30 ? 5 : AT(4, 1)), icon, 2,

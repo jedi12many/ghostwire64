@@ -265,17 +265,22 @@ typedef struct {
     Contact contacts[CAM_CONTACTS];
     Driver drivers[CAM_DRIVERS]; /* level 0 = no entry                      */
 #ifdef CAM_SCENES
-    uint8_t scenes;              /* bit f: met fixer f; 3 + f: trusted      */
+    uint8_t scenes;              /* bit f: met fixer f; 3 + f: trusted; then
+                                  * CAM_SAW_*                               */
     uint8_t vows;                /* two bits a fixer: VOW_*                 */
 #endif
 } Campaign;
 
 #ifdef CAM_SCENES
 /* What you did when a fixer's secret came out, after their story. */
-enum { VOW_NONE = 0, VOW_LET_GO, VOW_PAID };
+enum { VOW_NONE = 0, VOW_LET_GO, VOW_TOOK };
+#define CAM_SAW_LAST      0x40   /* the night of the finale                 */
+#define CAM_SAW_MORNING   0x80   /* and the morning after                   */
 #define CAM_VOW(c, f)     (uint8_t)((c)->vows >> (2 * (f)) & 3u)
+#define CAM_FAVOR         5      /* percent off their cut, if you let it go */
 #define CAM_VEX_PAYS      3000   /* nuyen, if you made him                  */
-#define CAM_VEX_FAVOR     5      /* percent off his cut, if you let it go   */
+#define CAM_RIG_MU        2      /* more on every job, if you took the rig  */
+#define CAM_ZERO_PAYS     8000   /* and for not letting Mr. Zero out        */
 uint8_t campaign_favor(const Campaign *c, uint8_t fixer);
 #else
 #define campaign_favor(c, f) 0

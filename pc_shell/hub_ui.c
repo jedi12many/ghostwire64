@@ -2792,8 +2792,7 @@ static void play(HubApp *app, uint8_t reel)
     if (reel == REEL_NONE) {
         return;
     }
-    cut_start(&app->scene, reel, app->c.netrunner.handle,
-              reel_chosen(&app->c, reel));
+    cut_start(&app->scene, reel, &app->c);
     app->scene_to = app->screen;
     app->screen = SCR_SCENE;
     app->panel = 0;
@@ -2803,13 +2802,20 @@ static void play(HubApp *app, uint8_t reel)
 static void after_scene(HubApp *app, uint8_t pick)
 {
     Campaign *c = &app->c;
+    uint8_t f;
 
     if (pick) {                      /* kept at once: there is no going back */
         reel_choose(c, app->scene.reel, pick);
-        if (pick == VOW_PAID) {
-            say(app, "VEX PAID YOU " YEN "%u.", CAM_VEX_PAYS);
+        f = (uint8_t)((app->scene.reel - REEL_VEX_TRUTH) /
+                      (REEL_ZERA_TRUTH - REEL_VEX_TRUTH));
+        if (pick == VOW_LET_GO) {
+            say(app, "%s TAKES %u%% FROM NOW ON.", hub_fixer_name(f),
+                hub_cut(c, f));
+        } else if (f == FIXER_ZERA) {
+            say(app, "ISAAC'S RIG: +%u MU ON EVERY JOB.", CAM_RIG_MU);
         } else {
-            say(app, "VEX TAKES %u%% FROM NOW ON.", hub_cut(c, FIXER_VEX));
+            say(app, "%s PAID YOU " YEN "%u.", hub_fixer_name(f),
+                f == FIXER_VEX ? CAM_VEX_PAYS : CAM_ZERO_PAYS);
         }
         reel_seen(c, app->scene.reel);
         save(app);

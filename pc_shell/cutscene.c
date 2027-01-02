@@ -97,12 +97,14 @@ static int typed(const Cutscene *s)
     return s->typed * 2 / 3;
 }
 
-void cut_start(Cutscene *s, uint8_t reel, const char *handle, uint8_t chosen)
+void cut_start(Cutscene *s, uint8_t reel, const Campaign *c)
 {
     memset(s, 0, sizeof *s);
     s->reel = reel;
-    s->chosen = chosen;
-    strncpy(s->handle, handle, sizeof s->handle - 1);
+    s->chosen = reel_chosen(c, reel);
+    s->vows = c->vows;
+    memcpy(s->handle, c->netrunner.handle, sizeof s->handle);
+    s->handle[sizeof s->handle - 1] = 0;
 }
 
 static void show(Cutscene *s, uint8_t branch, uint8_t beat)
@@ -144,12 +146,16 @@ static uint8_t choose(Cutscene *s)
 
 uint8_t cut_key(Cutscene *s, int key)
 {
-    uint8_t n;
+    const Beat *b;
+    uint8_t n, next = (uint8_t)(s->beat + 1);
 
     if (s->done) {
         return 0;
     }
-    beats(s, &n);
+    b = beats(s, &n);
+    while (next < n && !reel_says(b[next].voice, s->vows)) {
+        ++next;                              /* it went the other way */
+    }
     if (s->asking) {
         if (key == UI_LEFT || key == UI_UP) {
             s->at = 0;
@@ -171,8 +177,8 @@ uint8_t cut_key(Cutscene *s, int key)
     } else if (key == UI_OK) {
         if (typed(s) < letters(s)) {
             s->typed = 9999;
-        } else if (s->beat + 1 < n) {
-            show(s, s->branch, (uint8_t)(s->beat + 1));
+        } else if (next < n) {
+            show(s, s->branch, next);
         } else {
             run_out(s);
         }
@@ -228,7 +234,10 @@ void cut_tick(Cutscene *s)
 
 /* --- drawing -------------------------------------------------------------- */
 
-static const uint8_t ink[SAY_COUNT] = { C_LGREY, C_CYAN, C_YELLOW, C_LRED };
+static const uint8_t ink[SAY_COUNT] = {
+    C_LGREY, C_CYAN, C_YELLOW, C_LRED, C_LRED, C_LBLUE, C_LGREEN, C_PURPLE,
+    C_LGREY
+};
 
 /* The picture comes up a dot in sixteen at a time. */
 static void fade(int age)
@@ -252,19 +261,20 @@ static void draw_words(const Cutscene *s, uint32_t clock)
     const Beat *b = now(s);
     char text[REEL_LINES][REEL_COLS + 1];
     int n = cut_lines(b, s->handle, text), left = typed(s), i, x = 50;
-    int y = TEXT_Y;
+    int y = TEXT_Y, who = SAY_WHO(b->voice);
 
-    if (b->voice == SAY_NOBODY) {
+    if (who == SAY_NOBODY) {
         x = (CUT_W - REEL_COLS * 8) / 2;
         y = CUT_H + (200 - CUT_H - n * STEP) / 2 + 1;
     } else {
-        portrait_draw(FACE_X, FACE_Y, b->voice == SAY_YOU ? s->handle
-                      : reel_voice(b->voice),
-                      b->voice == SAY_YOU ? FACE_RUNNER : FACE_FIXER, 1,
-                      ink[b->voice], 0);
-        gfx_text(x, NAME_Y, b->voice == SAY_YOU ? s->handle
-                                                : reel_voice(b->voice),
-                 ink[b->voice]);
+        static const char *const full[2] = { "MAMA ZERA", "MR. ZERO" };
+        const char *name = who == SAY_YOU ? s->handle : reel_voice(b->voice);
+
+        portrait_draw(FACE_X, FACE_Y, name,
+                      who == SAY_YOU ? FACE_RUNNER : FACE_FIXER, 1, ink[who],
+                      0);
+        gfx_text(x, NAME_Y, who == SAY_ZERA || who == SAY_ZERO
+                                ? full[who - SAY_ZERA] : name, ink[who]);
     }
     for (i = 0; i < n && left > 0; ++i) {
         int len = (int)strlen(text[i]);
@@ -274,7 +284,7 @@ static void draw_words(const Cutscene *s, uint32_t clock)
         }
         left -= len;
         gfx_text(x, y + i * STEP, text[i],
-                 b->voice == SAY_NOBODY ? C_LGREY : C_WHITE);
+                 who == SAY_NOBODY ? C_LGREY : C_WHITE);
     }
     if (left >= 0 && typed(s) >= letters(s) && clock / 20 % 2) {
         hud_icon(308, 189, IC_PLAY, 1, C_YELLOW);
@@ -312,7 +322,8 @@ void cut_draw(const Cutscene *s, uint32_t clock)
     gfx_noclip();
     fade(s->age);
     gfx_rect(0, CUT_H, CUT_W, 200 - CUT_H, C_BLACK);
-    gfx_rect(0, CUT_H, CUT_W, 1, s->asking ? C_YELLOW : ink[now(s)->voice]);
+    gfx_rect(0, CUT_H, CUT_W, 1, s->asking ? C_YELLOW
+                                             : ink[SAY_WHO(now(s)->voice)]);
     if (s->asking) {
         draw_picks(s);
     } else {

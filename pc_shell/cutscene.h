@@ -22,15 +22,16 @@ typedef struct {
     uint8_t asking;          /* the choice is on show                       */
     uint8_t at;              /* and the cursor is on this one, 0 or 1       */
     uint8_t chosen;          /* 1 or 2, or 0                                */
+    uint8_t vows;            /* what you chose in the others                */
     uint8_t done;
     uint16_t typed;          /* ticks this has been on show                 */
     uint16_t age;            /* and the picture                             */
     char handle[CAM_NAME_LEN];
 } Cutscene;
 
-/* chosen is what was chosen the last time, if this has been seen before: it
- * is not asked again. */
-void cut_start(Cutscene *s, uint8_t reel, const char *handle, uint8_t chosen);
+/* What was chosen the last time, if this has been seen before, is not asked
+ * again. */
+void cut_start(Cutscene *s, uint8_t reel, const Campaign *c);
 /* UI_OK goes on and UI_BACK skips, as far as the choice if there is one to
  * make. Returns 1 or 2 when that has just been chosen, or 0. */
 uint8_t cut_key(Cutscene *s, int key);

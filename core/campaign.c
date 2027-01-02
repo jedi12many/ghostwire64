@@ -890,6 +890,11 @@ uint8_t campaign_ram(const Campaign *c)
     if (c->netrunner.skill_flags & BJ_SKILL_BUFFER) {
         ram = (uint8_t)(ram + CAM_BUFFER_MU);
     }
+#ifdef CAM_SCENES
+    if (CAM_VOW(c, 1) == VOW_TOOK) {         /* Mama Zera's, once */
+        ram = (uint8_t)(ram + CAM_RIG_MU);
+    }
+#endif
     return ram < 8 ? 8 : ram;
 }
 
@@ -1102,7 +1107,8 @@ uint8_t campaign_story_unlocked(const Campaign *c)
 #ifdef CAM_SCENES
 uint8_t campaign_favor(const Campaign *c, uint8_t fixer)
 {
-    return !fixer && CAM_VOW(c, fixer) == VOW_LET_GO ? CAM_VEX_FAVOR : 0;
+    return fixer < CAM_BROKERS && CAM_VOW(c, fixer) == VOW_LET_GO ? CAM_FAVOR
+                                                                  : 0;
 }
 #endif
 
@@ -1467,11 +1473,13 @@ static uint8_t sane(const Campaign *c)
         return 0;
     }
 #ifdef CAM_SCENES
-    if (c->scenes >= 1u << 2 * CAM_BROKERS || c->vows >= 1u << 2 * CAM_BROKERS) {
+    if (c->vows >= 1u << 2 * CAM_BROKERS ||
+        (c->scenes & CAM_SAW_LAST && c->story_done < CAM_BROKERS) ||
+        (c->scenes & CAM_SAW_MORNING && c->story_done < CAM_ARCS)) {
         return 0;
     }
     for (i = 0; i < CAM_BROKERS; ++i) {      /* nobody confesses early */
-        if (CAM_VOW(c, i) > VOW_PAID || (CAM_VOW(c, i) && c->story_done <= i)) {
+        if (CAM_VOW(c, i) > VOW_TOOK || (CAM_VOW(c, i) && c->story_done <= i)) {
             return 0;
         }
     }

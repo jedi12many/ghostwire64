@@ -500,24 +500,32 @@ Hire someone else and the old one goes into your phone.
 
 The story stops now and then for a scene: a picture over most of the screen and
 what is said typed out under it. Enter, a click or the joystick's button shows
-the whole line and then goes on to the next; Esc skips to the end. So far there
-are four:
+the whole line and then goes on to the next; Esc skips to the end. There are
+twelve:
 
 | Scene | When |
 | :--- | :--- |
 | The Wire | A new game starts |
-| Booth Four | You ring Vex for the first time |
-| Two Glasses | You ring him once he trusts you, and his story opens |
-| The Route | You are home from Pier Zero Burn, the end of his story |
+| Booth Four, No Sign, Two Zeroes | You ring Vex, Mama Zera or Mr. Zero for the first time |
+| Two Glasses, The Kettle, Personnel | You ring them once they trust you, and their story opens |
+| The Route, The Lead Case, Seven Names | You are home from the end of their story |
+| Last Orders | You ring Vex once the finale is open |
+| Morning | You are home from the finale |
 
-The last one ends in a choice, and Esc does not get you out of it. **Let it go**
-and Vex takes 10% instead of 15% from then on. **Make him pay** and you get
-3000 nuyen now, and he is short with you on the phone for good. The choice
-is in the save. **Scenes** on the phone plays any of them again, the way it
-went.
+Each fixer's last one ends in a choice, and Esc does not get you out of it:
 
-A saved game from before there were scenes picks them up where it is: if Vex's
-story is over, he has something to tell you when you next ring.
+| Fixer | The kind way | The other way |
+| :--- | :--- | :--- |
+| Vex | Let it go: takes 10% from then on, not 15% | Make him pay: 3000 nuyen now |
+| Mama Zera | Lay it to rest: takes 13%, not 18% | Take the rig: 2 more MU on every job |
+| Mr. Zero | Open it: takes 5%, not 10% | Keep the key: 8000 nuyen now |
+
+What they say on the phone follows it from then on, and Last Orders and Morning
+go the way you chose with each of them. The choices are in the save. **Scenes**
+on the phone plays any you have seen again, the way it went.
+
+A saved game from before there were scenes picks them up where it is: if a
+fixer's story is over, they have something to tell you when you next ring.
 
 The scripts are in `core/reels.c`, the player is `pc_shell/cutscene.c`, and the
 pictures are painted by `pc_shell/cut_art.c`, in the C64's sixteen colours. They
